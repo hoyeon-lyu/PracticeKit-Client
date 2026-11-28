@@ -48,10 +48,10 @@ jobs:
           cmake --install build --config "$BUILD_TYPE"
           cd install
           ls
-          APP="PracticeKitClient.app"
-          chmod +x "$APP/Contents/MacOS/prismlauncher"
+          APP="PracticeKitClient.app"; BIN=practicekitclient
+          chmod +x "$APP/Contents/MacOS/$BIN"
           ls "$APP/Contents/Resources/practicekit"
-          sudo codesign --sign - --deep --force --entitlements ../program_info/AdhocSignedApp.entitlements --options runtime "$APP/Contents/MacOS/prismlauncher"
+          sudo codesign --sign - --deep --force --entitlements ../program_info/AdhocSignedApp.entitlements --options runtime "$APP/Contents/MacOS/$BIN"
           mv "$APP" "PracticeKit Client.app"
           ditto -c -k --sequesterRsrc --keepParent "PracticeKit Client.app" ../PracticeKitClient-macOS.zip
 
