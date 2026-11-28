@@ -1,0 +1,268 @@
+package kr.hoyeon.practicekit.bot.nav;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * Moves a bot: follows A* paths over the ground, and when allowed, tunnels through stone like a player
+ * (mines the two blocks in front of it, one at a time, with the time a pickaxe really needs).
+ * Movement is written into xxa/zza relative to the bot's current yaw, so the bot can look at an enemy
+ * while it walks somewhere else.
+ */
+public final class Walker {
+	private List<BlockPos> path = List.of();
+	private int index;
+	private BlockPos plannedGoal;
+	private long plannedAt = -1000;
+	private Vec3 lastPos = Vec3.ZERO;
+	private int stuck;
+	private int digMode;            // ticks left of tunnelling instead of walking
+	private BlockPos mining;        // block being broken
+	private float progress;
+	public String debug = "";
+	private BlockPos tunnelStep;
+
+	public void reset() {
+		path = List.of();
+		index = 0;
+		plannedGoal = null;
+		digMode = 0;
+		stuck = 0;
+	}
+
+	public boolean isMining() {
+		return mining != null;
+	}
+
+	/** Sets xxa/zza so the bot moves along world direction dir (only x/z used). */
+	public static void steer(LivingEntity self, Vec3 dir, float amount) {
+		double len = Math.sqrt(dir.x * dir.x + dir.z * dir.z);
+		if (len < 1e-4) return;
+		double x = dir.x / len, z = dir.z / len;
+		float yaw = self.getYRot() * Mth.DEG_TO_RAD;
+		float sin = Mth.sin(yaw), cos = Mth.cos(yaw);
+		self.xxa = (float) (x * cos + z * sin) * amount;
+		self.zza = (float) (-x * sin + z * cos) * amount;
+	}
+
+	/** Yaw that faces from a to b. */
+	public static float yawTo(Vec3 a, Vec3 b) {
+		return (float) (Mth.atan2(b.z - a.z, b.x - a.x) * Mth.RAD_TO_DEG) - 90F;
+	}
+
+	/**
+	 * One tick of travel toward goal. lookAlong: also turn the bot to face where it walks (when it has
+	 * nothing else to look at). allowDig: may tunnel when walking does not work. tool: what it mines with.
+	 * Returns true while it is still on the way.
+	 */
+	public boolean tick(ServerLevel level, LivingEntity self, Vec3 goal, double arriveDist, boolean sprint,
+						boolean lookAlong, boolean allowDig, ItemStack tool, Consumer<Float> turnTo) {
+		Vec3 pos = self.position();
+		double distGoal = Math.sqrt(sq(goal.x - pos.x) + sq(goal.z - pos.z));
+		if (distGoal <= arriveDist && Math.abs(goal.y - pos.y) < 2.5) {
+			stopMining(level, self);
+			return false;
+		}
+		long now = level.getGameTime();
+		BlockPos goalBlock = BlockPos.containing(goal);
+		BlockPos feet = self.blockPosition();
+
+		// detect being stuck
+		if (now % 20 == 0) {
+			if (pos.distanceToSqr(lastPos) < 0.25 && mining == null) stuck++;
+			else stuck = 0;
+			lastPos = pos;
+		}
+		if (stuck >= 2 && allowDig && digMode <= 0) {
+			digMode = 100;
+			stuck = 0;
+		}
+
+		if (digMode > 0) {
+			digMode--;
+			Vec3 target = path.size() > index ? Vec3.atBottomCenterOf(path.get(index)) : goal;
+			if (target.distanceToSqr(pos) < 0.5) target = goal;
+			tunnelToward(level, self, target, tool, turnTo, sprint);
+			return true;
+		}
+
+		// (re)plan
+		boolean goalMoved = plannedGoal == null || plannedGoal.distSqr(goalBlock) > 9;
+		if (goalMoved || now - plannedAt > 40 || index >= path.size()) {
+			BlockPos clamped = clampGoal(feet, goalBlock, 40);
+			path = Nav.find(level, feet, clamped, 1.5);
+			index = path.size() > 1 ? 1 : 0;
+			plannedGoal = goalBlock;
+			plannedAt = now;
+			if (path.size() <= 1 && allowDig && distGoal > 2.5) {
+				digMode = 60;
+			}
+		}
+
+		Vec3 next;
+		if (index < path.size()) {
+			BlockPos n = path.get(index);
+			next = Vec3.atBottomCenterOf(n);
+			if (sq(next.x - pos.x) + sq(next.z - pos.z) < 0.16 && Math.abs(n.getY() - pos.y) < 1.2) {
+				index++;
+				if (index < path.size()) next = Vec3.atBottomCenterOf(path.get(index));
+			}
+			if (index < path.size() && path.get(index).getY() > feet.getY() && self.onGround()) self.setJumping(true);
+		} else {
+			next = goal;
+		}
+		if (lookAlong) turnTo.accept(yawTo(pos, next));
+		Vec3 dir = next.subtract(pos);
+		steer(self, dir, 1F);
+		if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+		if (self.isInWater()) self.setJumping(next.y + 0.2 > pos.y || self.horizontalCollision);
+		boolean straight = Math.abs(Mth.wrapDegrees(yawTo(pos, next) - self.getYRot())) < 35;
+		self.setSprinting(sprint && straight && !self.isInWater());
+		return true;
+	}
+
+	private static BlockPos clampGoal(BlockPos from, BlockPos to, int max) {
+		double dx = to.getX() - from.getX(), dy = to.getY() - from.getY(), dz = to.getZ() - from.getZ();
+		double d = Math.sqrt(dx * dx + dz * dz);
+		if (d <= max) return to;
+		double k = max / d;
+		return BlockPos.containing(from.getX() + dx * k, from.getY() + Mth.clamp(dy, -max, max), from.getZ() + dz * k);
+	}
+
+	/** Walks one block at a time toward target, mining whatever blocks the way. */
+	public void tunnelToward(ServerLevel level, LivingEntity self, Vec3 target, ItemStack tool, Consumer<Float> turnTo, boolean sprint) {
+		Vec3 pos = self.position();
+		BlockPos feet = self.blockPosition();
+		double dx = target.x - pos.x, dz = target.z - pos.z;
+		int ty = Mth.floor(target.y);
+		// the body occupies feet and feet+1: go down when the target is below the feet, up when above the head
+		int vertical = ty < feet.getY() ? -1 : ty > feet.getY() + 1 ? 1 : 0;
+		boolean sideways = Math.abs(dx) >= 0.6 || Math.abs(dz) >= 0.6;
+		BlockPos step;
+		if (!sideways) step = feet;
+		else if (tunnelStep != null && tunnelStep.distManhattan(feet) == 1 && tunnelStep.getY() == feet.getY()) {
+			step = tunnelStep; // keep the chosen direction until that cell is reached (no dithering on diagonals)
+		} else if (Math.abs(dx) >= Math.abs(dz)) step = feet.offset((int) Math.signum(dx), 0, 0);
+		else step = feet.offset(0, 0, (int) Math.signum(dz));
+		tunnelStep = sideways ? step : null;
+		if (!sideways && vertical > 0) {
+			digMode = 0; // straight up needs blocks to pillar with; let walking handle it
+			stopMining(level, self);
+			return;
+		}
+		if (!sideways && vertical == 0) {
+			stopMining(level, self);
+			return;
+		}
+		BlockPos dest = step.above(vertical);
+		// blocks that must be clear: the destination body, plus head room for steps
+		BlockPos[] need;
+		if (!sideways) need = new BlockPos[]{feet.below()};                       // dig straight down
+		else if (vertical > 0) need = new BlockPos[]{feet.above(2), dest, dest.above()};
+		else if (vertical < 0) need = new BlockPos[]{step.above(), step, dest};
+		else need = new BlockPos[]{dest.above(), dest};
+		for (BlockPos p : need) {
+			if (p.equals(feet) || p.equals(feet.above())) continue;
+			if (Nav.solid(level, p) || Nav.danger(level.getBlockState(p))) {
+				debug = "mine " + p.toShortString() + " " + level.getBlockState(p).getBlock().getDescriptionId();
+				if (!breakable(level, p)) {
+					debug = "blocked " + p.toShortString();
+					digMode = 0; // give up tunnelling here; walking will re-plan
+					stopMining(level, self);
+					return;
+				}
+				Vec3 c = Vec3.atCenterOf(p);
+				turnTo.accept(yawTo(pos, c));
+				self.setXRot((float) -(Mth.atan2(c.y - self.getEyeY(), Math.sqrt(sq(c.x - pos.x) + sq(c.z - pos.z))) * Mth.RAD_TO_DEG));
+				mineTick(level, self, p, tool);
+				self.setSprinting(false);
+				return;
+			}
+		}
+		stopMining(level, self);
+		// floor: place nothing, but never walk into a drop over lava
+		if (Nav.danger(level.getBlockState(dest.below()))) {
+			digMode = 0;
+			return;
+		}
+		Vec3 c = Vec3.atBottomCenterOf(dest);
+		debug = String.format(java.util.Locale.ROOT, "walk %s from %.2f,%.2f,%.2f to %.2f,%.2f,%.2f", dest.toShortString(), pos.x, pos.y, pos.z, target.x, target.y, target.z);
+		turnTo.accept(yawTo(pos, c));
+		steer(self, c.subtract(pos), 1F);
+		if (vertical > 0 && self.onGround()) self.setJumping(true);
+		self.setSprinting(sprint);
+	}
+
+	/** Breaks the block at p over time like a player would. Returns true once it is broken. */
+	public boolean mineTick(ServerLevel level, LivingEntity self, BlockPos p, ItemStack tool) {
+		BlockState state = level.getBlockState(p);
+		if (state.isAir() || !state.getFluidState().isEmpty() && state.getCollisionShape(level, p).isEmpty()) {
+			stopMining(level, self);
+			return true;
+		}
+		if (!p.equals(mining)) {
+			stopMining(level, self);
+			mining = p;
+			progress = 0;
+		}
+		float hardness = state.getDestroySpeed(level, p);
+		if (hardness < 0) return false;
+		float speed = tool.isEmpty() ? 1F : tool.getDestroySpeed(state);
+		boolean correct = !state.requiresCorrectToolForDrops() || (!tool.isEmpty() && tool.isCorrectToolForDrops(state));
+		progress += hardness == 0 ? 1F : speed / hardness / (correct ? 30F : 100F);
+		if (level.getGameTime() % 4 == 0) self.swing(InteractionHand.MAIN_HAND);
+		level.destroyBlockProgress(self.getId(), p, Math.min(9, (int) (progress * 10)));
+		if (progress >= 1F) {
+			level.destroyBlockProgress(self.getId(), p, -1);
+			lastDrops = Block.getDrops(state, level, p, level.getBlockEntity(p), self, tool);
+			level.destroyBlock(p, false, self);
+			mining = null;
+			progress = 0;
+			return true;
+		}
+		return false;
+	}
+
+	/** Items dropped by the last block mineTick finished breaking (the bot picks them up directly). */
+	public List<ItemStack> lastDrops = List.of();
+
+	public void stopMining(ServerLevel level, LivingEntity self) {
+		if (mining != null) {
+			level.destroyBlockProgress(self.getId(), mining, -1);
+			mining = null;
+			progress = 0;
+		}
+	}
+
+	/** Natural blocks only: no containers or other block entities, nothing unbreakable or absurdly hard. */
+	public static boolean breakable(ServerLevel level, BlockPos p) {
+		BlockState s = level.getBlockState(p);
+		if (s.isAir()) return true;
+		if (!s.getFluidState().isEmpty() && s.getCollisionShape(level, p).isEmpty()) return false;
+		if (s.hasBlockEntity()) return false;
+		float h = s.getDestroySpeed(level, p);
+		if (h < 0 || h > 10F) return false;
+		if (s.is(Blocks.BEDROCK) || s.is(Blocks.OBSIDIAN) || s.is(Blocks.CRYING_OBSIDIAN)) return false;
+		// don't open a hole into lava
+		for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+			if (level.getFluidState(p.relative(d)).is(FluidTags.LAVA)) return false;
+		}
+		return true;
+	}
+
+	private static double sq(double v) {
+		return v * v;
+	}
+}

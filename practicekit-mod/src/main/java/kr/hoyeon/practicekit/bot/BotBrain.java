@@ -1,162 +1,142 @@
 package kr.hoyeon.practicekit.bot;
 
+import kr.hoyeon.practicekit.bot.nav.Walker;
+import kr.hoyeon.practicekit.item.ModItems;
+import kr.hoyeon.practicekit.item.PlayerTrackerItem;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownSplashPotion;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.component.PiercingWeapon;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+
+import java.util.List;
+import java.util.function.Consumer;
 
 /**
- * Per-bot fighting logic. Runs on the server once per tick from Mannequin#serverAiStep, then vanilla
- * LivingEntity#aiStep turns xxa/zza/jumping into real movement with normal physics and knockback.
- * Attacks copy the player melee rules: weapon damage, enchantments, 1.5x crits while falling,
- * sprint knockback, attack cooldown from the weapon's attack speed.
+ * Per-bot brain. Runs on the server once per tick from Mannequin#serverAiStep; vanilla LivingEntity#aiStep
+ * then turns xxa/zza/jumping into movement with normal physics.
+ *
+ * Within FollowRange it fights: kit tactics first (crystals, mace, carts, pots, ...), then melee that
+ * follows the player attack rules (attack cooldown and charge, crits while falling, sprint knockback,
+ * enchantments, mace smash bonus). Beyond FollowRange it hunts: with a Player Tracker it walks (or tunnels)
+ * toward the player; without one it gathers iron and redstone and crafts one (see Farming).
+ * Made by Claude (Anthropic) for hoyeon-lyu.
  */
 public final class BotBrain {
+	final Walker walker = new Walker();
+	final Farming farming = new Farming();
 	private Player target;
 	private int reactionLeft;
-	private int ticksSinceAttack = 100;
+	int ticksSinceAttack = 100;
 	private int strafeTimer;
 	private float strafeDir = 1F;
 	private boolean eating;
-	private ItemStack weaponWhileEating = ItemStack.EMPTY;
 	private boolean sprintResetPending;
+	int actionCooldown;
+	int pearlCooldown;
+	int potionCooldown;
+	private int totemDelay;
+	private float aimYawOff, aimPitchOff, aimYawGoal, aimPitchGoal;
+	private int aimTimer;
+	private KitTactics.Tactic tactic;
+	private String tacticKit;
 
 	public void tick(Mannequin self, BotSettings s) {
 		if (!(self.level() instanceof ServerLevel level)) return;
 		ticksSinceAttack++;
+		if (actionCooldown > 0) actionCooldown--;
+		if (pearlCooldown > 0) pearlCooldown--;
+		if (potionCooldown > 0) potionCooldown--;
 		self.xxa = 0F;
 		self.zza = 0F;
 		self.setJumping(false);
 		if (!s.enabled || !self.isAlive()) {
-			stopShield(self);
+			stopUsing(self);
 			self.setSprinting(false);
+			walker.stopMining(level, self);
 			return;
 		}
-
-		RandomSource random = self.getRandom();
-		if (eating) {
-			tickEating(self, s);
+		if (tactic == null || !s.kit.equals(tacticKit)) {
+			tactic = KitTactics.forKit(s.kit);
+			tacticKit = s.kit;
 		}
+		keepLoaded(level, self);
 
-		// keep / pick a target
-		if (target == null || !validTarget(self, target, s)) {
-			Player found = findTarget(level, self, s);
-			if (found != target) reactionLeft = s.reactionTicks;
+		if (eating) {
+			if (self.isUsingItem()) {
+				retreat(self);
+				return;
+			}
+			finishEating(self, s);
+		}
+		keepTotem(self, s);
+
+		Player found = findTarget(level, self, s);
+		if (found != target) {
 			target = found;
+			reactionLeft = s.reactionTicks;
+			walker.reset();
+			tactic.reset();
 		}
 		if (target == null) {
-			stopShield(self);
+			stopUsing(self);
 			self.setSprinting(false);
-			self.setSpeed(0.1F);
-			return;
-		}
-
-		// look at the target, limited by turn speed
-		Vec3 eye = self.getEyePosition();
-		Vec3 aim = target.getEyePosition().subtract(0, 0.25, 0);
-		double dx = aim.x - eye.x, dy = aim.y - eye.y, dz = aim.z - eye.z;
-		double horiz = Math.sqrt(dx * dx + dz * dz);
-		float wantYaw = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90F;
-		float wantPitch = (float) (-(Mth.atan2(dy, horiz) * Mth.RAD_TO_DEG));
-		float yaw = Mth.approachDegrees(self.getYRot(), wantYaw, s.turnSpeed);
-		float pitch = Mth.approachDegrees(self.getXRot(), wantPitch, s.turnSpeed);
-		self.setYRot(yaw);
-		self.setXRot(pitch);
-		self.setYHeadRot(yaw);
-		self.setYBodyRot(Mth.approachDegrees(self.yBodyRot, yaw, 30F));
-
-		if (reactionLeft > 0) {
-			reactionLeft--;
+			walker.stopMining(level, self);
 			return;
 		}
 
 		double dist = self.distanceTo(target);
-		float yawError = Math.abs(Mth.wrapDegrees(wantYaw - yaw));
-		ItemStack weapon = self.getMainHandItem();
-		int cooldown = attackCooldownTicks(weapon);
-		boolean ready = ticksSinceAttack >= cooldown;
-
-		if (eating) {
-			// back off while eating
-			self.zza = -0.6F;
-			self.xxa = strafeDir * 0.6F;
-			self.setSprinting(false);
-			self.setSpeed(0.1F);
+		if (dist > s.followRange) {
+			chase(level, self, s);
 			return;
 		}
-
-		// eat when low
-		if (s.eatBelow > 0 && s.goldenApples > 0 && self.getHealth() <= s.eatBelow && !self.isUsingItem()) {
-			startEating(self);
+		farming.reset();
+		walker.stopMining(level, self);
+		pointTrackers(level, self, s);
+		aim(self, s, target);
+		if (reactionLeft > 0) {
+			reactionLeft--;
+			holdWeapon(self, s);
 			return;
 		}
-
-		// movement
-		boolean wantSprint = s.sprint && dist > 2.0 && !sprintResetPending;
-		if (dist > s.reach - 0.3) {
-			self.zza = 1F;
-		} else if (dist < 1.6) {
-			self.zza = -0.5F;
-		} else {
-			self.zza = 0.35F;
-		}
-		if (s.strafe && dist < s.reach + 2.5) {
-			if (--strafeTimer <= 0) {
-				strafeDir = random.nextBoolean() ? 1F : -1F;
-				strafeTimer = 15 + random.nextInt(25);
-			}
-			self.xxa = strafeDir * 0.8F;
-		}
-		if (self.horizontalCollision && self.onGround()) self.setJumping(true);
-		if (s.jumpCrits && dist < s.reach + 0.8 && self.onGround() && cooldown - ticksSinceAttack <= 6 && cooldown - ticksSinceAttack >= 4) {
-			self.setJumping(true);
-			wantSprint = false; // sprinting cancels crits
-		}
-		self.setSprinting(wantSprint);
-		self.setSpeed(wantSprint ? 0.13F : 0.1F);
-		sprintResetPending = false;
-
-		// shield between swings
-		boolean hasShield = self.getOffhandItem().is(Items.SHIELD);
-		if (s.useShield && hasShield && dist < 4.5 && !ready && cooldown - ticksSinceAttack > 3) {
-			if (!self.isUsingItem()) self.startUsingItem(InteractionHand.OFF_HAND);
-		} else {
-			stopShield(self);
-		}
-
-		// attack
-		if (ready && dist <= s.reach && yawError < 30F && self.hasLineOfSight(target)) {
-			boolean critWindow = !s.jumpCrits || !self.onGround() || dist > s.reach - 0.2 || ticksSinceAttack > cooldown + 6;
-			boolean falling = self.fallDistance > 0 && !self.onGround();
-			if (critWindow || falling) {
-				stopShield(self);
-				self.swing(InteractionHand.MAIN_HAND);
-				ticksSinceAttack = 0;
-				if (random.nextFloat() < s.hitChance) {
-					attack(level, self, target, weapon, falling);
-				}
-				if (s.wTap && self.isSprinting()) sprintResetPending = true;
-			}
-		}
+		if (heal(level, self, s)) return;
+		if (buffs(level, self, s)) return;
+		if (dist > 12 && pearl(level, self, s, target.position(), dist)) return;
+		if (tactic.tick(this, level, self, s, target, dist)) return;
+		holdWeapon(self, s);
+		melee(level, self, s, target, dist, true);
 	}
 
-	private static boolean validTarget(Mannequin self, Player p, BotSettings s) {
-		return p.isAlive() && !p.isSpectator() && p.level() == self.level()
-			&& (s.targetCreative || !p.isCreative())
-			&& self.distanceTo(p) <= s.followRange;
+	// ------------------------------------------------------------------ targeting and aiming
+
+	static boolean validTarget(Mannequin self, Player p, BotSettings s) {
+		return p.isAlive() && !p.isSpectator() && p.level() == self.level() && (s.targetCreative || !p.isCreative());
 	}
 
 	private static Player findTarget(ServerLevel level, Mannequin self, BotSettings s) {
@@ -173,81 +153,413 @@ public final class BotBrain {
 		return best;
 	}
 
-	/** Same formula the player uses: 20 / attack speed, where speed = 4 + weapon modifier. */
-	static int attackCooldownTicks(ItemStack weapon) {
-		double speed = Attributes.ATTACK_SPEED.value().getDefaultValue();
-		double[] add = {0};
-		weapon.forEachModifier(EquipmentSlot.MAINHAND, (attr, mod) -> {
-			if (attr.value() == Attributes.ATTACK_SPEED.value() && mod.operation() == AttributeModifier.Operation.ADD_VALUE) add[0] += mod.amount();
-		});
-		speed = Math.max(0.1, speed + add[0]);
-		return Math.max(1, (int) Math.round(20.0 / speed));
-	}
-
-	static float weaponDamage(ItemStack weapon) {
-		double[] dmg = {1.0};
-		weapon.forEachModifier(EquipmentSlot.MAINHAND, (attr, mod) -> {
-			if (attr.value() == Attributes.ATTACK_DAMAGE.value() && mod.operation() == AttributeModifier.Operation.ADD_VALUE) dmg[0] += mod.amount();
-		});
-		return (float) dmg[0];
-	}
-
-	private void attack(ServerLevel level, Mannequin self, Player target, ItemStack weapon, boolean crit) {
-		DamageSource source = weapon.isEmpty() ? self.damageSources().mobAttack(self) : weapon.getDamageSource(self);
-		float base = weaponDamage(weapon);
-		if (self.hasEffect(MobEffects.STRENGTH)) base += 3F * (self.getEffect(MobEffects.STRENGTH).getAmplifier() + 1);
-		if (self.hasEffect(MobEffects.WEAKNESS)) base -= 4F * (self.getEffect(MobEffects.WEAKNESS).getAmplifier() + 1);
-		base = Math.max(0F, base);
-		float magic = EnchantmentHelper.modifyDamage(level, weapon, target, source, base) - base;
-		if (crit) base *= 1.5F;
-		boolean sprintHit = self.isSprinting();
-		Vec3 before = target.getDeltaMovement();
-		boolean hurt = target.hurtServer(level, source, base + magic);
-		if (!hurt) return;
-		if (sprintHit) {
-			float yawRad = self.getYRot() * Mth.DEG_TO_RAD;
-			target.knockback(0.5, Mth.sin(yawRad), -Mth.cos(yawRad), source, base + magic);
-			self.setDeltaMovement(self.getDeltaMovement().multiply(0.6, 1.0, 0.6));
-			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.PLAYER_ATTACK_KNOCKBACK, self.getSoundSource(), 1F, 1F);
+	/** Turns head and body toward the target's chest, limited by turn speed, with level-based wobble. */
+	void aim(Mannequin self, BotSettings s, Entity t) {
+		if (--aimTimer <= 0) {
+			aimTimer = 6 + self.getRandom().nextInt(10);
+			aimYawGoal = (self.getRandom().nextFloat() * 2 - 1) * s.aimError;
+			aimPitchGoal = (self.getRandom().nextFloat() * 2 - 1) * s.aimError * 0.5F;
 		}
+		aimYawOff += (aimYawGoal - aimYawOff) * 0.25F;
+		aimPitchOff += (aimPitchGoal - aimPitchOff) * 0.25F;
+		lookAt(self, s, t.getEyePosition().subtract(0, 0.35, 0), aimYawOff, aimPitchOff);
+	}
+
+	void lookAt(Mannequin self, BotSettings s, Vec3 at, float yawOff, float pitchOff) {
+		Vec3 eye = self.getEyePosition();
+		double dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z;
+		double horiz = Math.sqrt(dx * dx + dz * dz);
+		float wantYaw = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90F + yawOff;
+		float wantPitch = (float) (-(Mth.atan2(dy, horiz) * Mth.RAD_TO_DEG)) + pitchOff;
+		face(self, wantYaw, s.turnSpeed);
+		self.setXRot(Mth.clamp(Mth.approachDegrees(self.getXRot(), wantPitch, s.turnSpeed), -90F, 90F));
+	}
+
+	static void face(Mannequin self, float yaw, float speed) {
+		float y = Mth.approachDegrees(self.getYRot(), yaw, speed);
+		self.setYRot(y);
+		self.setYHeadRot(y);
+		self.setYBodyRot(Mth.approachDegrees(self.yBodyRot, y, 45F));
+	}
+
+	Consumer<Float> turner(Mannequin self, BotSettings s) {
+		return yaw -> face(self, yaw, Math.max(30F, s.turnSpeed));
+	}
+
+	float yawError(Mannequin self, Entity t) {
+		return Math.abs(Mth.wrapDegrees(Walker.yawTo(self.position(), t.position()) - self.getYRot()));
+	}
+
+	// ------------------------------------------------------------------ hunting a far target
+
+	private void chase(ServerLevel level, Mannequin self, BotSettings s) {
+		stopUsing(self);
+		if (!Farming.hasTracker(s.inventory, self)) {
+			farming.tick(level, self, s, walker, turner(self, s));
+			return;
+		}
+		farming.reset();
+		boolean dig = Farming.mayMine(level, s);
+		ItemStack pick = findInHandsOrInv(self, s, st -> st.is(ItemTags.PICKAXES));
+		if (walker.isMining()) {
+			BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.PICKAXES));
+		} else {
+			BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ModItems.PLAYER_TRACKER));
+		}
+		pointTrackers(level, self, s);
+		double dist = self.distanceTo(target);
+		if (s.usePearls && dist < 45 && pearl(level, self, s, target.position(), dist)) return;
+		walker.tick(level, self, target.position(), 2.0, s.sprint, true, dig, pick, turner(self, s));
+		if (self.getXRot() != 0) self.setXRot(Mth.approachDegrees(self.getXRot(), 0F, 10F));
+	}
+
+	/** Bots are not players, so nothing keeps their chunks loaded when the player is far away. */
+	private static void keepLoaded(ServerLevel level, Mannequin self) {
+		if (level.getGameTime() % 20 != 0) return;
+		Player near = level.getNearestPlayer(self, 64);
+		if (near == null) {
+			level.getChunkSource().addTicketWithRadius(TicketType.ENDER_PEARL, ChunkPos.containing(self.blockPosition()), 2);
+		}
+	}
+
+	private void pointTrackers(ServerLevel level, Mannequin self, BotSettings s) {
+		if (level.getGameTime() % 10 != 0 || target == null) return;
+		for (EquipmentSlot hand : new EquipmentSlot[]{EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND}) {
+			ItemStack st = self.getItemBySlot(hand);
+			if (st.is(ModItems.PLAYER_TRACKER)) PlayerTrackerItem.point(st, level, target);
+		}
+	}
+
+	// ------------------------------------------------------------------ melee
+
+	/** Holds the kit's main weapon unless it already holds a weapon. */
+	void holdWeapon(Mannequin self, BotSettings s) {
+		ItemStack main = self.getMainHandItem();
+		if (Kits.isPrimaryWeapon(s.kit, main)) return;
+		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> Kits.isPrimaryWeapon(s.kit, st))) {
+			// kit has no weapon: anything sword- or axe-like, else empty hand
+			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.SWORDS) || st.is(ItemTags.AXES))) {
+				if (!main.isEmpty() && !main.is(Items.MACE) && !main.has(DataComponents.PIERCING_WEAPON)) {
+					BotInventory.add(s.inventory, main.copy());
+					self.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+				}
+			}
+		}
+	}
+
+	static int cooldownTicks(Mannequin self) {
+		double speed = self.getAttributeValue(Attributes.ATTACK_SPEED);
+		return Math.max(1, (int) Math.round(20.0 / Math.max(0.1, speed)));
+	}
+
+	static double reachTo(Mannequin self, Entity t) {
+		return Math.sqrt(t.getBoundingBox().distanceToSqr(self.getEyePosition()));
+	}
+
+	/** Approach, strafe, shield and swing. move=false lets a tactic handle movement itself. */
+	void melee(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist, boolean move) {
+		RandomSource random = self.getRandom();
+		ItemStack weapon = self.getMainHandItem();
+		int cooldown = cooldownTicks(self);
+		boolean ready = ticksSinceAttack >= Math.max(1, Math.round(cooldown * s.swingTiming));
+		double reach = reachTo(self, t);
+		boolean los = self.hasLineOfSight(t);
+
+		if (move) {
+			boolean useNav = !los || dist > 7 || (Math.abs(t.getY() - self.getY()) > 1.5 && dist > 3);
+			boolean wantSprint = s.sprint && dist > 2.0 && !sprintResetPending;
+			if (useNav) {
+				walker.tick(level, self, t.position(), Math.max(1.0, s.reach - 0.8), wantSprint, false, false, ItemStack.EMPTY, turner(self, s));
+				self.setSprinting(wantSprint && self.isSprinting());
+			} else {
+				walker.reset();
+				float forward = reach > s.reach - 0.3 ? 1F : dist < 1.6 ? -0.5F : 0.35F;
+				float side = 0F;
+				if (s.strafe && dist < s.reach + 2.5) {
+					if (--strafeTimer <= 0) {
+						strafeDir = random.nextBoolean() ? 1F : -1F;
+						strafeTimer = 15 + random.nextInt(25);
+					}
+					side = strafeDir * 0.8F;
+				}
+				self.zza = forward;
+				self.xxa = side;
+				if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+				self.setSprinting(wantSprint && forward > 0.5F);
+			}
+			if (s.jumpCrits && reach < s.reach + 0.8 && self.onGround() && cooldown - ticksSinceAttack <= 6 && cooldown - ticksSinceAttack >= 4) {
+				self.setJumping(true);
+				self.setSprinting(false); // sprinting cancels crits
+			}
+			sprintResetPending = false;
+			// shield between swings
+			boolean hasShield = self.getOffhandItem().is(Items.SHIELD);
+			if (s.useShield && hasShield && dist < 4.5 && !ready && cooldown - ticksSinceAttack > 3) {
+				if (!self.isUsingItem()) self.startUsingItem(InteractionHand.OFF_HAND);
+			} else {
+				stopShield(self);
+			}
+		}
+
+		if (!ready || !los || yawError(self, t) > 30F) return;
+		PiercingWeapon piercing = weapon.get(DataComponents.PIERCING_WEAPON);
+		double weaponReach = piercing != null ? self.getAttackRangeWith(weapon).effectiveMaxRange(self) : s.reach;
+		if (reach > Math.min(weaponReach, piercing != null ? weaponReach : s.reach)) return;
+		boolean falling = self.fallDistance > 0 && !self.onGround() && !self.isInWater() && !self.onClimbable() && !self.isPassenger();
+		boolean critWindow = !s.jumpCrits || !self.onGround() || reach > s.reach - 0.2 || ticksSinceAttack > cooldown + 6;
+		if (!critWindow && !falling) return;
+		stopShield(self);
+		float charge = Mth.clamp((ticksSinceAttack + 0.5F) / cooldown, 0F, 1F);
+		ticksSinceAttack = 0;
+		if (piercing != null) {
+			if (random.nextFloat() < s.hitChance) piercing.attack(self, EquipmentSlot.MAINHAND);
+			else self.swing(InteractionHand.MAIN_HAND);
+			return;
+		}
+		self.swing(InteractionHand.MAIN_HAND);
+		if (random.nextFloat() < s.hitChance) {
+			hit(level, self, t, weapon, charge, falling && charge > 0.9F && !self.isSprinting());
+		}
+		if (s.wTap && self.isSprinting()) sprintResetPending = true;
+	}
+
+	/** Damage exactly like a player swing: weapon attribute, charge scaling, enchantments, crits, mace bonus. */
+	void hit(ServerLevel level, Mannequin self, Entity t, ItemStack weapon, float charge, boolean crit) {
+		DamageSource source = weapon.getDamageSource(self);
+		float base = (float) self.getAttributeValue(Attributes.ATTACK_DAMAGE);
+		float magic = EnchantmentHelper.modifyDamage(level, weapon, t, source, base) - base;
+		base *= 0.2F + charge * charge * 0.8F;
+		magic *= charge;
+		float bonus = weapon.getItem().getAttackDamageBonus(t, base, source);
+		if (crit) base *= 1.5F;
+		float total = base + magic + bonus;
+		boolean sprintHit = self.isSprinting() && charge > 0.9F;
+		boolean hurt = t.hurtServer(level, source, total);
+		if (!hurt) return;
+		float kb = EnchantmentHelper.modifyKnockback(level, weapon, t, source, (float) self.getAttributeValue(Attributes.ATTACK_KNOCKBACK)) / 2F;
+		if (sprintHit) kb += 0.5F;
+		if (kb > 0 && t instanceof net.minecraft.world.entity.LivingEntity living) {
+			float yawRad = self.getYRot() * Mth.DEG_TO_RAD;
+			living.knockback(kb, Mth.sin(yawRad), -Mth.cos(yawRad), source, total);
+			self.setDeltaMovement(self.getDeltaMovement().multiply(0.6, 1.0, 0.6));
+		}
+		if (t instanceof net.minecraft.world.entity.LivingEntity living) {
+			weapon.hurtEnemy(living, self);
+			weapon.postHurtEnemy(living, self);
+		}
+		if (sprintHit) level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.PLAYER_ATTACK_KNOCKBACK, self.getSoundSource(), 1F, 1F);
 		if (crit) {
 			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.PLAYER_ATTACK_CRIT, self.getSoundSource(), 1F, 1F);
-			level.getChunkSource().sendToTrackingPlayersAndSelf(target, new ClientboundAnimatePacket(target, ClientboundAnimatePacket.CRITICAL_HIT));
+			level.getChunkSource().sendToTrackingPlayersAndSelf(t, new ClientboundAnimatePacket(t, ClientboundAnimatePacket.CRITICAL_HIT));
 		} else if (!sprintHit) {
-			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.PLAYER_ATTACK_STRONG, self.getSoundSource(), 1F, 1F);
+			level.playSound(null, self.getX(), self.getY(), self.getZ(),
+				charge > 0.9F ? SoundEvents.PLAYER_ATTACK_STRONG : SoundEvents.PLAYER_ATTACK_WEAK, self.getSoundSource(), 1F, 1F);
 		}
 		if (magic > 0) {
-			level.getChunkSource().sendToTrackingPlayersAndSelf(target, new ClientboundAnimatePacket(target, ClientboundAnimatePacket.MAGIC_CRITICAL_HIT));
+			level.getChunkSource().sendToTrackingPlayersAndSelf(t, new ClientboundAnimatePacket(t, ClientboundAnimatePacket.MAGIC_CRITICAL_HIT));
 		}
-		EnchantmentHelper.doPostAttackEffectsWithItemSource(level, target, source, weapon);
-		self.setLastHurtMob(target);
+		EnchantmentHelper.doPostAttackEffectsWithItemSource(level, t, source, weapon);
+		self.setLastHurtMob(t);
 	}
 
-	private void startEating(Mannequin self) {
-		stopShield(self);
-		weaponWhileEating = self.getMainHandItem().copy();
-		self.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.GOLDEN_APPLE));
+	void retreat(Mannequin self) {
+		self.zza = -0.7F;
+		self.xxa = strafeDir * 0.6F;
+		self.setSprinting(false);
+		if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+	}
+
+	// ------------------------------------------------------------------ healing, buffs, pearls, totems
+
+	private boolean heal(ServerLevel level, Mannequin self, BotSettings s) {
+		if (s.eatBelow <= 0 || self.isUsingItem()) return false;
+		// a splash of Healing II is instant and restores 8 health, so pot players use it earlier than apples
+		float potBelow = Math.min(16F, s.eatBelow + 4F);
+		if (self.getHealth() > Math.max(s.eatBelow, potBelow)) return false;
+		if (potionCooldown <= 0 && self.getHealth() <= potBelow && throwPotionAtFeet(level, self, s, MobEffects.INSTANT_HEALTH)) {
+			potionCooldown = Math.max(4, s.actionDelay);
+			retreat(self);
+			return true;
+		}
+		if (self.getHealth() <= s.eatBelow && (BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE))) {
+			startEating(self, s);
+			retreat(self);
+			return true;
+		}
+		return false;
+	}
+
+	/** Pot kits: keep speed and strength up by throwing those potions at its own feet. */
+	private boolean buffs(ServerLevel level, Mannequin self, BotSettings s) {
+		if (potionCooldown > 0 || self.isUsingItem()) return false;
+		if (!self.hasEffect(MobEffects.SPEED) && throwPotionAtFeet(level, self, s, MobEffects.SPEED)) {
+			potionCooldown = Math.max(6, s.actionDelay);
+			return true;
+		}
+		if (!self.hasEffect(MobEffects.STRENGTH) && throwPotionAtFeet(level, self, s, MobEffects.STRENGTH)) {
+			potionCooldown = Math.max(6, s.actionDelay);
+			return true;
+		}
+		return false;
+	}
+
+	boolean throwPotionAtFeet(ServerLevel level, Mannequin self, BotSettings s, net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+		ItemStack potion = BotInventory.takeOne(s.inventory, st -> st.is(Items.SPLASH_POTION)
+			&& st.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY).getAllEffects().iterator().hasNext()
+			&& containsEffect(st, effect));
+		if (potion.isEmpty()) return false;
+		float oldPitch = self.getXRot();
+		self.setXRot(88F);
+		Projectile.spawnProjectileFromRotation(ThrownSplashPotion::new, level, potion, self, -20F, 0.5F, 1.0F);
+		self.setXRot(oldPitch);
+		self.swing(InteractionHand.MAIN_HAND);
+		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.SPLASH_POTION_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
+		return true;
+	}
+
+	private static boolean containsEffect(ItemStack st, net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+		for (var inst : st.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY).getAllEffects()) {
+			if (inst.getEffect().equals(effect)) return true;
+		}
+		return false;
+	}
+
+	/** Throws an ender pearl so that it lands near `to`, if that brings it much closer. */
+	boolean pearl(ServerLevel level, Mannequin self, BotSettings s, Vec3 to, double dist) {
+		if (!s.usePearls || pearlCooldown > 0 || !self.onGround() || !BotInventory.has(s.inventory, Items.ENDER_PEARL)) return false;
+		Vec3 from = self.getEyePosition();
+		float yaw = Walker.yawTo(self.position(), to);
+		Float pitch = solvePitch(from, to, yaw, 1.5F, 0.03, 0.99);
+		if (pitch == null) return false;
+		ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
+		if (one.isEmpty()) return false;
+		float oy = self.getYRot(), op = self.getXRot();
+		self.setYRot(yaw);
+		self.setXRot(pitch);
+		Projectile.spawnProjectileFromRotation(ThrownEnderpearl::new, level, one, self, 0F, 1.5F, 1.0F);
+		self.setYRot(oy);
+		self.setXRot(op);
+		self.swing(InteractionHand.MAIN_HAND);
+		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
+		pearlCooldown = 60 + self.getRandom().nextInt(60);
+		return true;
+	}
+
+	/**
+	 * Pitch (degrees, MC convention: negative = up) that makes a projectile with this speed, gravity and drag
+	 * land closest to `to`. Simulated, not a closed formula, so drag is handled exactly.
+	 */
+	static Float solvePitch(Vec3 from, Vec3 to, float yaw, float speed, double gravity, double drag) {
+		double bestErr = Double.MAX_VALUE;
+		Float best = null;
+		double fx = -Mth.sin(yaw * Mth.DEG_TO_RAD), fz = Mth.cos(yaw * Mth.DEG_TO_RAD);
+		double targetH = Math.sqrt((to.x - from.x) * (to.x - from.x) + (to.z - from.z) * (to.z - from.z));
+		for (float p = -60F; p <= 30F; p += 1.5F) {
+			double vy = -Mth.sin(p * Mth.DEG_TO_RAD) * speed, vh = Mth.cos(p * Mth.DEG_TO_RAD) * speed;
+			double h = 0, y = from.y;
+			for (int t = 0; t < 120; t++) {
+				h += vh;
+				y += vy;
+				vh *= drag;
+				vy = vy * drag - gravity;
+				if (h >= targetH) {
+					double err = Math.abs(y - to.y);
+					if (err < bestErr) {
+						bestErr = err;
+						best = p;
+					}
+					break;
+				}
+				if (y < to.y - 4 && vy < 0) break;
+			}
+		}
+		return bestErr < 2.5 ? best : null;
+	}
+
+	private void keepTotem(Mannequin self, BotSettings s) {
+		if (self.getOffhandItem().is(Items.TOTEM_OF_UNDYING) || !BotInventory.has(s.inventory, Items.TOTEM_OF_UNDYING)) {
+			totemDelay = 0;
+			return;
+		}
+		if (++totemDelay >= Math.max(2, s.actionDelay)) {
+			BotInventory.hold(self, s.inventory, EquipmentSlot.OFFHAND, st -> st.is(Items.TOTEM_OF_UNDYING));
+			totemDelay = 0;
+		}
+	}
+
+	private void startEating(Mannequin self, BotSettings s) {
+		stopUsing(self);
+		boolean ok = BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.GOLDEN_APPLE))
+			|| BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.ENCHANTED_GOLDEN_APPLE));
+		if (!ok) return;
 		self.startUsingItem(InteractionHand.MAIN_HAND);
 		eating = true;
 	}
 
-	private void tickEating(Mannequin self, BotSettings s) {
-		if (self.isUsingItem()) return;
-		// finished (stack used up) or interrupted
-		if (self.getMainHandItem().isEmpty() || !self.getMainHandItem().is(Items.GOLDEN_APPLE)) {
-			s.goldenApples = Math.max(0, s.goldenApples - 1);
-		}
-		self.setItemSlot(EquipmentSlot.MAINHAND, weaponWhileEating);
-		weaponWhileEating = ItemStack.EMPTY;
+	private void finishEating(Mannequin self, BotSettings s) {
 		eating = false;
+		ItemStack main = self.getMainHandItem();
+		// put leftover apples back and pick the weapon up again
+		if (!main.isEmpty() && (main.is(Items.GOLDEN_APPLE) || main.is(Items.ENCHANTED_GOLDEN_APPLE))) {
+			BotInventory.add(s.inventory, main.copy());
+			self.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+		}
+		holdWeapon(self, s);
 	}
 
-	private static void stopShield(Mannequin self) {
-		if (self.isUsingItem() && self.getUsedItemHand() == InteractionHand.OFF_HAND) self.stopUsingItem();
+	// ------------------------------------------------------------------ block and item helpers
+
+	static ItemStack findInHandsOrInv(Mannequin self, BotSettings s, java.util.function.Predicate<ItemStack> m) {
+		if (m.test(self.getMainHandItem())) return self.getMainHandItem();
+		if (m.test(self.getOffhandItem())) return self.getOffhandItem();
+		for (ItemStack st : s.inventory) if (m.test(st)) return st;
+		return ItemStack.EMPTY;
 	}
 
-	/** Restore the weapon if the bot is saved mid-meal. */
-	public ItemStack pendingWeapon() {
-		return eating ? weaponWhileEating : ItemStack.EMPTY;
+	/** Places a block the way a player could: replaceable spot, within reach, not inside an entity. */
+	static boolean place(ServerLevel level, Mannequin self, BlockPos pos, BlockState state) {
+		if (self.getEyePosition().distanceTo(Vec3.atCenterOf(pos)) > 5.0) return false;
+		BlockState there = level.getBlockState(pos);
+		if (!there.canBeReplaced()) return false;
+		if (!level.isUnobstructed(state, pos, CollisionContext.empty())) return false;
+		if (!state.canSurvive(level, pos)) return false;
+		level.setBlockAndUpdate(pos, state);
+		var sound = state.getSoundType();
+		level.playSound(null, pos, sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1F) / 2F, sound.getPitch() * 0.8F);
+		self.swing(InteractionHand.MAIN_HAND);
+		return true;
+	}
+
+	static boolean noEntitiesIn(ServerLevel level, AABB box) {
+		return level.getEntities((Entity) null, box, e -> !e.isSpectator()).isEmpty();
+	}
+
+	void stopUsing(Mannequin self) {
+		if (self.isUsingItem() && !eating) self.stopUsingItem();
+	}
+
+	static void stopShield(Mannequin self) {
+		if (self.isUsingItem() && self.getUsedItemHand() == InteractionHand.OFF_HAND && self.getOffhandItem().is(Items.SHIELD)) {
+			self.stopUsingItem();
+		}
+	}
+
+	public Player target() {
+		return target;
+	}
+
+	/** Human-readable state for /practicebot list. */
+	public String status(Mannequin self, BotSettings s) {
+		if (!s.enabled) return "정지";
+		if (target == null) return "대기";
+		double d = self.distanceTo(target);
+		if (d <= s.followRange) return "전투";
+		if (!Farming.hasTracker(s.inventory, self)) return "파밍(" + farming.status() + ")";
+		return "추적 (" + Math.round(d) + "블록)";
+	}
+
+	/** Unused hook kept for compatibility with the 1.0 mixin. */
+	public List<ItemStack> pendingItems() {
+		return List.of();
 	}
 }

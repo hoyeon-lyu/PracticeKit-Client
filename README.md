@@ -25,7 +25,7 @@ Prism Launcher의 모든 기능(모든 릴리스·스냅샷·만우절 버전 �
 - 사용자의 기존 26.2 모드 14개 (Sodium, Sodium Extra, Lithium, Entity Culling, Fabric API, Carpet, Flashback, WorldEdit, Mod Menu, Cloth Config, Gamma Utils, WI Zoom, BetterCommandBlockUI, Placeholder API)
 - 최적화: FerriteCore, ImmediatelyFast, ModernFix, Dynamic FPS, Krypton, BadOptimizations
 - CIT Resewn (Hypixel 아이템 텍스처)
-- **PracticeKit** (Claude 제작): F7 조준선 토글, 싱글플레이 PvP 연습 봇 `/practicebot`, 봇 속성은 `/data`로 변경
+- **PracticeKit 1.1** (Claude 제작): F7 조준선 토글, 싱글플레이 PvP 연습 봇 `/practicebot` (레벨 1~10, 키트 13종, 멀리 가면 파밍해서 추적 나침반을 만들어 쫓아옴), 봇 속성은 `/data`로 변경
 
 ## 빌드
 

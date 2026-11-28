@@ -6,6 +6,8 @@ public interface PracticeBotHolder {
 
 	void practicekit$setSettings(BotSettings settings);
 
+	BotBrain practicekit$getBrain();
+
 	default boolean practicekit$isBot() {
 		return practicekit$getSettings() != null;
 	}

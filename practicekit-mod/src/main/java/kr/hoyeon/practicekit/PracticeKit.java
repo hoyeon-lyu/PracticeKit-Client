@@ -6,41 +6,52 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import kr.hoyeon.practicekit.bot.BotSettings;
+import kr.hoyeon.practicekit.bot.Kits;
 import kr.hoyeon.practicekit.bot.PracticeBotHolder;
+import kr.hoyeon.practicekit.item.ModItems;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
-import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.decoration.Mannequin;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * /practicebot spawn [count] [easy|normal|hard|expert] [none|iron|diamond|netherite]
- * /practicebot clear
- * /practicebot list
+ * /practicebot spawn [count] [level 1-10 | beginner|easy|normal|hard|expert|max] [kit]
+ * /practicebot kits | list | clear
  * Only available in singleplayer worlds (the integrated server).
+ * Made by Claude (Anthropic) for hoyeon-lyu.
  */
 public final class PracticeKit implements ModInitializer {
-	private static final List<String> DIFFICULTIES = List.of("easy", "normal", "hard", "expert");
-	private static final List<String> KITS = List.of("none", "iron", "diamond", "netherite");
+	private static final List<String> LEVEL_SUGGESTIONS = new ArrayList<>();
+
+	static {
+		for (int i = BotSettings.MIN_LEVEL; i <= BotSettings.MAX_LEVEL; i++) LEVEL_SUGGESTIONS.add(Integer.toString(i));
+		LEVEL_SUGGESTIONS.addAll(List.of("beginner", "easy", "normal", "hard", "expert", "max"));
+	}
 
 	@Override
 	public void onInitialize() {
+		ModItems.init();
+		// Mannequins get the attack attributes a player has, so vanilla weapon code (spear jabs and charges,
+		// mace smash, attack cooldown) works for practice bots exactly as it does for players.
+		FabricDefaultAttributeRegistry.MODIFY.register(ctx -> ctx.modify(EntityTypes.MANNEQUIN, (type, builder) ->
+			builder.add(Attributes.ATTACK_DAMAGE, 1.0).add(Attributes.ATTACK_SPEED, 4.0).add(Attributes.MOVEMENT_SPEED, 0.1)));
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> register(dispatcher));
 	}
 
@@ -51,33 +62,34 @@ public final class PracticeKit implements ModInitializer {
 				.executes(ctx -> spawn(ctx, 1, "normal", "diamond"))
 				.then(Commands.argument("count", IntegerArgumentType.integer(1, 16))
 					.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"), "normal", "diamond"))
-					.then(Commands.argument("difficulty", StringArgumentType.word())
-						.suggests((c, b) -> SharedSuggestionProvider.suggest(DIFFICULTIES, b))
-						.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"), StringArgumentType.getString(ctx, "difficulty"), "diamond"))
+					.then(Commands.argument("level", StringArgumentType.word())
+						.suggests((c, b) -> SharedSuggestionProvider.suggest(LEVEL_SUGGESTIONS, b))
+						.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"), StringArgumentType.getString(ctx, "level"), "diamond"))
 						.then(Commands.argument("kit", StringArgumentType.word())
-							.suggests((c, b) -> SharedSuggestionProvider.suggest(KITS, b))
+							.suggests((c, b) -> SharedSuggestionProvider.suggest(Kits.DESCRIPTIONS.keySet(), b))
 							.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"),
-								StringArgumentType.getString(ctx, "difficulty"), StringArgumentType.getString(ctx, "kit")))))))
+								StringArgumentType.getString(ctx, "level"), StringArgumentType.getString(ctx, "kit")))))))
+			.then(Commands.literal("kits").executes(PracticeKit::kits))
 			.then(Commands.literal("clear").executes(PracticeKit::clear))
 			.then(Commands.literal("list").executes(PracticeKit::list)));
 	}
 
 	private static List<Mannequin> bots(ServerLevel level) {
-		List<Mannequin> out = new java.util.ArrayList<>();
+		List<Mannequin> out = new ArrayList<>();
 		for (Mannequin m : level.getEntities(EntityTypeTest.forClass(Mannequin.class), m -> ((PracticeBotHolder) m).practicekit$isBot())) out.add(m);
 		return out;
 	}
 
-	private static int spawn(CommandContext<CommandSourceStack> ctx, int count, String difficulty, String kit) throws CommandSyntaxException {
+	private static int spawn(CommandContext<CommandSourceStack> ctx, int count, String levelText, String kitText) throws CommandSyntaxException {
 		CommandSourceStack src = ctx.getSource();
-		String diff = difficulty.toLowerCase(Locale.ROOT);
-		String k = kit.toLowerCase(Locale.ROOT);
-		if (!DIFFICULTIES.contains(diff)) {
-			src.sendFailure(Component.translatable("command.practicekit.unknown_difficulty", difficulty));
+		int lv = BotSettings.parseLevel(levelText);
+		String kit = kitText.toLowerCase(Locale.ROOT);
+		if (lv < 0) {
+			src.sendFailure(Component.translatable("command.practicekit.unknown_level", levelText));
 			return 0;
 		}
-		if (!KITS.contains(k)) {
-			src.sendFailure(Component.translatable("command.practicekit.unknown_kit", kit));
+		if (!Kits.exists(kit)) {
+			src.sendFailure(Component.translatable("command.practicekit.unknown_kit", kitText, String.join(", ", Kits.DESCRIPTIONS.keySet())));
 			return 0;
 		}
 		ServerPlayer player = src.getPlayerOrException();
@@ -94,33 +106,23 @@ public final class PracticeKit implements ModInitializer {
 			bot.snapTo(pos.x, player.getY(), pos.z, yaw + 180F, 0F);
 			bot.setYHeadRot(yaw + 180F);
 			bot.setYBodyRot(yaw + 180F);
-			BotSettings settings = BotSettings.preset(diff);
-			equip(bot, k);
-			if (k.equals("none")) settings.goldenApples = 0;
+			BotSettings settings = BotSettings.forLevel(lv);
+			Kits.apply(level, bot, settings, kit);
 			((PracticeBotHolder) bot).practicekit$setSettings(settings);
-			bot.setCustomName(Component.literal("PvP Bot [" + diff + "]"));
+			bot.setCustomName(Component.literal("PvP Bot [Lv" + lv + " " + kit + "]"));
 			bot.setCustomNameVisible(true);
 			if (level.addFreshEntity(bot)) made++;
 		}
 		int total = made;
-		src.sendSuccess(() -> Component.translatable("command.practicekit.spawned", total), false);
+		src.sendSuccess(() -> Component.translatable("command.practicekit.spawned", total, lv, kit), false);
 		return made;
 	}
 
-	private static void equip(Mannequin bot, String kit) {
-		Item helmet, chest, legs, boots, sword;
-		switch (kit) {
-			case "iron" -> { helmet = Items.IRON_HELMET; chest = Items.IRON_CHESTPLATE; legs = Items.IRON_LEGGINGS; boots = Items.IRON_BOOTS; sword = Items.IRON_SWORD; }
-			case "netherite" -> { helmet = Items.NETHERITE_HELMET; chest = Items.NETHERITE_CHESTPLATE; legs = Items.NETHERITE_LEGGINGS; boots = Items.NETHERITE_BOOTS; sword = Items.NETHERITE_SWORD; }
-			case "diamond" -> { helmet = Items.DIAMOND_HELMET; chest = Items.DIAMOND_CHESTPLATE; legs = Items.DIAMOND_LEGGINGS; boots = Items.DIAMOND_BOOTS; sword = Items.DIAMOND_SWORD; }
-			default -> { return; }
-		}
-		bot.setItemSlot(EquipmentSlot.HEAD, new ItemStack(helmet));
-		bot.setItemSlot(EquipmentSlot.CHEST, new ItemStack(chest));
-		bot.setItemSlot(EquipmentSlot.LEGS, new ItemStack(legs));
-		bot.setItemSlot(EquipmentSlot.FEET, new ItemStack(boots));
-		bot.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(sword));
-		bot.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.SHIELD));
+	private static int kits(CommandContext<CommandSourceStack> ctx) {
+		MutableComponent msg = Component.translatable("command.practicekit.kits_header");
+		Kits.DESCRIPTIONS.forEach((id, desc) -> msg.append(Component.literal("\n - " + id + ": " + desc)));
+		ctx.getSource().sendSuccess(() -> msg, false);
+		return Kits.DESCRIPTIONS.size();
 	}
 
 	private static int clear(CommandContext<CommandSourceStack> ctx) {
@@ -132,18 +134,17 @@ public final class PracticeKit implements ModInitializer {
 
 	private static int list(CommandContext<CommandSourceStack> ctx) {
 		List<Mannequin> list = bots(ctx.getSource().getLevel());
-		net.minecraft.network.chat.MutableComponent msg = Component.translatable("command.practicekit.list_header", list.size());
+		MutableComponent msg = Component.translatable("command.practicekit.list_header", list.size());
 		for (Mannequin m : list) {
-			BotSettings s = ((PracticeBotHolder) m).practicekit$getSettings();
+			PracticeBotHolder h = (PracticeBotHolder) m;
+			BotSettings s = h.practicekit$getSettings();
 			msg.append(Component.literal("\n - "));
 			msg.append(Component.translatable("command.practicekit.list_entry",
 				m.getUUID().toString().substring(0, 8),
 				String.format(Locale.ROOT, "%.0f %.0f %.0f", m.getX(), m.getY(), m.getZ()),
-				s.difficulty,
-				String.format(Locale.ROOT, "%.1f", s.reach),
-				String.format(Locale.ROOT, "%.0f%%", s.hitChance * 100),
-				s.goldenApples,
-				String.format(Locale.ROOT, "%.1f", m.getHealth())));
+				s.level, s.kit,
+				String.format(Locale.ROOT, "%.1f", m.getHealth()),
+				h.practicekit$getBrain().status(m, s)));
 		}
 		ctx.getSource().sendSuccess(() -> msg, false);
 		return list.size();

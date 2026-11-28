@@ -1,0 +1,105 @@
+package kr.hoyeon.practicekit.bot;
+
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.List;
+import java.util.function.Predicate;
+
+/**
+ * The bot's backpack: a plain list of stacks kept in PracticeBot.Inventory (editable with /data).
+ * Hands and armor stay in the mannequin's own equipment slots; these helpers move items between them.
+ */
+public final class BotInventory {
+	public static final int CAPACITY = 54;
+
+	private BotInventory() {
+	}
+
+	public static int count(List<ItemStack> inv, Predicate<ItemStack> match) {
+		int n = 0;
+		for (ItemStack s : inv) if (!s.isEmpty() && match.test(s)) n += s.getCount();
+		return n;
+	}
+
+	public static int count(List<ItemStack> inv, Item item) {
+		return count(inv, s -> s.is(item));
+	}
+
+	public static boolean has(List<ItemStack> inv, Item item) {
+		return count(inv, item) > 0;
+	}
+
+	/** Removes up to n items and returns how many were removed. */
+	public static int remove(List<ItemStack> inv, Predicate<ItemStack> match, int n) {
+		int left = n;
+		for (int i = 0; i < inv.size() && left > 0; i++) {
+			ItemStack s = inv.get(i);
+			if (s.isEmpty() || !match.test(s)) continue;
+			int take = Math.min(left, s.getCount());
+			s.shrink(take);
+			left -= take;
+		}
+		inv.removeIf(ItemStack::isEmpty);
+		return n - left;
+	}
+
+	public static int remove(List<ItemStack> inv, Item item, int n) {
+		return remove(inv, s -> s.is(item), n);
+	}
+
+	/** Takes one matching item out as its own stack (keeps its components, e.g. potion contents). */
+	public static ItemStack takeOne(List<ItemStack> inv, Predicate<ItemStack> match) {
+		for (int i = 0; i < inv.size(); i++) {
+			ItemStack s = inv.get(i);
+			if (!s.isEmpty() && match.test(s)) {
+				ItemStack one = s.split(1);
+				if (s.isEmpty()) inv.remove(i);
+				return one;
+			}
+		}
+		return ItemStack.EMPTY;
+	}
+
+	/** Merges into existing stacks first; drops what does not fit. */
+	public static void add(List<ItemStack> inv, ItemStack stack) {
+		if (stack.isEmpty()) return;
+		ItemStack rest = stack.copy();
+		for (ItemStack s : inv) {
+			if (rest.isEmpty()) return;
+			if (ItemStack.isSameItemSameComponents(s, rest) && s.getCount() < s.getMaxStackSize()) {
+				int move = Math.min(rest.getCount(), s.getMaxStackSize() - s.getCount());
+				s.grow(move);
+				rest.shrink(move);
+			}
+		}
+		while (!rest.isEmpty() && inv.size() < CAPACITY) {
+			inv.add(rest.split(Math.min(rest.getCount(), rest.getMaxStackSize())));
+		}
+	}
+
+	/**
+	 * Puts a matching item into the given hand slot, moving whatever was there into the backpack.
+	 * Returns true if the hand now holds a matching item.
+	 */
+	public static boolean hold(LivingEntity bot, List<ItemStack> inv, EquipmentSlot hand, Predicate<ItemStack> match) {
+		ItemStack current = bot.getItemBySlot(hand);
+		if (!current.isEmpty() && match.test(current)) return true;
+		for (int i = 0; i < inv.size(); i++) {
+			ItemStack s = inv.get(i);
+			if (s.isEmpty() || !match.test(s)) continue;
+			ItemStack picked = s.copy();
+			inv.remove(i);
+			bot.setItemSlot(hand, picked);
+			if (!current.isEmpty()) add(inv, current);
+			return true;
+		}
+		return false;
+	}
+
+	public static boolean holds(LivingEntity bot, EquipmentSlot hand, Item item) {
+		return bot.getItemBySlot(hand).is(item);
+	}
+}

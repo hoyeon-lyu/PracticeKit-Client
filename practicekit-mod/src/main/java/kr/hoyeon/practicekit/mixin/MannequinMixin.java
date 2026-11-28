@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Turns any mannequin that carries a "PracticeBot" compound into a fighting bot.
  * Because the data rides on the vanilla mannequin's own save data, /data get|merge|modify work on it,
- * and /summon minecraft:mannequin ~ ~ ~ {PracticeBot:{Difficulty:"hard"}} also creates a bot.
+ * and /summon minecraft:mannequin ~ ~ ~ {PracticeBot:{Level:7,Kit:"sword"}} also creates a bot (with an empty kit).
  */
 @Mixin(Mannequin.class)
 public abstract class MannequinMixin extends Avatar implements PracticeBotHolder {
@@ -40,6 +40,11 @@ public abstract class MannequinMixin extends Avatar implements PracticeBotHolder
 	@Override
 	public BotSettings practicekit$getSettings() {
 		return practicekit$settings;
+	}
+
+	@Override
+	public BotBrain practicekit$getBrain() {
+		return practicekit$brain;
 	}
 
 	@Override
@@ -70,6 +75,8 @@ public abstract class MannequinMixin extends Avatar implements PracticeBotHolder
 		super.serverAiStep();
 		if (practicekit$settings != null) {
 			practicekit$brain.tick((Mannequin) (Object) this, practicekit$settings);
+			// walking speed like a player's: base 0.1, sprint and speed effects through the attribute
+			this.setSpeed((float) this.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
 		}
 	}
 }

@@ -3,10 +3,12 @@
 	"key.practicekit.toggle_crosshair": "조준선 켜기/끄기",
 	"message.practicekit.crosshair_on": "조준선: 켜짐",
 	"message.practicekit.crosshair_off": "조준선: 꺼짐",
-	"command.practicekit.unknown_difficulty": "알 수 없는 난이도: %s (easy, normal, hard, expert)",
-	"command.practicekit.unknown_kit": "알 수 없는 장비: %s (none, iron, diamond, netherite)",
-	"command.practicekit.spawned": "연습 봇 %s개를 소환했습니다. 속성은 /data로 바꿀 수 있습니다. 예: /data merge entity @n[type=mannequin] {PracticeBot:{Reach:3.0f}}",
+	"command.practicekit.unknown_kit": "알 수 없는 키트: %s (%s)",
+	"command.practicekit.spawned": "연습 봇 %s개를 소환했습니다 (레벨 %s, 키트 %s). 속성은 /data로 바꿀 수 있습니다. 예: /data merge entity @n[type=mannequin] {PracticeBot:{Level:8}}",
 	"command.practicekit.removed": "연습 봇 %s개를 제거했습니다.",
 	"command.practicekit.list_header": "연습 봇: %s개",
-	"command.practicekit.list_entry": "%s 위치 %s | %s, 사거리 %s, 명중 %s, 황금사과 %s, 체력 %s"
+	"command.practicekit.list_entry": "%s 위치 %s | Lv%s %s, 체력 %s, %s",
+	"item.practicekit.player_tracker": "플레이어 추적 나침반",
+	"command.practicekit.unknown_level": "알 수 없는 난이도: %s (1-10, beginner, easy, normal, hard, expert, max)",
+	"command.practicekit.kits_header": "키트 목록:"
 }

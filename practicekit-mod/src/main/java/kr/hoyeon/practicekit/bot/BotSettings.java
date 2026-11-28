@@ -1,93 +1,130 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Every tunable property of a practice bot. Stored on the mannequin under the "PracticeBot" compound,
  * so it can be read and changed with /data, e.g.
- *   /data merge entity @n[type=mannequin] {PracticeBot:{Difficulty:"hard"}}
+ *   /data merge entity @n[type=mannequin] {PracticeBot:{Level:8}}
  *   /data modify entity @n[type=mannequin] PracticeBot.Reach set value 3.0f
- * Values that equal the current difficulty preset are not written, so changing only Difficulty
- * re-applies that preset while keeping any value you set yourself.
+ * Level (1-10) sets every combat value at once. Values equal to the level's preset are not written,
+ * so changing only Level re-applies the preset while keeping any value you set yourself.
+ * Made by Claude (Anthropic) for hoyeon-lyu.
  */
 public final class BotSettings {
 	public static final String TAG = "PracticeBot";
+	public static final int MIN_LEVEL = 1, MAX_LEVEL = 10;
+	/** Word aliases accepted wherever a level is asked for. */
+	public static final Map<String, Integer> LEVEL_NAMES = Map.of(
+		"beginner", 1, "easy", 3, "normal", 5, "hard", 7, "expert", 9, "max", 10);
 
-	public String difficulty = "normal";
-	public float reach;            // attack distance in blocks (vanilla player: 3.0)
-	public float hitChance;        // 0..1, chance that a ready swing is aimed well enough to land
-	public float turnSpeed;        // max degrees the bot can turn per tick
-	public int reactionTicks;      // delay before it starts fighting a newly found target
-	public boolean sprint;         // sprint toward the target
-	public boolean strafe;         // circle-strafe while in range
-	public boolean wTap;           // release sprint after each hit to deal sprint knockback again
-	public boolean jumpCrits;      // jump to land critical hits
-	public boolean useShield;      // raise an off-hand shield between swings
-	public float eatBelow;         // eat a golden apple when health is at or below this (0 = never)
-	public int goldenApples;       // golden apples left
-	public float followRange;      // how far it looks for a player
-	public boolean targetCreative; // also chase creative-mode players
-	public boolean enabled = true; // set to false to freeze the bot's AI
+	public int level = 5;
+	public String kit = "diamond";
+	public boolean enabled = true;     // set to false to freeze the bot
+
+	// combat feel, all derived from level
+	public float reach;          // attack distance from the bot's eyes to the target's hitbox (player: 3.0)
+	public float hitChance;      // chance that a swing lands
+	public float turnSpeed;      // max degrees turned per tick
+	public int reactionTicks;    // delay before fighting a newly found target
+	public float aimError;       // degrees of wobble in its aim
+	public float swingTiming;    // fraction of the attack cooldown it waits before swinging (1 = full charge)
+	public boolean sprint, strafe, wTap, jumpCrits, useShield, usePearls;
+	public float eatBelow;       // heal (golden apple / healing potion) at or below this health
+	public int actionDelay;      // ticks between utility actions (crystals, potions, lava, carts...)
+	public float utility;        // 0..1, how readily it uses kit tricks (lava, cobwebs, wind charges)
+
+	// chasing and gathering
+	public float followRange = 32F;   // within this distance it fights; beyond it, it hunts
+	public boolean targetCreative = false;
+	public boolean canMine = true;    // may dig and mine (also needs the mobGriefing game rule)
+	public int farmTimeout = 2400;    // ticks of fruitless gathering before it improvises a tracker (0 = never)
+
+	public final List<ItemStack> inventory = new ArrayList<>();
 
 	public BotSettings() {
-		applyPreset("normal");
+		applyLevel(5);
 	}
 
-	public static BotSettings preset(String difficulty) {
+	public static BotSettings forLevel(int level) {
 		BotSettings s = new BotSettings();
-		s.applyPreset(difficulty);
+		s.applyLevel(level);
 		return s;
 	}
 
-	public void applyPreset(String name) {
-		String d = name == null ? "normal" : name.toLowerCase(Locale.ROOT);
-		switch (d) {
-			case "easy" -> set(2.6F, 0.55F, 8F, 10, false, false, false, false, false, 0F, 2);
-			case "hard" -> set(3.0F, 0.95F, 40F, 2, true, true, true, true, true, 10F, 6);
-			case "expert" -> set(3.0F, 1.0F, 70F, 0, true, true, true, true, true, 12F, 8);
-			default -> { d = "normal"; set(2.9F, 0.8F, 18F, 5, true, true, true, false, true, 8F, 4); }
+	/** "1".."10" or a word alias; returns -1 when it is neither. */
+	public static int parseLevel(String text) {
+		if (text == null) return -1;
+		String t = text.toLowerCase(Locale.ROOT);
+		if (LEVEL_NAMES.containsKey(t)) return LEVEL_NAMES.get(t);
+		try {
+			int v = Integer.parseInt(t);
+			return v >= MIN_LEVEL && v <= MAX_LEVEL ? v : -1;
+		} catch (NumberFormatException e) {
+			return -1;
 		}
-		this.difficulty = d;
-		this.followRange = 32F;
-		this.targetCreative = false;
 	}
 
-	private void set(float reach, float hit, float turn, int react, boolean sprint, boolean strafe, boolean wTap,
-					 boolean crits, boolean shield, float eat, int apples) {
-		this.reach = reach;
-		this.hitChance = hit;
-		this.turnSpeed = turn;
-		this.reactionTicks = react;
-		this.sprint = sprint;
-		this.strafe = strafe;
-		this.wTap = wTap;
-		this.jumpCrits = crits;
-		this.useShield = shield;
-		this.eatBelow = eat;
-		this.goldenApples = apples;
+	public void applyLevel(int lv) {
+		lv = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv));
+		this.level = lv;
+		float t = (lv - 1) / 9F;
+		this.reach = round2(2.4F + 0.6F * t);
+		this.hitChance = round2(0.45F + 0.55F * t);
+		this.turnSpeed = round2(6F + 84F * t);
+		this.reactionTicks = Math.round(16 * (1 - t));
+		this.aimError = round2(12F * (1 - t));
+		this.swingTiming = round2(0.55F + 0.45F * t);
+		this.sprint = lv >= 2;
+		this.strafe = lv >= 3;
+		this.wTap = lv >= 4;
+		this.useShield = lv >= 4;
+		this.jumpCrits = lv >= 6;
+		this.usePearls = lv >= 6;
+		this.eatBelow = round2(4F + 8F * t);
+		this.actionDelay = Math.round(14 - 13 * t);
+		this.utility = round2(t);
+	}
+
+	private static float round2(float v) {
+		return Math.round(v * 100F) / 100F;
 	}
 
 	public void write(ValueOutput out) {
 		ValueOutput o = out.child(TAG);
-		BotSettings p = preset(difficulty);
-		o.putString("Difficulty", difficulty);
+		BotSettings p = forLevel(level);
+		o.putInt("Level", level);
+		o.putString("Kit", kit);
 		o.putBoolean("Enabled", enabled);
-		o.putInt("GoldenApples", goldenApples);
 		if (reach != p.reach) o.putFloat("Reach", reach);
 		if (hitChance != p.hitChance) o.putFloat("HitChance", hitChance);
 		if (turnSpeed != p.turnSpeed) o.putFloat("TurnSpeed", turnSpeed);
 		if (reactionTicks != p.reactionTicks) o.putInt("ReactionTicks", reactionTicks);
+		if (aimError != p.aimError) o.putFloat("AimError", aimError);
+		if (swingTiming != p.swingTiming) o.putFloat("SwingTiming", swingTiming);
 		if (sprint != p.sprint) o.putBoolean("Sprint", sprint);
 		if (strafe != p.strafe) o.putBoolean("Strafe", strafe);
 		if (wTap != p.wTap) o.putBoolean("WTap", wTap);
 		if (jumpCrits != p.jumpCrits) o.putBoolean("JumpCrits", jumpCrits);
 		if (useShield != p.useShield) o.putBoolean("UseShield", useShield);
+		if (usePearls != p.usePearls) o.putBoolean("UsePearls", usePearls);
 		if (eatBelow != p.eatBelow) o.putFloat("EatBelow", eatBelow);
+		if (actionDelay != p.actionDelay) o.putInt("ActionDelay", actionDelay);
+		if (utility != p.utility) o.putFloat("Utility", utility);
 		if (followRange != p.followRange) o.putFloat("FollowRange", followRange);
 		if (targetCreative != p.targetCreative) o.putBoolean("TargetCreative", targetCreative);
+		if (canMine != p.canMine) o.putBoolean("CanMine", canMine);
+		if (farmTimeout != p.farmTimeout) o.putInt("FarmTimeout", farmTimeout);
+		List<ItemStack> items = new ArrayList<>();
+		for (ItemStack s : inventory) if (!s.isEmpty()) items.add(s);
+		o.store("Inventory", ItemStack.CODEC.listOf(), items);
 	}
 
 	/** Returns null when the entity has no PracticeBot data (an ordinary mannequin). */
@@ -95,21 +132,38 @@ public final class BotSettings {
 		var child = in.child(TAG);
 		if (child.isEmpty()) return null;
 		ValueInput i = child.get();
-		BotSettings s = preset(i.getStringOr("Difficulty", "normal"));
+		int lv = i.getIntOr("Level", -1);
+		if (lv < 0) lv = parseLevel(i.getStringOr("Difficulty", "normal")); // saves from PracticeKit 1.0
+		if (lv < 0) lv = 5;
+		BotSettings s = forLevel(lv);
+		s.kit = i.getStringOr("Kit", "diamond").toLowerCase(Locale.ROOT);
 		s.enabled = i.getBooleanOr("Enabled", true);
-		s.goldenApples = Math.max(0, i.getIntOr("GoldenApples", s.goldenApples));
 		s.reach = clamp(i.getFloatOr("Reach", s.reach), 0.5F, 6.0F);
 		s.hitChance = clamp(i.getFloatOr("HitChance", s.hitChance), 0F, 1F);
 		s.turnSpeed = clamp(i.getFloatOr("TurnSpeed", s.turnSpeed), 1F, 180F);
 		s.reactionTicks = Math.max(0, i.getIntOr("ReactionTicks", s.reactionTicks));
+		s.aimError = clamp(i.getFloatOr("AimError", s.aimError), 0F, 45F);
+		s.swingTiming = clamp(i.getFloatOr("SwingTiming", s.swingTiming), 0.1F, 1.5F);
 		s.sprint = i.getBooleanOr("Sprint", s.sprint);
 		s.strafe = i.getBooleanOr("Strafe", s.strafe);
 		s.wTap = i.getBooleanOr("WTap", s.wTap);
 		s.jumpCrits = i.getBooleanOr("JumpCrits", s.jumpCrits);
 		s.useShield = i.getBooleanOr("UseShield", s.useShield);
+		s.usePearls = i.getBooleanOr("UsePearls", s.usePearls);
 		s.eatBelow = clamp(i.getFloatOr("EatBelow", s.eatBelow), 0F, 1024F);
-		s.followRange = clamp(i.getFloatOr("FollowRange", s.followRange), 1F, 128F);
+		s.actionDelay = Math.max(1, i.getIntOr("ActionDelay", s.actionDelay));
+		s.utility = clamp(i.getFloatOr("Utility", s.utility), 0F, 1F);
+		s.followRange = clamp(i.getFloatOr("FollowRange", s.followRange), 2F, 128F);
 		s.targetCreative = i.getBooleanOr("TargetCreative", s.targetCreative);
+		s.canMine = i.getBooleanOr("CanMine", s.canMine);
+		s.farmTimeout = Math.max(0, i.getIntOr("FarmTimeout", s.farmTimeout));
+		i.read("Inventory", ItemStack.CODEC.listOf()).ifPresent(list -> {
+			for (ItemStack st : list) if (!st.isEmpty()) s.inventory.add(st.copy());
+		});
+		int oldApples = i.getIntOr("GoldenApples", 0); // PracticeKit 1.0 kept a plain counter
+		if (oldApples > 0 && i.read("Inventory", ItemStack.CODEC.listOf()).isEmpty()) {
+			s.inventory.add(new ItemStack(net.minecraft.world.item.Items.GOLDEN_APPLE, Math.min(64, oldApples)));
+		}
 		return s;
 	}
 
