@@ -4,11 +4,11 @@
 	"message.practicekit.crosshair_on": "Crosshair: ON",
 	"message.practicekit.crosshair_off": "Crosshair: OFF",
 	"command.practicekit.unknown_kit": "Unknown kit: %s (%s)",
-	"command.practicekit.spawned": "Spawned %s practice bot(s) (level %s, kit %s). Change settings with /data, e.g. /data merge entity @n[type=mannequin] {PracticeBot:{Level:8}}",
+	"command.practicekit.spawned": "Spawned %s practice bot(s) (level %s, kit %s). Change settings with /data, e.g. /data merge entity @n[type=mannequin] {PracticeBot:{Level:16}}",
 	"command.practicekit.removed": "Removed %s practice bot(s).",
 	"command.practicekit.list_header": "Practice bots: %s",
 	"command.practicekit.list_entry": "%s at %s | Lv%s %s, HP %s, %s",
 	"item.practicekit.player_tracker": "Player Tracker",
-	"command.practicekit.unknown_level": "Unknown level: %s (1-10, beginner, easy, normal, hard, expert, max)",
+	"command.practicekit.unknown_level": "Unknown level: %s (1-20, beginner=1, easy=5, normal=10, hard=14, expert=18, max=20)",
 	"command.practicekit.kits_header": "Kits:"
 }

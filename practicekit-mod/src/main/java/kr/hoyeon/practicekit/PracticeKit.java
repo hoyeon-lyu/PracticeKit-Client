@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * /practicebot spawn [count] [level 1-10 | beginner|easy|normal|hard|expert|max] [kit]
+ * /practicebot spawn [count] [level 1-20 | beginner|easy|normal|hard|expert|max] [kit]
  * /practicebot kits | list | clear
  * Only available in singleplayer worlds (the integrated server).
  * Made by Claude (Anthropic) for hoyeon-lyu.

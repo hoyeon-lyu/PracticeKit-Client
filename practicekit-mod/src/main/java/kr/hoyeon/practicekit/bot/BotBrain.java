@@ -65,6 +65,10 @@ public final class BotBrain {
 	private float aimYawOff, aimPitchOff, aimYawGoal, aimPitchGoal;
 	private int aimTimer;
 	private KitTactics.Tactic tactic;
+	private int sTap;
+	private int lastHurtTime;
+	private long comboStart;
+	private int comboHits;
 	private String tacticKit;
 
 	public void tick(Mannequin self, BotSettings s) {
@@ -126,6 +130,7 @@ public final class BotBrain {
 			return;
 		}
 		if (heal(level, self, s)) return;
+		if (escape(level, self, s, target, dist)) return;
 		if (buffs(level, self, s)) return;
 		if (dist > 12 && pearl(level, self, s, target.position(), dist)) return;
 		if (tactic.tick(this, level, self, s, target, dist)) return;
@@ -256,29 +261,62 @@ public final class BotBrain {
 		return Math.sqrt(t.getBoundingBox().distanceToSqr(self.getEyePosition()));
 	}
 
-	/** Approach, strafe, shield and swing. move=false lets a tactic handle movement itself. */
+	/**
+	 * Approach, strafe, shield and swing. move=false lets a tactic handle movement itself.
+	 * Techniques (from 1.9+ sword/axe PvP guides): spacing at the edge of reach while the sword recharges,
+	 * jump reset when knocked back, W-tap / S-tap after sprint hits, jump crits and crit punishing,
+	 * shield raised only when the enemy has a charged hit, axe swap to disable a raised shield,
+	 * zig-zag against a drawn bow, and blocking off a combo with a placed block.
+	 */
 	void melee(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist, boolean move) {
 		RandomSource random = self.getRandom();
-		ItemStack weapon = self.getMainHandItem();
 		int cooldown = cooldownTicks(self);
-		boolean ready = ticksSinceAttack >= Math.max(1, Math.round(cooldown * s.swingTiming));
+		int needTicks = Math.max(1, Math.round(cooldown * s.swingTiming));
+		boolean ready = ticksSinceAttack >= needTicks;
 		double reach = reachTo(self, t);
 		boolean los = self.hasLineOfSight(t);
+		boolean targetCharged = t.getAttackStrengthScale(0F) > 0.9F;
+		boolean targetAirborne = !t.onGround() && !t.isInWater();
+		boolean targetBlocking = t.isBlocking();
+		trackHits(self, t);
 
 		if (move) {
 			boolean useNav = !los || dist > 7 || (Math.abs(t.getY() - self.getY()) > 1.5 && dist > 3);
-			boolean wantSprint = s.sprint && dist > 2.0 && !sprintResetPending;
+			boolean wantSprint = s.sprint && dist > 2.0 && !sprintResetPending && sTap <= 0;
 			if (useNav) {
 				walker.tick(level, self, t.position(), Math.max(1.0, s.reach - 0.8), wantSprint, false, false, ItemStack.EMPTY, turner(self, s));
 				self.setSprinting(wantSprint && self.isSprinting());
 			} else {
 				walker.reset();
-				float forward = reach > s.reach - 0.3 ? 1F : dist < 1.6 ? -0.5F : 0.35F;
+				float forward;
+				if (sTap > 0) {
+					sTap--;
+					forward = -1F;                                   // S-tap: step back after a hit to keep the gap
+				} else if (s.spacing && !ready && reach < s.reach + 0.6) {
+					forward = reach < s.reach - 0.2 ? -0.8F : 0F;     // spacing: wait just outside their reach
+				} else if (reach > s.reach - 0.3) {
+					forward = 1F;
+				} else {
+					forward = dist < 1.6 ? -0.5F : 0.35F;
+				}
 				float side = 0F;
-				if (s.strafe && dist < s.reach + 2.5) {
+				boolean noAxe = !s.axeSwap || findInHandsOrInv(self, s, st -> st.is(ItemTags.AXES)).isEmpty();
+				if (targetBlocking && noAxe && s.utility >= 0.5F) {
+					// backstab: a shield only covers the front, so circle around to its back
+					side = strafeDir;
+					forward = reach > s.reach - 0.3 ? 0.6F : 0F;
+					if (self.horizontalCollision) strafeDir = -strafeDir;
+				} else if (s.dodge && t.isUsingItem() && (t.getUseItem().is(Items.BOW) || t.getUseItem().is(Items.CROSSBOW)) && dist > 5) {
+					if (--strafeTimer <= 0) {                        // zig-zag against a drawn bow
+						strafeDir = -strafeDir;
+						strafeTimer = 5 + random.nextInt(6);
+					}
+					side = strafeDir;
+					forward = 1F;
+				} else if (s.strafe && dist < s.reach + 2.5) {
 					if (--strafeTimer <= 0) {
 						strafeDir = random.nextBoolean() ? 1F : -1F;
-						strafeTimer = 15 + random.nextInt(25);
+						strafeTimer = 10 + random.nextInt(20);
 					}
 					side = strafeDir * 0.8F;
 				}
@@ -287,26 +325,47 @@ public final class BotBrain {
 				if (self.horizontalCollision && self.onGround()) self.setJumping(true);
 				self.setSprinting(wantSprint && forward > 0.5F);
 			}
-			if (s.jumpCrits && reach < s.reach + 0.8 && self.onGround() && cooldown - ticksSinceAttack <= 6 && cooldown - ticksSinceAttack >= 4) {
+			// jump reset: jump the moment knockback lands to cancel most of it
+			if (s.jumpReset && self.hurtTime >= 8 && self.hurtTime != lastHurtTime && self.onGround()
+				&& self.getLastHurtByMob() == t && random.nextFloat() < 0.55F + 0.45F * s.utility) {
+				self.setJumping(true);
+				self.zza = 1F;
+				self.setSprinting(s.sprint);
+			}
+			lastHurtTime = self.hurtTime;
+			// jump crits timed to land as the sword finishes recharging
+			if (s.jumpCrits && reach < s.reach + 0.8 && self.onGround() && needTicks - ticksSinceAttack <= 6 && needTicks - ticksSinceAttack >= 4) {
 				self.setJumping(true);
 				self.setSprinting(false); // sprinting cancels crits
 			}
 			sprintResetPending = false;
-			// shield between swings
+			// shield: only up while they hold a charged hit and we can't hit yet; never against a charged axe
 			boolean hasShield = self.getOffhandItem().is(Items.SHIELD);
-			if (s.useShield && hasShield && dist < 4.5 && !ready && cooldown - ticksSinceAttack > 3) {
+			boolean axeThreat = t.getMainHandItem().is(ItemTags.AXES) && targetCharged && s.utility >= 0.7F;
+			boolean threat = targetCharged && reach < 4.0;
+			if (s.useShield && hasShield && !ready && threat && !axeThreat && needTicks - ticksSinceAttack > 2) {
 				if (!self.isUsingItem()) self.startUsingItem(InteractionHand.OFF_HAND);
 			} else {
 				stopShield(self);
 			}
+			if (blockOff(level, self, s, t)) return;
 		}
 
-		if (!ready || !los || yawError(self, t) > 30F) return;
+		if (!los || yawError(self, t) > 30F) return;
+		// punish a crit attempt: hit as soon as they leave the ground, even a little early
+		boolean punish = s.hitSelect && targetAirborne && t.getDeltaMovement().y > 0 && ticksSinceAttack >= cooldown * 0.8F;
+		if (!ready && !punish) return;
+		// shield up? swap to an axe for this one hit (attribute swap): it disables the shield for 5 seconds
+		if (s.axeSwap && targetBlocking && reach <= s.reach) {
+			BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES));
+		}
+		if (targetBlocking && !self.getMainHandItem().is(ItemTags.AXES) && inFrontOf(t, self) && s.utility >= 0.5F) return;
+		ItemStack weapon = self.getMainHandItem();
 		PiercingWeapon piercing = weapon.get(DataComponents.PIERCING_WEAPON);
 		double weaponReach = piercing != null ? self.getAttackRangeWith(weapon).effectiveMaxRange(self) : s.reach;
-		if (reach > Math.min(weaponReach, piercing != null ? weaponReach : s.reach)) return;
+		if (reach > (piercing != null ? weaponReach : s.reach)) return;
 		boolean falling = self.fallDistance > 0 && !self.onGround() && !self.isInWater() && !self.onClimbable() && !self.isPassenger();
-		boolean critWindow = !s.jumpCrits || !self.onGround() || reach > s.reach - 0.2 || ticksSinceAttack > cooldown + 6;
+		boolean critWindow = !s.jumpCrits || !self.onGround() || reach > s.reach - 0.2 || ticksSinceAttack > cooldown + 6 || punish;
 		if (!critWindow && !falling) return;
 		stopShield(self);
 		float charge = Mth.clamp((ticksSinceAttack + 0.5F) / cooldown, 0F, 1F);
@@ -320,7 +379,55 @@ public final class BotBrain {
 		if (random.nextFloat() < s.hitChance) {
 			hit(level, self, t, weapon, charge, falling && charge > 0.9F && !self.isSprinting());
 		}
-		if (s.wTap && self.isSprinting()) sprintResetPending = true;
+		if (self.isSprinting()) {
+			// alternate W-tap (release sprint) and S-tap (step back) like real players
+			if (s.wTap && random.nextFloat() < 0.6F) sprintResetPending = true;
+			else if (s.spacing) sTap = 2 + random.nextInt(2);
+		}
+	}
+
+	/** True when `who` stands in the half-space the target is facing (where a raised shield blocks). */
+	static boolean inFrontOf(Player t, Entity who) {
+		Vec3 look = t.getViewVector(1F);
+		Vec3 to = who.position().subtract(t.position());
+		return new Vec3(look.x, 0, look.z).dot(new Vec3(to.x, 0, to.z)) > 0;
+	}
+
+	/** Counts hits taken from the target over the last two seconds (for block-off decisions). */
+	private void trackHits(Mannequin self, Player t) {
+		long now = self.level().getGameTime();
+		if (self.hurtTime == 9 && self.getLastHurtByMob() == t) {
+			if (now - comboStart > 40) {
+				comboStart = now;
+				comboHits = 0;
+			}
+			comboHits++;
+		}
+	}
+
+	/** Getting comboed and losing: put a block between us (UHC-style "block off"). */
+	private boolean blockOff(ServerLevel level, Mannequin self, BotSettings s, Player t) {
+		if (!s.blockOff || comboHits < 3 || self.getHealth() > self.getMaxHealth() * 0.5F || actionCooldown > 0) return false;
+		ItemStack blocks = findInHandsOrInv(self, s, st -> st.is(Items.COBBLESTONE) || st.is(Items.OBSIDIAN));
+		if (blocks.isEmpty()) return false;
+		Vec3 dir = t.position().subtract(self.position());
+		dir = new Vec3(dir.x, 0, dir.z).normalize();
+		BlockPos front = BlockPos.containing(self.position().add(dir.scale(1.2)));
+		BlockState state = (blocks.is(Items.OBSIDIAN) ? net.minecraft.world.level.block.Blocks.OBSIDIAN
+			: net.minecraft.world.level.block.Blocks.COBBLESTONE).defaultBlockState();
+		boolean placed = false;
+		for (BlockPos p : new BlockPos[]{front, front.above()}) {
+			if (place(level, self, p, state)) {
+				BotInventory.remove(s.inventory, blocks.getItem(), 1);
+				placed = true;
+			}
+		}
+		if (placed) {
+			comboHits = 0;
+			actionCooldown = 40;
+			retreat(self);
+		}
+		return placed;
 	}
 
 	/** Damage exactly like a player swing: weapon attribute, charge scaling, enchantments, crits, mace bonus. */
@@ -385,6 +492,36 @@ public final class BotBrain {
 			startEating(self, s);
 			retreat(self);
 			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Pearl out: low, the enemy is on top of it, and it can't heal this tick (potion on cooldown, eating would
+	 * be interrupted). Throw a pearl away from the enemy to buy room to pot or eat — the standard nethpot reset.
+	 */
+	private boolean escape(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		if (!s.usePearls || s.utility < 0.6F || dist > 4.5 || self.getHealth() > self.getMaxHealth() * 0.3F) return false;
+		boolean canHeal = BotInventory.count(s.inventory, st -> st.is(Items.SPLASH_POTION)) > 0
+			|| BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE);
+		if (!canHeal) return false;
+		Vec3 away = self.position().subtract(t.position());
+		away = new Vec3(away.x, 0, away.z).normalize();
+		for (double turn : new double[]{0, 0.6, -0.6, 1.1, -1.1}) {
+			Vec3 dir = away.yRot((float) turn);
+			Vec3 to = self.position().add(dir.scale(14));
+			BlockPos land = BlockPos.containing(to);
+			for (int dy = 3; dy >= -4; dy--) {
+				BlockPos p = land.offset(0, dy, 0);
+				if (net.minecraft.world.level.block.Block.isFaceFull(level.getBlockState(p.below()).getCollisionShape(level, p.below()), net.minecraft.core.Direction.UP)
+					&& level.getBlockState(p).isAir() && level.getBlockState(p.above()).isAir()) {
+					if (pearl(level, self, s, Vec3.atBottomCenterOf(p), 14)) {
+						pearlCooldown = 40;
+						return true;
+					}
+					break;
+				}
+			}
 		}
 		return false;
 	}

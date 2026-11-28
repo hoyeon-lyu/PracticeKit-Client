@@ -38,7 +38,7 @@ public final class Kits {
 		DESCRIPTIONS.put("netherite_pot", "네더라이트팟: 치유·신속·힘 투척 포션·엔더 진주");
 		DESCRIPTIONS.put("mace", "메이스: 돌풍구 점프 + 메이스 내려찍기");
 		DESCRIPTIONS.put("spear_mace", "스피어-메이스: 창 돌진·찌르기 + 메이스 콤보");
-		DESCRIPTIONS.put("crystal", "크리스탈: 흑요석 + 엔드 크리스탈 + 불사의 토템");
+		DESCRIPTIONS.put("crystal", "크리스탈: 흑요석 + 엔드 크리스탈 + 정박기(리스폰 앵커) + 불사의 토템");
 		DESCRIPTIONS.put("tnt_cart", "TNT 카트: 레일 + TNT 광산 수레 + 화염 활");
 	}
 
@@ -63,16 +63,19 @@ public final class Kits {
 			case "iron" -> {
 				armor(bot, Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS, e, 0, null);
 				hands(bot, new ItemStack(Items.IRON_SWORD), new ItemStack(Items.SHIELD));
+				inv.add(new ItemStack(Items.IRON_AXE));
 				add(inv, Items.GOLDEN_APPLE, 4);
 			}
 			case "diamond" -> {
 				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 0, null);
 				hands(bot, new ItemStack(Items.DIAMOND_SWORD), new ItemStack(Items.SHIELD));
+				inv.add(new ItemStack(Items.DIAMOND_AXE));
 				add(inv, Items.GOLDEN_APPLE, 6);
 			}
 			case "netherite" -> {
 				armor(bot, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, e, 0, null);
 				hands(bot, new ItemStack(Items.NETHERITE_SWORD), new ItemStack(Items.SHIELD));
+				inv.add(new ItemStack(Items.NETHERITE_AXE));
 				add(inv, Items.GOLDEN_APPLE, 8);
 			}
 			case "sword" -> {
@@ -118,16 +121,21 @@ public final class Kits {
 				ItemStack mace = e.ench(Items.MACE, Enchantments.DENSITY, 5);
 				e.add(mace, Enchantments.WIND_BURST, 1);
 				inv.add(mace);
+				inv.add(e.ench(Items.MACE, Enchantments.BREACH, 4));
+				inv.add(e.ench(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5));
 				add(inv, Items.WIND_CHARGE, 64);
 				add(inv, Items.GOLDEN_APPLE, 8);
 				add(inv, Items.ENDER_PEARL, 8);
 			}
 			case "spear_mace" -> {
 				armor(bot, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, e, 4, Enchantments.FEATHER_FALLING);
-				hands(bot, e.ench(Items.NETHERITE_SPEAR, Enchantments.SHARPNESS, 5), new ItemStack(Items.SHIELD));
+				ItemStack spear = e.ench(Items.NETHERITE_SPEAR, Enchantments.SHARPNESS, 5);
+				e.add(spear, Enchantments.LUNGE, 3);
+				hands(bot, spear, new ItemStack(Items.SHIELD));
 				ItemStack mace = e.ench(Items.MACE, Enchantments.DENSITY, 5);
 				e.add(mace, Enchantments.WIND_BURST, 1);
 				inv.add(mace);
+				inv.add(e.ench(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5));
 				add(inv, Items.WIND_CHARGE, 64);
 				add(inv, Items.GOLDEN_APPLE, 8);
 			}
@@ -141,6 +149,8 @@ public final class Kits {
 				add(inv, Items.END_CRYSTAL, 64);
 				add(inv, Items.END_CRYSTAL, 64);
 				add(inv, Items.TOTEM_OF_UNDYING, 8);
+				add(inv, Items.RESPAWN_ANCHOR, 32);
+				add(inv, Items.GLOWSTONE, 64);
 				add(inv, Items.GOLDEN_APPLE, 16);
 				add(inv, Items.ENDER_PEARL, 16);
 			}
@@ -168,8 +178,17 @@ public final class Kits {
 			case "axe" -> s.is(Items.DIAMOND_AXE);
 			case "spear_mace" -> s.is(Items.NETHERITE_SPEAR);
 			case "none" -> false;
-			default -> s.is(net.minecraft.tags.ItemTags.SWORDS) || s.is(net.minecraft.tags.ItemTags.AXES);
+			default -> s.is(net.minecraft.tags.ItemTags.SWORDS);
 		};
+	}
+
+	/** True when the stack carries the given enchantment (any level). */
+	public static boolean hasEnch(ItemStack s, ResourceKey<Enchantment> key) {
+		for (Holder<Enchantment> h : s.getOrDefault(net.minecraft.core.component.DataComponents.ENCHANTMENTS,
+			net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY).keySet()) {
+			if (h.is(key)) return true;
+		}
+		return false;
 	}
 
 	private static void armor(LivingEntity bot, Item h, Item c, Item l, Item b, E e, int protection, ResourceKey<Enchantment> extra) {

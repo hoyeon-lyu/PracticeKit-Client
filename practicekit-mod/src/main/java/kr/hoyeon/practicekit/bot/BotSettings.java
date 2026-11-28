@@ -14,18 +14,18 @@ import java.util.Map;
  * so it can be read and changed with /data, e.g.
  *   /data merge entity @n[type=mannequin] {PracticeBot:{Level:8}}
  *   /data modify entity @n[type=mannequin] PracticeBot.Reach set value 3.0f
- * Level (1-10) sets every combat value at once. Values equal to the level's preset are not written,
+ * Level (1-20) sets every combat value at once. Values equal to the level's preset are not written,
  * so changing only Level re-applies the preset while keeping any value you set yourself.
  * Made by Claude (Anthropic) for hoyeon-lyu.
  */
 public final class BotSettings {
 	public static final String TAG = "PracticeBot";
-	public static final int MIN_LEVEL = 1, MAX_LEVEL = 10;
+	public static final int MIN_LEVEL = 1, MAX_LEVEL = 20;
 	/** Word aliases accepted wherever a level is asked for. */
 	public static final Map<String, Integer> LEVEL_NAMES = Map.of(
-		"beginner", 1, "easy", 3, "normal", 5, "hard", 7, "expert", 9, "max", 10);
+		"beginner", 1, "easy", 5, "normal", 10, "hard", 14, "expert", 18, "max", 20);
 
-	public int level = 5;
+	public int level = 10;
 	public String kit = "diamond";
 	public boolean enabled = true;     // set to false to freeze the bot
 
@@ -37,6 +37,8 @@ public final class BotSettings {
 	public float aimError;       // degrees of wobble in its aim
 	public float swingTiming;    // fraction of the attack cooldown it waits before swinging (1 = full charge)
 	public boolean sprint, strafe, wTap, jumpCrits, useShield, usePearls;
+	// techniques (see BotBrain#melee): knockback reduction, spacing, punishing, shield breaking, dodging
+	public boolean jumpReset, spacing, hitSelect, axeSwap, dodge, blockOff;
 	public float eatBelow;       // heal (golden apple / healing potion) at or below this health
 	public int actionDelay;      // ticks between utility actions (crystals, potions, lava, carts...)
 	public float utility;        // 0..1, how readily it uses kit tricks (lava, cobwebs, wind charges)
@@ -72,25 +74,36 @@ public final class BotSettings {
 		}
 	}
 
+	/**
+	 * Level curve (1.2): every level is a capable player; 10 plays like a top-tier PvPer.
+	 * t = 0 at level 1, 1 at level 10.
+	 */
 	public void applyLevel(int lv) {
 		lv = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv));
 		this.level = lv;
-		float t = (lv - 1) / 9F;
-		this.reach = round2(2.4F + 0.6F * t);
-		this.hitChance = round2(0.45F + 0.55F * t);
-		this.turnSpeed = round2(6F + 84F * t);
-		this.reactionTicks = Math.round(16 * (1 - t));
-		this.aimError = round2(12F * (1 - t));
-		this.swingTiming = round2(0.55F + 0.45F * t);
-		this.sprint = lv >= 2;
-		this.strafe = lv >= 3;
-		this.wTap = lv >= 4;
+		float t = (lv - 1) / 19F;
+		this.reach = round2(2.8F + 0.2F * t);
+		this.hitChance = round2(0.72F + 0.28F * t);
+		this.turnSpeed = round2(20F + 160F * t);
+		this.reactionTicks = Math.round(8 * (1 - t));
+		this.aimError = round2(6F * (1 - t));
+		this.swingTiming = round2(0.85F + 0.15F * t);
+		this.sprint = true;
+		// one technique unlocks per level from 2 to 12; above that the numbers keep sharpening
+		this.strafe = lv >= 2;
+		this.wTap = lv >= 3;
 		this.useShield = lv >= 4;
-		this.jumpCrits = lv >= 6;
-		this.usePearls = lv >= 6;
-		this.eatBelow = round2(4F + 8F * t);
-		this.actionDelay = Math.round(14 - 13 * t);
-		this.utility = round2(t);
+		this.jumpCrits = lv >= 5;
+		this.jumpReset = lv >= 6;
+		this.axeSwap = lv >= 7;
+		this.dodge = lv >= 8;
+		this.spacing = lv >= 9;
+		this.usePearls = lv >= 10;
+		this.hitSelect = lv >= 11;
+		this.blockOff = lv >= 12;
+		this.eatBelow = round2(8F + 6F * t);
+		this.actionDelay = Math.max(1, Math.round(6 - 5 * t));
+		this.utility = round2(0.4F + 0.6F * t);
 	}
 
 	private static float round2(float v) {
@@ -101,6 +114,7 @@ public final class BotSettings {
 		ValueOutput o = out.child(TAG);
 		BotSettings p = forLevel(level);
 		o.putInt("Level", level);
+		o.putInt("LevelScale", MAX_LEVEL);
 		o.putString("Kit", kit);
 		o.putBoolean("Enabled", enabled);
 		if (reach != p.reach) o.putFloat("Reach", reach);
@@ -115,6 +129,12 @@ public final class BotSettings {
 		if (jumpCrits != p.jumpCrits) o.putBoolean("JumpCrits", jumpCrits);
 		if (useShield != p.useShield) o.putBoolean("UseShield", useShield);
 		if (usePearls != p.usePearls) o.putBoolean("UsePearls", usePearls);
+		if (jumpReset != p.jumpReset) o.putBoolean("JumpReset", jumpReset);
+		if (spacing != p.spacing) o.putBoolean("Spacing", spacing);
+		if (hitSelect != p.hitSelect) o.putBoolean("HitSelect", hitSelect);
+		if (axeSwap != p.axeSwap) o.putBoolean("AxeSwap", axeSwap);
+		if (dodge != p.dodge) o.putBoolean("Dodge", dodge);
+		if (blockOff != p.blockOff) o.putBoolean("BlockOff", blockOff);
 		if (eatBelow != p.eatBelow) o.putFloat("EatBelow", eatBelow);
 		if (actionDelay != p.actionDelay) o.putInt("ActionDelay", actionDelay);
 		if (utility != p.utility) o.putFloat("Utility", utility);
@@ -133,8 +153,9 @@ public final class BotSettings {
 		if (child.isEmpty()) return null;
 		ValueInput i = child.get();
 		int lv = i.getIntOr("Level", -1);
+		if (lv > 0 && i.getIntOr("LevelScale", 10) == 10) lv = Math.min(MAX_LEVEL, lv * 2); // 1.1.x saves used 1-10
 		if (lv < 0) lv = parseLevel(i.getStringOr("Difficulty", "normal")); // saves from PracticeKit 1.0
-		if (lv < 0) lv = 5;
+		if (lv < 0) lv = 10;
 		BotSettings s = forLevel(lv);
 		s.kit = i.getStringOr("Kit", "diamond").toLowerCase(Locale.ROOT);
 		s.enabled = i.getBooleanOr("Enabled", true);
@@ -150,6 +171,12 @@ public final class BotSettings {
 		s.jumpCrits = i.getBooleanOr("JumpCrits", s.jumpCrits);
 		s.useShield = i.getBooleanOr("UseShield", s.useShield);
 		s.usePearls = i.getBooleanOr("UsePearls", s.usePearls);
+		s.jumpReset = i.getBooleanOr("JumpReset", s.jumpReset);
+		s.spacing = i.getBooleanOr("Spacing", s.spacing);
+		s.hitSelect = i.getBooleanOr("HitSelect", s.hitSelect);
+		s.axeSwap = i.getBooleanOr("AxeSwap", s.axeSwap);
+		s.dodge = i.getBooleanOr("Dodge", s.dodge);
+		s.blockOff = i.getBooleanOr("BlockOff", s.blockOff);
 		s.eatBelow = clamp(i.getFloatOr("EatBelow", s.eatBelow), 0F, 1024F);
 		s.actionDelay = Math.max(1, i.getIntOr("ActionDelay", s.actionDelay));
 		s.utility = clamp(i.getFloatOr("Utility", s.utility), 0F, 1F);

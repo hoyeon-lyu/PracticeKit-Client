@@ -60,6 +60,24 @@ void applyToInstance(MinecraftInstance* instance)
     auto profile = instance->getPackProfile();
     auto mc = profile ? profile->getComponent("net.minecraft") : nullptr;
     QDateTime released = mc ? mc->getReleaseDateTime() : QDateTime();
+    // Keep the built-in mod current: an instance that already has PracticeKit for the same Minecraft version
+    // gets the bundled jar in place of an older one (only replaces practicekit-*.jar, nothing else).
+    if (mc) {
+        const QString mcVersion = mc->getVersion();
+        QDir bundledMods(FS::PathCombine(dir, "mods"));
+        const QStringList bundled = bundledMods.entryList({ "practicekit-*.jar" }, QDir::Files);
+        QDir modsDir(instance->modsRoot());
+        const QStringList installed = modsDir.exists() ? modsDir.entryList({ "practicekit-*.jar" }, QDir::Files) : QStringList();
+        if (mcVersion == "26.2" && bundled.size() == 1 && !installed.isEmpty() && !installed.contains(bundled.first())) {
+            const QString src = bundledMods.filePath(bundled.first());
+            if (QFile::copy(src, modsDir.filePath(bundled.first()))) {
+                for (const auto& old : installed)
+                    QFile::remove(modsDir.filePath(old));
+                qInfo() << "PracticeKit: updated built-in mod to" << bundled.first();
+            }
+        }
+    }
+
     // Resource packs exist since 1.6.1 (2013-06-25 snapshots). Older versions use texture packs: leave them alone.
     if (!released.isValid() || released < QDateTime(QDate(2013, 6, 1), QTime(0, 0), QTimeZone::utc()))
         return;

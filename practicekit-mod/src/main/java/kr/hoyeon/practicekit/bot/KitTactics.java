@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -24,7 +25,11 @@ import net.minecraft.world.entity.vehicle.minecart.MinecartTNT;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.PiercingWeapon;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RespawnAnchorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -35,6 +40,7 @@ import java.util.List;
 /**
  * Kit-specific fighting. Each tactic gets the first say every combat tick; returning true means it
  * controlled the bot this tick and the plain melee routine is skipped.
+ * Techniques follow community guides for each mode (see README "참고한 기술").
  */
 final class KitTactics {
 	interface Tactic {
@@ -67,20 +73,31 @@ final class KitTactics {
 		}
 	}
 
+	static boolean isDensityMace(ItemStack st) {
+		return st.is(Items.MACE) && !Kits.hasEnch(st, Enchantments.BREACH);
+	}
+
+	static boolean isBreachMace(ItemStack st) {
+		return st.is(Items.MACE) && Kits.hasEnch(st, Enchantments.BREACH);
+	}
+
 	// ---------------------------------------------------------------------------------- mace / spear
 
 	/**
-	 * Mace: look down, throw a wind charge at its own feet, fly up, steer onto the target and smash with the
-	 * mace on the way down (damage grows with fall distance). Spear-mace adds the spear: a sprinting lunge
-	 * (charge attack) from mid range and normal spear jabs up close.
+	 * Mace: wind charge at its own feet, fly up, steer onto the target and smash on the way down.
+	 * - Stun slam: against a raised shield, an axe hit (disables the shield) and the smash land in the same tick.
+	 * - Breach swap: on the ground against heavy armor, swing the breach mace while the sword's damage attribute
+	 *   is still active (attributes update a tick later) — the attribute swap.
+	 * Spear-mace adds the spear: Lunge jabs to dash in, a sprinting charge from mid range, jabs up close.
 	 */
 	static final class Mace implements Tactic {
 		private final boolean spear;
 		private boolean airborne;
 		private int airTicks;
 		private int launchCooldown;
-		private int charge;          // ticks of an ongoing spear charge
+		private int charge;
 		private int chargeCooldown;
+		private int lungeCooldown;
 
 		Mace(boolean spear) {
 			this.spear = spear;
@@ -94,26 +111,34 @@ final class KitTactics {
 		public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 			if (launchCooldown > 0) launchCooldown--;
 			if (chargeCooldown > 0) chargeCooldown--;
+			if (lungeCooldown > 0) lungeCooldown--;
 			Vec3 to = t.position().subtract(self.position());
 			double horiz = Math.sqrt(to.x * to.x + to.z * to.z);
 
 			if (airborne) {
 				airTicks++;
-				BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.MACE));
+				holdMace(self, s);
 				Walker.steer(self, to, 1F);
 				boolean descending = self.getDeltaMovement().y < 0;
 				if (descending && self.fallDistance > 1.5 && BotBrain.reachTo(self, t) <= s.reach + 0.3) {
-					b.ticksSinceAttack = 1000; // a smash is never on cooldown in practice: the fall charges it
+					if (t.isBlocking() && s.utility >= 0.5F
+						&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
+						// stun slam: the axe disables the shield, the mace lands in the same tick
+						self.swing(InteractionHand.MAIN_HAND);
+						b.hit(level, self, t, self.getMainHandItem(), 1F, false);
+						holdMace(self, s);
+					}
+					b.ticksSinceAttack = 1000; // the fall charges a smash
 					b.melee(level, self, s, t, dist, false);
 				}
 				if ((self.onGround() && airTicks > 4) || airTicks > 80 || self.isInWater()) {
 					airborne = false;
-					launchCooldown = Math.max(10, 40 - Math.round(30 * s.utility));
+					launchCooldown = Math.max(6, 30 - Math.round(24 * s.utility));
 				}
 				return true;
 			}
 
-			// spear charge from mid range
+			// spear: an ongoing charge
 			if (spear && charge > 0) {
 				charge--;
 				BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR));
@@ -123,12 +148,27 @@ final class KitTactics {
 				if (charge == 0 || dist < 1.5) {
 					self.stopUsingItem();
 					charge = 0;
-					chargeCooldown = 60;
+					chargeCooldown = 50;
 				}
 				return true;
 			}
-			if (spear && chargeCooldown <= 0 && horiz > 5 && horiz < 14 && self.onGround() && self.hasLineOfSight(t)
-				&& s.utility >= 0.2F && BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR))) {
+			// spear: Lunge jab to dash into range (the lunge impulse fires on every jab)
+			if (spear && lungeCooldown <= 0 && horiz > 3.2 && horiz < 7.5 && self.onGround() && s.utility >= 0.4F
+				&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR))
+				&& Kits.hasEnch(self.getMainHandItem(), Enchantments.LUNGE)) {
+				PiercingWeapon pw = self.getMainHandItem().get(DataComponents.PIERCING_WEAPON);
+				if (pw != null && b.yawError(self, t) < 12F) {
+					BotBrain.stopShield(self);
+					self.setXRot(0F);
+					pw.attack(self, EquipmentSlot.MAINHAND);
+					b.ticksSinceAttack = 0;
+					lungeCooldown = 20 - Math.round(8 * s.utility);
+					return true;
+				}
+			}
+			// spear: sprinting charge from mid range
+			if (spear && chargeCooldown <= 0 && horiz > 7.5 && horiz < 16 && self.onGround() && self.hasLineOfSight(t)
+				&& s.utility >= 0.4F && BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR))) {
 				var kinetic = self.getMainHandItem().get(DataComponents.KINETIC_WEAPON);
 				if (kinetic != null) {
 					BotBrain.stopShield(self);
@@ -139,26 +179,37 @@ final class KitTactics {
 			}
 
 			// wind charge launch when close
-			boolean canLaunch = launchCooldown <= 0 && self.onGround() && horiz > 1.5 && horiz < 5.5
-				&& s.utility >= 0.2F && BotInventory.has(s.inventory, Items.WIND_CHARGE)
-				&& (BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE))
+			boolean hasMace = BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem())
+				|| BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE);
+			boolean canLaunch = launchCooldown <= 0 && self.onGround() && horiz > 1.2 && horiz < 5.5
+				&& BotInventory.has(s.inventory, Items.WIND_CHARGE) && hasMace
 				&& !Nav.solid(level, self.blockPosition().above(2)) && !Nav.solid(level, self.blockPosition().above(3));
-			if (canLaunch && level.getRandom().nextFloat() < 0.15F + 0.5F * s.utility) {
+			if (canLaunch && level.getRandom().nextFloat() < 0.3F + 0.6F * s.utility) {
 				BotBrain.stopShield(self);
-				ItemStack charge = BotInventory.takeOne(s.inventory, st -> st.is(Items.WIND_CHARGE));
+				ItemStack wc = BotInventory.takeOne(s.inventory, st -> st.is(Items.WIND_CHARGE));
 				float op = self.getXRot();
 				self.setXRot(90F);
 				Projectile.spawnProjectileFromRotation((lvl, shooter, st) -> {
 					WindCharge w = new WindCharge(lvl, shooter.getX(), shooter.getEyeY(), shooter.getZ(), Vec3.ZERO);
 					w.setOwner(shooter);
 					return w;
-				}, level, charge, self, 0F, 1.5F, 0F);
+				}, level, wc, self, 0F, 1.5F, 0F);
 				self.setXRot(op);
 				self.swing(InteractionHand.MAIN_HAND);
 				level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_THROW, SoundSource.NEUTRAL, 0.5F, 0.6F);
-				BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.MACE));
+				holdMace(self, s);
 				airborne = true;
 				airTicks = 0;
+				return true;
+			}
+
+			// breach swap on the ground against heavy armor
+			int cooldown = BotBrain.cooldownTicks(self);
+			if (!spear && s.utility >= 0.6F && t.getArmorValue() >= 15 && b.ticksSinceAttack >= cooldown
+				&& BotBrain.reachTo(self, t) <= s.reach && self.hasLineOfSight(t) && !t.isBlocking()
+				&& Kits.isPrimaryWeapon(s.kit, self.getMainHandItem())
+				&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isBreachMace)) {
+				b.melee(level, self, s, t, dist, true);
 				return true;
 			}
 
@@ -166,31 +217,49 @@ final class KitTactics {
 			if (self.getMainHandItem().is(Items.MACE)) b.holdWeapon(self, s);
 			return false;
 		}
+
+		private static void holdMace(Mannequin self, BotSettings s) {
+			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isDensityMace))
+				BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.MACE));
+		}
 	}
 
 	// ---------------------------------------------------------------------------------- crystal
 
 	/**
-	 * Crystal PvP: put obsidian next to the target, place an end crystal on it, and hit the crystal.
-	 * Keeps a totem in the off hand (the brain re-equips it after it pops). Speed scales with level.
+	 * Crystal PvP: obsidian next to the target, an end crystal on it, hit the crystal; at high levels the next
+	 * crystal goes on the same base right away (D-tap) to pop a fresh totem. Respawn anchors (정박기) when the
+	 * target is airborne, no crystal spot works, or to mix it up: place, charge with glowstone, optionally put a
+	 * glowstone block between itself and the anchor (safe anchor), then detonate. Totems: the brain re-equips.
 	 */
 	static final class Crystal implements Tactic {
+		private BlockPos anchor;
+		private boolean shielded;
+
 		public void reset() {
+			anchor = null;
 		}
 
 		public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
-			if (dist > 6.5 || !BotInventory.has(s.inventory, Items.END_CRYSTAL)) return false;
-			// keep a comfortable distance while crystalling
+			if (dist > 6.5) {
+				anchor = null;
+				return false;
+			}
+			boolean crystals = BotInventory.has(s.inventory, Items.END_CRYSTAL);
+			boolean anchors = BotInventory.has(s.inventory, Items.RESPAWN_ANCHOR) && BotInventory.has(s.inventory, Items.GLOWSTONE)
+				&& anchorExplodes(level, t.blockPosition());
+			if (!crystals && !anchors && anchor == null) return false;
 			Vec3 to = t.position().subtract(self.position());
 			if (dist < 2.8) Walker.steer(self, to.scale(-1), 0.9F);
 			else if (dist > 4.5) Walker.steer(self, to, 1F);
 			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
 			b.holdWeapon(self, s);
 			if (b.actionCooldown > 0) {
-				// still swing the sword when it is close and charged
-				if (dist < 3.2) b.melee(level, self, s, t, dist, false);
+				if (dist < 3.2) b.melee(level, self, s, t, dist, false); // keep swinging between actions
 				return true;
 			}
+
+			if (anchor != null) return anchorStep(b, level, self, s);
 
 			// 1. detonate a crystal next to the target
 			AABB around = t.getBoundingBox().inflate(3.5);
@@ -198,12 +267,23 @@ final class KitTactics {
 				if (self.getEyePosition().distanceTo(c.position()) > 5.0) continue;
 				b.lookAt(self, s, c.position().add(0, 0.5, 0), 0F, 0F);
 				self.swing(InteractionHand.MAIN_HAND);
+				BlockPos base = c.blockPosition().below();
 				c.hurtServer(level, self.damageSources().mobAttack(self), 1F);
 				b.actionCooldown = s.actionDelay;
+				// D-tap: the base survives, so the next crystal goes on it at once
+				if (s.actionDelay <= 2 && crystals && isBase(level, base) && crystalSpace(level, base)) {
+					placeCrystal(level, self, s, base);
+					b.actionCooldown = Math.max(1, s.actionDelay);
+				}
 				return true;
 			}
 
-			// 2. place a crystal on obsidian/bedrock by the target
+			// 2. anchor when crystals won't work well (target in the air) or now and then
+			boolean wantAnchor = anchors && (!t.onGround() || !crystals || level.getRandom().nextFloat() < 0.25F * s.utility);
+			if (wantAnchor && startAnchor(b, level, self, s, t)) return true;
+			if (!crystals) return false;
+
+			// 3. place a crystal on obsidian/bedrock by the target
 			BlockPos feet = t.blockPosition();
 			BlockPos base = null;
 			double bestScore = Double.MAX_VALUE;
@@ -214,7 +294,7 @@ final class KitTactics {
 						BlockPos p = feet.offset(dx, dy, dz);
 						BlockState st = level.getBlockState(p);
 						double score = p.distSqr(feet) - 0.3 * p.distSqr(self.blockPosition());
-						if ((st.is(Blocks.OBSIDIAN) || st.is(Blocks.BEDROCK)) && crystalSpace(level, p)) {
+						if (isBase(level, p) && crystalSpace(level, p)) {
 							if (score < bestScore && self.getEyePosition().distanceTo(Vec3.atCenterOf(p.above())) <= 5.0) {
 								bestScore = score;
 								base = p;
@@ -227,19 +307,13 @@ final class KitTactics {
 				}
 			}
 			if (base != null) {
-				BlockPos top = base.above();
-				b.lookAt(self, s, Vec3.atCenterOf(top), 0F, 0F);
-				if (BotInventory.remove(s.inventory, Items.END_CRYSTAL, 1) == 1) {
-					EndCrystal crystal = new EndCrystal(level, top.getX() + 0.5, top.getY(), top.getZ() + 0.5);
-					crystal.setShowBottom(false);
-					level.addFreshEntity(crystal);
-					self.swing(InteractionHand.MAIN_HAND);
+				b.lookAt(self, s, Vec3.atCenterOf(base.above()), 0F, 0F);
+				if (placeCrystal(level, self, s, base)) {
 					b.actionCooldown = s.actionDelay;
 					return true;
 				}
 				return false;
 			}
-			// 3. no base: put obsidian down first
 			if (!obsidianSpots.isEmpty() && BotInventory.has(s.inventory, Items.OBSIDIAN)) {
 				obsidianSpots.sort((p1, p2) -> Double.compare(p1.distSqr(feet), p2.distSqr(feet)));
 				for (BlockPos p : obsidianSpots) {
@@ -252,7 +326,94 @@ final class KitTactics {
 					}
 				}
 			}
-			return false;
+			return anchors && startAnchor(b, level, self, s, t);
+		}
+
+		private static boolean isBase(ServerLevel level, BlockPos p) {
+			BlockState st = level.getBlockState(p);
+			return st.is(Blocks.OBSIDIAN) || st.is(Blocks.BEDROCK);
+		}
+
+		private static boolean placeCrystal(ServerLevel level, Mannequin self, BotSettings s, BlockPos base) {
+			if (BotInventory.remove(s.inventory, Items.END_CRYSTAL, 1) != 1) return false;
+			BlockPos top = base.above();
+			EndCrystal crystal = new EndCrystal(level, top.getX() + 0.5, top.getY(), top.getZ() + 0.5);
+			crystal.setShowBottom(false);
+			level.addFreshEntity(crystal);
+			self.swing(InteractionHand.MAIN_HAND);
+			return true;
+		}
+
+		/** Places an anchor right next to the target (not inside it, not next to itself). */
+		private boolean startAnchor(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+			BlockPos feet = t.blockPosition();
+			BlockPos best = null;
+			double bestD = Double.MAX_VALUE;
+			for (int dx = -2; dx <= 2; dx++) {
+				for (int dz = -2; dz <= 2; dz++) {
+					for (int dy = -1; dy <= 1; dy++) {
+						BlockPos p = feet.offset(dx, dy, dz);
+						if (p.equals(feet) || p.equals(feet.above())) continue;
+						if (!level.getBlockState(p).canBeReplaced()) continue;
+						if (!Nav.solid(level, p.below()) && dy <= 0) continue;
+						if (p.closerThan(self.blockPosition(), 2.0) || p.closerThan(self.blockPosition().above(), 2.0)) continue;
+						if (self.getEyePosition().distanceTo(Vec3.atCenterOf(p)) > 5.0) continue;
+						if (!BotBrain.noEntitiesIn(level, new AABB(p))) continue;
+						double d = Vec3.atCenterOf(p).distanceToSqr(t.position().add(0, 0.5, 0)) - 0.15 * p.distSqr(self.blockPosition());
+						if (d < bestD) {
+							bestD = d;
+							best = p;
+						}
+					}
+				}
+			}
+			if (best == null) return false;
+			if (!BotBrain.place(level, self, best, Blocks.RESPAWN_ANCHOR.defaultBlockState())) return false;
+			BotInventory.remove(s.inventory, Items.RESPAWN_ANCHOR, 1);
+			self.swing(InteractionHand.MAIN_HAND);
+			b.lookAt(self, s, Vec3.atCenterOf(best), 0F, 0F);
+			anchor = best;
+			shielded = false;
+			b.actionCooldown = Math.max(1, s.actionDelay / 2);
+			return true;
+		}
+
+		/** Charge with glowstone -> (safe anchor: glowstone wall) -> detonate. One step per action. */
+		private boolean anchorStep(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
+			BlockState st = level.getBlockState(anchor);
+			if (!st.is(Blocks.RESPAWN_ANCHOR) || self.getEyePosition().distanceTo(Vec3.atCenterOf(anchor)) > 5.5) {
+				anchor = null;
+				return false;
+			}
+			b.lookAt(self, s, Vec3.atCenterOf(anchor), 0F, 0F);
+			self.swing(InteractionHand.MAIN_HAND);
+			if (st.getValue(RespawnAnchorBlock.CHARGE) == 0) {
+				if (BotInventory.remove(s.inventory, Items.GLOWSTONE, 1) != 1) {
+					anchor = null;
+					return false;
+				}
+				RespawnAnchorBlock.charge(self, level, anchor, st);
+				b.actionCooldown = Math.max(1, s.actionDelay / 2);
+				return true;
+			}
+			if (!shielded && s.utility >= 0.7F && BotInventory.count(s.inventory, Items.GLOWSTONE) > 1) {
+				shielded = true;
+				// safe anchor: a glowstone block between itself and the anchor soaks up its side of the blast
+				Vec3 dir = self.position().subtract(Vec3.atCenterOf(anchor));
+				int sx = Math.abs(dir.x) >= Math.abs(dir.z) ? (int) Math.signum(dir.x) : 0;
+				int sz = sx == 0 ? (int) Math.signum(dir.z) : 0;
+				BlockPos wall = anchor.offset(sx, 0, sz);
+				if (!wall.equals(anchor) && !wall.closerThan(self.blockPosition(), 1.0)
+					&& BotBrain.place(level, self, wall, Blocks.GLOWSTONE.defaultBlockState())) {
+					BotInventory.remove(s.inventory, Items.GLOWSTONE, 1);
+					b.actionCooldown = 1;
+					return true;
+				}
+			}
+			explodeAnchor(level, anchor);
+			anchor = null;
+			b.actionCooldown = s.actionDelay;
+			return true;
 		}
 
 		/** Two empty blocks above the base and nothing standing there. */
@@ -263,15 +424,28 @@ final class KitTactics {
 		}
 	}
 
+	/** Respawn anchors blow up when used where they can't set spawn (the Overworld, the End). */
+	static boolean anchorExplodes(ServerLevel level, BlockPos pos) {
+		return !RespawnAnchorBlock.canSetSpawn(level, pos);
+	}
+
+	/** Same blast as vanilla RespawnAnchorBlock.explode (power 5, fire). */
+	static void explodeAnchor(ServerLevel level, BlockPos pos) {
+		level.removeBlock(pos, false);
+		Vec3 boom = Vec3.atCenterOf(pos);
+		level.explode(null, level.damageSources().badRespawnPointExplosion(boom), null, boom, 5.0F, true, Level.ExplosionInteraction.BLOCK);
+	}
+
 	// ---------------------------------------------------------------------------------- TNT minecart
 
 	/**
-	 * TNT minecart: put a rail where the target stands, set a TNT minecart on it, back off and set it off
-	 * with a flame arrow (vanilla: a burning arrow detonates the cart at once). At range it just shoots.
+	 * TNT minecart. High levels insta-cart: draw the flame bow first, then place rail + cart and release in the
+	 * same moment so the burning arrow detonates the cart before the target steps off. Lower levels place first,
+	 * back off, then shoot. At range: flame arrows with lead.
 	 */
 	static final class TntCart implements Tactic {
 		private MinecartTNT cart;
-		private int draw;      // bow draw ticks
+		private int draw;
 		private int phaseTicks;
 
 		public void reset() {
@@ -287,58 +461,74 @@ final class KitTactics {
 			}
 			boolean hasBow = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0;
 			boolean arrows = BotInventory.has(s.inventory, Items.ARROW);
+			boolean carts = BotInventory.has(s.inventory, Items.RAIL) && BotInventory.has(s.inventory, Items.TNT_MINECART);
 
 			if (cart != null) {
-				// back off to a safe distance, then shoot the cart
 				double cd = self.distanceTo(cart);
 				Vec3 away = self.position().subtract(cart.position());
 				if (cd < 4.5) Walker.steer(self, away, 1F);
 				if (self.horizontalCollision && self.onGround()) self.setJumping(true);
 				if (!hasBow || !arrows) return false;
-				// aim low at the cart's near edge: the target stands on it, and its hitbox is narrower than the cart's
-				Vec3 toBot = self.position().subtract(cart.position());
-				Vec3 edge = cart.position().add(new Vec3(toBot.x, 0, toBot.z).normalize().scale(0.42)).add(0, 0.2, 0);
-				return shoot(b, level, self, s, edge, cd >= 3.5);
+				return shoot(b, level, self, s, cartEdge(self, cart), cd >= 3.5);
 			}
 
-			// place a cart when close enough
-			if (dist <= 4.2 && b.actionCooldown <= 0 && s.utility >= 0.2F && hasBow && arrows
-				&& BotInventory.has(s.inventory, Items.RAIL) && BotInventory.has(s.inventory, Items.TNT_MINECART)) {
-				BlockPos spot = t.blockPosition();
-				if (Nav.solid(level, spot.below()) && level.getBlockState(spot).canBeReplaced()
-					&& BotBrain.place(level, self, spot, Blocks.RAIL.defaultBlockState())) {
-					BotInventory.remove(s.inventory, Items.RAIL, 1);
-					BotInventory.remove(s.inventory, Items.TNT_MINECART, 1);
-					MinecartTNT c = EntityTypes.TNT_MINECART.create(level, EntitySpawnReason.TRIGGERED);
-					if (c != null) {
-						c.snapTo(spot.getX() + 0.5, spot.getY() + 0.0625, spot.getZ() + 0.5, self.getYRot(), 0F);
-						level.addFreshEntity(c);
-						cart = c;
-						phaseTicks = 0;
-						draw = 0;
-						b.actionCooldown = Math.max(20, s.actionDelay * 4);
-						return true;
-					}
+			BlockPos spot = t.blockPosition();
+			boolean spotOk = Nav.solid(level, spot.below()) && level.getBlockState(spot).canBeReplaced();
+			boolean close = dist <= 4.2 && b.actionCooldown <= 0 && s.utility >= 0.2F && hasBow && arrows && carts && spotOk;
+			if (close && s.utility >= 0.7F) {
+				// insta-cart: pre-draw, then rail + cart + release together
+				if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.BOW))) return false;
+				BotBrain.stopShield(self);
+				b.aim(self, s, t);
+				if (!self.isUsingItem()) self.startUsingItem(InteractionHand.MAIN_HAND);
+				if (++draw < 20 - Math.round(6 * s.utility)) return true;
+				MinecartTNT c = placeCart(b, level, self, s, spot);
+				if (c == null) return false;
+				cart = c;
+				phaseTicks = 0;
+				return Bow.release(b, level, self, s, cartEdge(self, c), draw, d -> draw = d);
+			}
+			if (close) {
+				MinecartTNT c = placeCart(b, level, self, s, spot);
+				if (c != null) {
+					cart = c;
+					phaseTicks = 0;
+					draw = 0;
+					return true;
 				}
 			}
-			// mid range: flame arrows
 			if (dist > 6 && dist < 28 && hasBow && arrows && self.hasLineOfSight(t)) {
-				Vec3 at = t.position().add(0, t.getBbHeight() * 0.5, 0);
+				Vec3 at = t.position().add(t.getDeltaMovement().scale(dist / 3.0)).add(0, t.getBbHeight() * 0.5, 0);
 				return shoot(b, level, self, s, at, true);
 			}
 			if (draw > 0) {
 				draw = 0;
 				self.stopUsingItem();
 			}
+			if (self.getMainHandItem().is(Items.BOW)) b.holdWeapon(self, s);
 			return false;
 		}
 
-		private boolean shoot(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Vec3 at, boolean release) {
-			return Bow.tick(b, level, self, s, at, release, this::drawTicks, d -> draw = d);
+		private static Vec3 cartEdge(Mannequin self, MinecartTNT cart) {
+			// low at the cart's near edge: the target stands on it, and its hitbox is narrower than the cart's
+			Vec3 toBot = self.position().subtract(cart.position());
+			return cart.position().add(new Vec3(toBot.x, 0, toBot.z).normalize().scale(0.42)).add(0, 0.2, 0);
 		}
 
-		private int drawTicks() {
-			return draw++;
+		private static MinecartTNT placeCart(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, BlockPos spot) {
+			if (!BotBrain.place(level, self, spot, Blocks.RAIL.defaultBlockState())) return null;
+			BotInventory.remove(s.inventory, Items.RAIL, 1);
+			BotInventory.remove(s.inventory, Items.TNT_MINECART, 1);
+			MinecartTNT c = EntityTypes.TNT_MINECART.create(level, EntitySpawnReason.TRIGGERED);
+			if (c == null) return null;
+			c.snapTo(spot.getX() + 0.5, spot.getY() + 0.0625, spot.getZ() + 0.5, self.getYRot(), 0F);
+			level.addFreshEntity(c);
+			b.actionCooldown = Math.max(12, s.actionDelay * 4);
+			return c;
+		}
+
+		private boolean shoot(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Vec3 at, boolean release) {
+			return Bow.tick(b, level, self, s, at, release, () -> draw++, d -> draw = d);
 		}
 	}
 
@@ -353,15 +543,21 @@ final class KitTactics {
 			int drawn = drawCounter.getAsInt();
 			int need = 20 - Math.round(6 * s.utility);
 			if (drawn < need || !release) return true;
+			return release(b, level, self, s, at, drawn, setDraw);
+		}
+
+		static boolean release(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Vec3 at, int drawn,
+							   java.util.function.IntConsumer setDraw) {
 			self.stopUsingItem();
 			setDraw.accept(0);
 			ItemStack bow = self.getMainHandItem();
+			if (!bow.is(Items.BOW)) return false;
 			ItemStack arrow = BotInventory.takeOne(s.inventory, st -> st.is(Items.ARROW));
 			if (arrow.isEmpty()) return false;
 			float power = BowItem.getPowerForTime(drawn);
 			AbstractArrow a = ProjectileUtil.getMobArrow(self, arrow, power, bow);
 			float speed = power * 3.0F;
-			float inaccuracy = 0.5F + 6F * (1F - s.utility);
+			float inaccuracy = 0.3F + 4F * (1F - s.utility);
 			float yaw = Walker.yawTo(self.position(), at);
 			Float pitch = BotBrain.solvePitch(new Vec3(self.getX(), a.getY(), self.getZ()), at, yaw, speed, 0.05, 0.99);
 			if (pitch == null) {
@@ -380,8 +576,9 @@ final class KitTactics {
 	// ---------------------------------------------------------------------------------- UHC
 
 	/**
-	 * UHC: bow at range, lava under the target up close (picked back up after a few seconds), cobwebs on the
-	 * target to trap it, water to put itself out or to break a fall, golden apples (brain).
+	 * UHC: bow at range (with lead), lava under the target with a quick pickup (lava drain; faster at higher
+	 * levels), cobweb on the target right after its shield is disabled (stun web), water to put itself out or
+	 * to break a fall, golden apples and block-off (brain).
 	 */
 	static final class Uhc implements Tactic {
 		private int draw;
@@ -397,7 +594,6 @@ final class KitTactics {
 			if (webCooldown > 0) webCooldown--;
 			pickUpLiquids(level, self, s);
 
-			// water: extinguish or clutch
 			if (water == null && BotInventory.has(s.inventory, Items.WATER_BUCKET)) {
 				boolean burning = self.isOnFire() && !self.isInWater();
 				boolean clutch = self.fallDistance > 5 && self.getDeltaMovement().y < -0.4;
@@ -414,7 +610,19 @@ final class KitTactics {
 				}
 			}
 
-			// lava under the target
+			// stun web: shield just got disabled -> web it in place; otherwise an occasional web
+			boolean shieldDown = t.getCooldowns().isOnCooldown(new ItemStack(Items.SHIELD));
+			boolean webNow = shieldDown ? s.utility >= 0.5F
+				: s.utility >= 0.55F && level.getRandom().nextFloat() < 0.04F + 0.12F * s.utility;
+			if (dist <= 3.8 && webCooldown <= 0 && t.onGround() && webNow && BotInventory.has(s.inventory, Items.COBWEB)) {
+				BlockPos spot = t.blockPosition();
+				if (!spot.closerThan(self.blockPosition(), 1.5) && BotBrain.place(level, self, spot, Blocks.COBWEB.defaultBlockState())) {
+					BotInventory.remove(s.inventory, Items.COBWEB, 1);
+					webCooldown = shieldDown ? 120 : 200;
+					return true;
+				}
+			}
+
 			if (lava == null && dist >= 2.0 && dist <= 4.5 && t.onGround() && b.actionCooldown <= 0 && s.utility >= 0.45F
 				&& BotInventory.has(s.inventory, Items.LAVA_BUCKET) && level.getRandom().nextFloat() < 0.1F + 0.3F * s.utility) {
 				BlockPos spot = t.blockPosition();
@@ -430,18 +638,6 @@ final class KitTactics {
 				}
 			}
 
-			// cobweb on the target
-			if (dist <= 3.5 && webCooldown <= 0 && t.onGround() && s.utility >= 0.55F && BotInventory.has(s.inventory, Items.COBWEB)
-				&& level.getRandom().nextFloat() < 0.05F + 0.15F * s.utility) {
-				BlockPos spot = t.blockPosition();
-				if (!spot.closerThan(self.blockPosition(), 1.5) && BotBrain.place(level, self, spot, Blocks.COBWEB.defaultBlockState())) {
-					BotInventory.remove(s.inventory, Items.COBWEB, 1);
-					webCooldown = 200;
-					return true;
-				}
-			}
-
-			// bow at range
 			if (dist > 8 && dist < 32 && self.hasLineOfSight(t) && BotInventory.has(s.inventory, Items.ARROW)
 				&& BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0) {
 				Vec3 lead = t.position().add(t.getDeltaMovement().scale(dist / 3.0)).add(0, t.getBbHeight() * 0.5, 0);
@@ -457,7 +653,8 @@ final class KitTactics {
 		}
 
 		private void pickUpLiquids(ServerLevel level, Mannequin self, BotSettings s) {
-			if (lava != null && ++lavaTicks > 60) {
+			int lavaTime = Math.round(60 - 40 * s.utility); // lava drain: set them alight, take it back before it spreads
+			if (lava != null && ++lavaTicks > lavaTime) {
 				if (level.getFluidState(lava).is(FluidTags.LAVA) && level.getFluidState(lava).isSource()) {
 					level.setBlockAndUpdate(lava, Blocks.AIR.defaultBlockState());
 					level.playSound(null, lava, SoundEvents.BUCKET_FILL_LAVA, SoundSource.BLOCKS, 1F, 1F);
