@@ -10,5 +10,22 @@
 	"command.practicekit.list_entry": "%s 위치 %s | Lv%s %s, 체력 %s, %s",
 	"item.practicekit.player_tracker": "플레이어 추적 나침반",
 	"command.practicekit.unknown_level": "알 수 없는 난이도: %s (1-20, beginner=1, easy=5, normal=10, hard=14, expert=18, max=20)",
-	"command.practicekit.kits_header": "키트 목록:"
+	"command.practicekit.kits_header": "키트 목록:",
+	"command.practicekit.kit.saved": "키트 '%s'를 저장했습니다. /kit load %s 로 불러오고, /practicebot spawn 1 10 %s 로 봇에게도 줄 수 있습니다.",
+	"command.practicekit.kit.loaded": "키트 '%s'를 불러왔습니다.",
+	"command.practicekit.kit.loaded_default": "기본 키트 '%s'를 불러왔습니다.",
+	"command.practicekit.kit.deleted": "키트 '%s'를 삭제했습니다.",
+	"command.practicekit.kit.missing": "저장된 키트 '%s'가 없습니다. /kit list 로 확인하세요.",
+	"command.practicekit.kit.bad_name": "쓸 수 없는 이름: %s (영문 소문자·숫자·_·- 32자 이내, 기본 키트 이름과 'default'는 제외)",
+	"command.practicekit.kit.list": "저장된 키트: %s\n기본 키트(/kit load default <키트>): %s",
+	"command.practicekit.ping.set": "핑을 %sms(지터 ±%sms)로 흉내냅니다. 끄려면 /ping off",
+	"command.practicekit.ping.off": "핑 흉내를 껐습니다.",
+	"command.practicekit.ping.get": "현재 흉내 핑: %sms (지터 ±%sms). 왕복 기준이며, 보내고 받는 방향에 반씩 걸립니다.",
+	"command.practicekit.learning.header": "봇 학습 상태 (스타일: 학습 횟수 | 상황별로 선호하는 자세 수):",
+	"command.practicekit.learning.reset": "학습 기록을 초기화했습니다: %s",
+	"command.practicekit.skin.online": "%s의 스킨을 인터넷(Mojang)에서 가져와 적용했습니다.",
+	"command.practicekit.skin.bundled": "오프라인이라 저장된 %s 스킨을 적용했습니다.",
+	"command.practicekit.skin.fallback": "%s의 스킨을 가져올 수 없어(오프라인이거나 없는 이름) 저장된 스킨 중 하나를 적용했습니다.",
+	"command.practicekit.skin.invalid": "플레이어 이름이 아닙니다: %s (저장된 스킨 중 하나를 적용)",
+	"command.practicekit.skin.list": "저장된 스킨(랜덤 적용, 이름으로 지정 가능): %s"
 }

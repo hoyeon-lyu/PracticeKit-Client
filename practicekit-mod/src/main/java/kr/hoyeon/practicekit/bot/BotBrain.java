@@ -3,6 +3,7 @@ package kr.hoyeon.practicekit.bot;
 import kr.hoyeon.practicekit.bot.nav.Walker;
 import kr.hoyeon.practicekit.item.ModItems;
 import kr.hoyeon.practicekit.item.PlayerTrackerItem;
+import kr.hoyeon.practicekit.bot.nav.Nav;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
@@ -72,6 +73,11 @@ public final class BotBrain {
 	private String tacticKit;
 
 	public void tick(Mannequin self, BotSettings s) {
+		tickInner(self, s);
+		if (self.level() instanceof ServerLevel level && s.enabled && self.isAlive()) unstick(level, self, s);
+	}
+
+	private void tickInner(Mannequin self, BotSettings s) {
 		if (!(self.level() instanceof ServerLevel level)) return;
 		ticksSinceAttack++;
 		if (actionCooldown > 0) actionCooldown--;
@@ -86,20 +92,30 @@ public final class BotBrain {
 			walker.stopMining(level, self);
 			return;
 		}
-		if (tactic == null || !s.kit.equals(tacticKit)) {
-			tactic = KitTactics.forKit(s.kit);
-			tacticKit = s.kit;
+		if (tactic == null || !s.style.equals(tacticKit)) {
+			tactic = KitTactics.forKit(s.style);
+			tacticKit = s.style;
 		}
 		keepLoaded(level, self);
 
 		if (eating) {
 			if (self.isUsingItem()) {
-				retreat(self);
+				if ("crystal".equals(s.style) && target != null) {
+					// crystal players keep their position while eating instead of running away
+					double d = self.distanceTo(target);
+					Vec3 to = target.position().subtract(self.position());
+					if (d > 4.5) Walker.steer(self, to, 0.6F);
+					self.xxa = strafeDir * 0.5F;
+					aim(self, s, target);
+				} else {
+					retreat(self);
+				}
 				return;
 			}
 			finishEating(self, s);
 		}
 		keepTotem(self, s);
+		if (hazards(level, self, s)) return;
 
 		Player found = findTarget(level, self, s);
 		if (found != target) {
@@ -107,7 +123,9 @@ public final class BotBrain {
 			reactionLeft = s.reactionTicks;
 			walker.reset();
 			tactic.reset();
+			episode.reset();
 		}
+		if (retaliate(level, self, s)) return;
 		if (target == null) {
 			stopUsing(self);
 			self.setSprinting(false);
@@ -129,7 +147,8 @@ public final class BotBrain {
 			holdWeapon(self, s);
 			return;
 		}
-		if (heal(level, self, s)) return;
+		if (s.learn) learnTick(self, s, target);
+		if (heal(level, self, s, dist)) return;
 		if (escape(level, self, s, target, dist)) return;
 		if (buffs(level, self, s)) return;
 		if (dist > 12 && pearl(level, self, s, target.position(), dist)) return;
@@ -240,8 +259,8 @@ public final class BotBrain {
 	/** Holds the kit's main weapon unless it already holds a weapon. */
 	void holdWeapon(Mannequin self, BotSettings s) {
 		ItemStack main = self.getMainHandItem();
-		if (Kits.isPrimaryWeapon(s.kit, main)) return;
-		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> Kits.isPrimaryWeapon(s.kit, st))) {
+		if (Kits.isPrimaryWeapon(s.weaponKit(), main)) return;
+		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> Kits.isPrimaryWeapon(s.weaponKit(), st))) {
 			// kit has no weapon: anything sword- or axe-like, else empty hand
 			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.SWORDS) || st.is(ItemTags.AXES))) {
 				if (!main.isEmpty() && !main.is(Items.MACE) && !main.has(DataComponents.PIERCING_WEAPON)) {
@@ -300,6 +319,7 @@ public final class BotBrain {
 					forward = dist < 1.6 ? -0.5F : 0.35F;
 				}
 				float side = 0F;
+				boolean special = true;
 				boolean noAxe = !s.axeSwap || findInHandsOrInv(self, s, st -> st.is(ItemTags.AXES)).isEmpty();
 				if (targetBlocking && noAxe && s.utility >= 0.5F) {
 					// backstab: a shield only covers the front, so circle around to its back
@@ -313,12 +333,40 @@ public final class BotBrain {
 					}
 					side = strafeDir;
 					forward = 1F;
-				} else if (s.strafe && dist < s.reach + 2.5) {
-					if (--strafeTimer <= 0) {
-						strafeDir = random.nextBoolean() ? 1F : -1F;
-						strafeTimer = 10 + random.nextInt(20);
+				} else {
+					special = false;
+					if (s.strafe && dist < s.reach + 2.5) {
+						if (--strafeTimer <= 0) {
+							strafeDir = random.nextBoolean() ? 1F : -1F;
+							strafeTimer = 10 + random.nextInt(20);
+						}
+						side = strafeDir * 0.8F;
 					}
-					side = strafeDir * 0.8F;
+				}
+				// counter-strafe: flip direction just before the swing is ready so their aim slides off
+				if (!special && s.hitSelect && side != 0F && needTicks - ticksSinceAttack == 2 && reach < s.reach + 1.0) {
+					strafeDir = -strafeDir;
+					side = -side;
+				}
+				if (!special && s.learn && sTap <= 0) {
+					// learned stance (see Learner) reshapes the footwork; the coded techniques stay as they are
+					switch (episode.action) {
+						case PRESS -> forward = reach > 1.3 ? 1F : 0.3F;
+						case SPACE -> {
+							if (!ready) forward = reach < s.reach + 0.3 ? -0.9F : 0F;
+						}
+						case CIRCLE -> {
+							if (--strafeTimer <= 0) {
+								strafeDir = -strafeDir;
+								strafeTimer = 15 + random.nextInt(10);
+							}
+							side = strafeDir;
+							forward = reach > s.reach - 0.2 ? 0.7F : 0.1F;
+						}
+						case BAIT -> forward = ready ? 1F : (reach < s.reach + 1.0 ? -1F : 0F);
+						default -> {
+						}
+					}
 				}
 				self.zza = forward;
 				self.xxa = side;
@@ -343,7 +391,12 @@ public final class BotBrain {
 			boolean hasShield = self.getOffhandItem().is(Items.SHIELD);
 			boolean axeThreat = t.getMainHandItem().is(ItemTags.AXES) && targetCharged && s.utility >= 0.7F;
 			boolean threat = targetCharged && reach < 4.0;
-			if (s.useShield && hasShield && !ready && threat && !axeThreat && needTicks - ticksSinceAttack > 2) {
+			// a drawn bow at range: keep moving and put the shield up before the shot comes
+			boolean bowThreat = t.isUsingItem() && (t.getUseItem().is(Items.BOW) || t.getUseItem().is(Items.CROSSBOW))
+				&& dist > 4.5 && t.getTicksUsingItem() > 8 && self.hasLineOfSight(t);
+			if (s.useShield && hasShield && bowThreat) {
+				if (!self.isUsingItem()) self.startUsingItem(InteractionHand.OFF_HAND);
+			} else if (s.useShield && hasShield && !ready && threat && !axeThreat && needTicks - ticksSinceAttack > 2) {
 				if (!self.isUsingItem()) self.startUsingItem(InteractionHand.OFF_HAND);
 			} else {
 				stopShield(self);
@@ -383,6 +436,230 @@ public final class BotBrain {
 			// alternate W-tap (release sprint) and S-tap (step back) like real players
 			if (s.wTap && random.nextFloat() < 0.6F) sprintResetPending = true;
 			else if (s.spacing) sTap = 2 + random.nextInt(2);
+		}
+	}
+
+	// ------------------------------------------------------------------ learning
+
+	final Learner.Episode episode = new Learner.Episode();
+
+	private static float hp(net.minecraft.world.entity.LivingEntity e) {
+		return Math.max(0F, e.getHealth()) + e.getAbsorptionAmount();
+	}
+
+	/** Every half second: reward the last stance by the damage trade, then pick the next one. */
+	private void learnTick(Mannequin self, BotSettings s, Player t) {
+		Learner.Episode ep = episode;
+		if (ep.target != t) {
+			ep.reset();
+			ep.target = t;
+		}
+		if (++ep.timer < Learner.DECIDE_EVERY && ep.state >= 0) return;
+		ep.timer = 0;
+		int state = Learner.state(self, t, reachTo(self, t));
+		float tHp = hp(t), sHp = hp(self);
+		if (ep.state >= 0) {
+			float dealt = Math.max(0F, ep.targetHp - tHp);
+			float taken = Math.max(0F, ep.selfHp - sHp);
+			float reward = (dealt - taken) * 0.5F;
+			if (!t.isAlive() || t.getHealth() <= 0F) reward += 10F;
+			Learner.update(s.style, ep.state, ep.action, reward, state);
+		}
+		ep.state = state;
+		ep.action = Learner.choose(s.style, state, s);
+		ep.targetHp = tHp;
+		ep.selfHp = sHp;
+	}
+
+	// ------------------------------------------------------------------ edge cases
+
+	private int webTicks;
+	private BlockPos clutchWater;
+	private int clutchTicks;
+	private Vec3 lastPos;
+	private int stuckTicks, unstickTimer;
+	private double lastDist;
+	private boolean bumped;
+	private long lastMobFight;
+
+	/** Lava, fire, water, cobwebs, suffocation, fall clutch. Returns true when it used this tick. */
+	private boolean hazards(ServerLevel level, Mannequin self, BotSettings s) {
+		// take back a clutch water once landed
+		if (clutchWater != null && ++clutchTicks > 15) {
+			if (level.getFluidState(clutchWater).is(net.minecraft.tags.FluidTags.WATER) && level.getFluidState(clutchWater).isSource()
+				&& BotInventory.remove(s.inventory, Items.BUCKET, 1) == 1) {
+				level.setBlockAndUpdate(clutchWater, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+				BotInventory.add(s.inventory, new ItemStack(Items.WATER_BUCKET));
+			}
+			clutchWater = null;
+		}
+		// water bucket clutch on a long fall (UHC does its own in combat)
+		if (clutchWater == null && self.fallDistance > 6 && self.getDeltaMovement().y < -0.5 && !"uhc".equals(s.style)
+			&& BotInventory.has(s.inventory, Items.WATER_BUCKET)) {
+			BlockPos p = self.blockPosition();
+			for (int i = 1; i <= 3; i++) {
+				if (Nav.solid(level, p.below(i))) {
+					BlockPos spot = p.below(i - 1);
+					if (place(level, self, spot, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState())) {
+						BotInventory.remove(s.inventory, Items.WATER_BUCKET, 1);
+						BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
+						clutchWater = spot;
+						clutchTicks = 0;
+					}
+					break;
+				}
+			}
+		}
+		// lava: fire resistance, then get out to the nearest solid ground
+		if (self.isInLava()) {
+			if (!self.hasEffect(MobEffects.FIRE_RESISTANCE) && potionCooldown <= 0 && throwPotionAtFeet(level, self, s, MobEffects.FIRE_RESISTANCE)) {
+				potionCooldown = 6;
+			}
+			BlockPos exit = nearestDryGround(level, self.blockPosition(), 4);
+			if (exit != null) Walker.steer(self, Vec3.atBottomCenterOf(exit).subtract(self.position()), 1F);
+			self.setJumping(true);
+			self.setSprinting(false);
+			return true;
+		}
+		// in water with no ground under: swim up
+		if (self.isInWater() && !self.onGround() && self.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > 0.6) self.setJumping(true);
+		// cobweb: cut it with the sword like a player would
+		BlockPos feet = self.blockPosition();
+		BlockPos web = level.getBlockState(feet).is(net.minecraft.world.level.block.Blocks.COBWEB) ? feet
+			: level.getBlockState(feet.above()).is(net.minecraft.world.level.block.Blocks.COBWEB) ? feet.above() : null;
+		if (web != null) {
+			holdWeapon(self, s);
+			boolean sword = self.getMainHandItem().is(ItemTags.SWORDS);
+			self.swing(InteractionHand.MAIN_HAND);
+			if (++webTicks >= (sword ? 2 : 12) + s.actionDelay) {
+				level.destroyBlock(web, false, self);
+				webTicks = 0;
+			}
+			if (target != null) aim(self, s, target);
+			return true;
+		}
+		webTicks = 0;
+		// stuck inside a block (suffocating): dig out
+		if (self.isInWall()) {
+			BlockPos head = BlockPos.containing(self.getEyePosition());
+			for (BlockPos p : new BlockPos[]{head, feet}) {
+				BlockState st = level.getBlockState(p);
+				if (!st.isAir() && st.getDestroySpeed(level, p) >= 0 && !st.is(net.minecraft.world.level.block.Blocks.BEDROCK)) {
+					level.destroyBlock(p, true, self);
+					self.swing(InteractionHand.MAIN_HAND);
+					break;
+				}
+			}
+			self.setJumping(true);
+			return true;
+		}
+		return false;
+	}
+
+	private static BlockPos nearestDryGround(ServerLevel level, BlockPos from, int r) {
+		BlockPos best = null;
+		double bestD = Double.MAX_VALUE;
+		for (BlockPos p : BlockPos.betweenClosed(from.offset(-r, -1, -r), from.offset(r, 2, r))) {
+			if (!Nav.solid(level, p.below()) || !level.getFluidState(p).isEmpty() || !level.getBlockState(p).isAir()
+				|| !level.getBlockState(p.above()).isAir()) continue;
+			double d = p.distSqr(from);
+			if (d < bestD) {
+				bestD = d;
+				best = p.immutable();
+			}
+		}
+		return best;
+	}
+
+	/** A mob (zombie, skeleton...) hit us and the player isn't close: deal with the mob first. */
+	private boolean retaliate(ServerLevel level, Mannequin self, BotSettings s) {
+		net.minecraft.world.entity.LivingEntity attacker = self.getLastHurtByMob();
+		if (!(attacker instanceof net.minecraft.world.entity.Mob mob) || !mob.isAlive()) return false;
+		if (self.tickCount - self.getLastHurtByMobTimestamp() > 200 && level.getGameTime() - lastMobFight > 40) return false;
+		double md = self.distanceTo(mob);
+		if (md > 8) return false;
+		if (target != null && self.distanceTo(target) < Math.max(6, md + 2)) return false; // the player comes first
+		lastMobFight = level.getGameTime();
+		holdWeapon(self, s);
+		aim(self, s, mob);
+		if (md > s.reach - 0.3) {
+			Walker.steer(self, mob.position().subtract(self.position()), 1F);
+			self.setSprinting(md > 3);
+			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+		}
+		int cooldown = cooldownTicks(self);
+		if (ticksSinceAttack >= cooldown && Math.sqrt(mob.getBoundingBox().distanceToSqr(self.getEyePosition())) <= s.reach
+			&& yawError(self, mob) < 30F) {
+			self.swing(InteractionHand.MAIN_HAND);
+			hit(level, self, mob, self.getMainHandItem(), 1F, self.fallDistance > 0 && !self.onGround());
+			ticksSinceAttack = 0;
+		}
+		return true;
+	}
+
+	/**
+	 * Not getting anywhere while trying to move (fences, holes, odd terrain): jump and sidestep, then dig
+	 * through, then pearl, and as a last resort step to a free spot next to the player.
+	 */
+	private void unstick(ServerLevel level, Mannequin self, BotSettings s) {
+		// "far" = farther than this style ever wants to stay (bow kits hold 8-18 blocks on purpose)
+		double keep = switch (s.style) {
+			case "bow" -> 19.0;
+			case "classic" -> 12.0;
+			case "crystal", "tnt_cart" -> 7.0;
+			default -> s.reach + 1.5;
+		};
+		boolean wantsMove = !eating && (!self.isUsingItem() || self.getUseItem().is(Items.SHIELD));
+		boolean far = target != null && self.distanceTo(target) > keep && self.distanceTo(target) <= s.followRange;
+		if (self.horizontalCollision) bumped = true;
+		if (lastPos == null || self.tickCount % 20 != 0) {
+			if (lastPos == null) {
+				lastPos = self.position();
+				lastDist = target != null ? self.distanceTo(target) : 0;
+			}
+		} else {
+			double moved = self.position().distanceTo(lastPos);
+			double dist = target != null ? self.distanceTo(target) : 0;
+			double progress = lastDist - dist;
+			lastPos = self.position();
+			lastDist = dist;
+			// no progress toward the target although it is out of range: boxed in, behind a fence, in a hole...
+			if (wantsMove && far && progress < 0.3 && (moved < 1.2 || bumped) && !walker.isMining()) stuckTicks += 20;
+			else stuckTicks = Math.max(0, stuckTicks - 40);
+			bumped = false;
+		}
+		if (stuckTicks < 60) return;
+		self.setJumping(true);
+		if (--unstickTimer <= 0) {
+			strafeDir = -strafeDir;
+			unstickTimer = 15;
+		}
+		self.xxa = strafeDir;
+		if (stuckTicks >= 120 && target != null) {
+			// dig the two blocks in the way (never bedrock, obsidian or anything unbreakable)
+			Vec3 dir = target.position().subtract(self.position());
+			dir = new Vec3(dir.x, 0, dir.z).normalize();
+			BlockPos front = BlockPos.containing(self.position().add(dir.scale(0.8)));
+			for (BlockPos p : new BlockPos[]{front, front.above()}) {
+				BlockState st = level.getBlockState(p);
+				float hard = st.getDestroySpeed(level, p);
+				if (!st.isAir() && hard >= 0 && hard < 20 && Farming.mayMine(level, s)) {
+					level.destroyBlock(p, true, self);
+					self.swing(InteractionHand.MAIN_HAND);
+				}
+			}
+		}
+		if (stuckTicks >= 200 && target != null && pearl(level, self, s, target.position(), self.distanceTo(target))) {
+			stuckTicks = 100;
+			return;
+		}
+		if (stuckTicks >= 300 && target != null) {
+			BlockPos spot = nearestDryGround(level, target.blockPosition(), 3);
+			if (spot != null && !spot.equals(target.blockPosition())) {
+				self.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
+				walker.reset();
+			}
+			stuckTicks = 0;
 		}
 	}
 
@@ -478,8 +755,20 @@ public final class BotBrain {
 
 	// ------------------------------------------------------------------ healing, buffs, pearls, totems
 
-	private boolean heal(ServerLevel level, Mannequin self, BotSettings s) {
+	private boolean heal(ServerLevel level, Mannequin self, BotSettings s, double dist) {
 		if (s.eatBelow <= 0 || self.isUsingItem()) return false;
+		if ("crystal".equals(s.style)) {
+			// crystal: totems are the safety net, so stay on the attack; eat only when absorption is gone and
+			// there is a gap, or when really low without a totem in hand
+			boolean totem = self.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
+			float hp = self.getHealth();
+			boolean eat = (!totem && hp <= 8F) || (self.getAbsorptionAmount() <= 0F && hp <= 7F && dist > 4.5);
+			if (eat && (BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE))) {
+				startEating(self, s);
+				return true;
+			}
+			return false;
+		}
 		// a splash of Healing II is instant and restores 8 health, so pot players use it earlier than apples
 		float potBelow = Math.min(16F, s.eatBelow + 4F);
 		if (self.getHealth() > Math.max(s.eatBelow, potBelow)) return false;
@@ -529,6 +818,17 @@ public final class BotBrain {
 	/** Pot kits: keep speed and strength up by throwing those potions at its own feet. */
 	private boolean buffs(ServerLevel level, Mannequin self, BotSettings s) {
 		if (potionCooldown > 0 || self.isUsingItem()) return false;
+		boolean explosive = "crystal".equals(s.style) || "tnt_cart".equals(s.style);
+		if (!self.hasEffect(MobEffects.FIRE_RESISTANCE) && (self.getRemainingFireTicks() > 20 || explosive)
+			&& throwPotionAtFeet(level, self, s, MobEffects.FIRE_RESISTANCE)) {
+			potionCooldown = Math.max(6, s.actionDelay);
+			return true;
+		}
+		if (!self.hasEffect(MobEffects.REGENERATION) && self.getHealth() < self.getMaxHealth() * 0.6F
+			&& throwPotionAtFeet(level, self, s, MobEffects.REGENERATION)) {
+			potionCooldown = Math.max(6, s.actionDelay);
+			return true;
+		}
 		if (!self.hasEffect(MobEffects.SPEED) && throwPotionAtFeet(level, self, s, MobEffects.SPEED)) {
 			potionCooldown = Math.max(6, s.actionDelay);
 			return true;
@@ -690,7 +990,7 @@ public final class BotBrain {
 		if (!s.enabled) return "정지";
 		if (target == null) return "대기";
 		double d = self.distanceTo(target);
-		if (d <= s.followRange) return "전투";
+		if (d <= s.followRange) return s.learn ? "전투 [" + episode.action.name().toLowerCase(java.util.Locale.ROOT) + "]" : "전투";
 		if (!Farming.hasTracker(s.inventory, self)) return "파밍(" + farming.status() + ")";
 		return "추적 (" + Math.round(d) + "블록)";
 	}

@@ -59,6 +59,8 @@ final class KitTactics {
 			case "crystal" -> new Crystal();
 			case "tnt_cart" -> new TntCart();
 			case "uhc" -> new Uhc();
+			case "bow" -> new Archer(false);
+			case "classic" -> new Archer(true);
 			default -> new Plain();
 		};
 	}
@@ -178,6 +180,9 @@ final class KitTactics {
 				}
 			}
 
+			// pearl catch: throw a pearl up toward the target, burst it with a wind charge at the top, arrive high
+			if (pearlCatch(b, level, self, s, t, horiz)) return true;
+
 			// wind charge launch when close
 			boolean hasMace = BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem())
 				|| BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE);
@@ -207,7 +212,7 @@ final class KitTactics {
 			int cooldown = BotBrain.cooldownTicks(self);
 			if (!spear && s.utility >= 0.6F && t.getArmorValue() >= 15 && b.ticksSinceAttack >= cooldown
 				&& BotBrain.reachTo(self, t) <= s.reach && self.hasLineOfSight(t) && !t.isBlocking()
-				&& Kits.isPrimaryWeapon(s.kit, self.getMainHandItem())
+				&& Kits.isPrimaryWeapon(s.weaponKit(), self.getMainHandItem())
 				&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isBreachMace)) {
 				b.melee(level, self, s, t, dist, true);
 				return true;
@@ -216,6 +221,51 @@ final class KitTactics {
 			// otherwise fight with the normal weapon (spear jabs or the sword)
 			if (self.getMainHandItem().is(Items.MACE)) b.holdWeapon(self, s);
 			return false;
+		}
+
+		private net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl pearl;
+		private int pearlAge, catchCooldown;
+
+		private boolean pearlCatch(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
+			if (catchCooldown > 0) catchCooldown--;
+			if (pearl != null) {
+				pearlAge++;
+				boolean apex = pearl.getDeltaMovement().y < 0.1 || pearlAge > 14;
+				if (pearl.isRemoved()) {
+					pearl = null;
+					return false;
+				}
+				if (apex && BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) == 1) {
+					Vec3 at = pearl.position();
+					pearl.discard();
+					pearl = null;
+					self.teleportTo(at.x, at.y, at.z);
+					self.resetFallDistance();
+					level.playSound(null, at.x, at.y, at.z, SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);
+					level.playSound(null, at.x, at.y, at.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.NEUTRAL, 0.6F, 1F);
+					holdMace(self, s);
+					airborne = true;
+					airTicks = 0;
+				}
+				return true;
+			}
+			if (catchCooldown > 0 || s.utility < 0.6F || horiz < 6.5 || horiz > 16 || !self.onGround() || !self.hasLineOfSight(t)
+				|| !BotInventory.has(s.inventory, Items.ENDER_PEARL) || BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) < 2
+				|| Nav.solid(level, self.blockPosition().above(2))) return false;
+			ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
+			float yaw = Walker.yawTo(self.position(), t.position());
+			float oy = self.getYRot(), op = self.getXRot();
+			self.setYRot(yaw);
+			self.setXRot(-55F);
+			pearl = Projectile.spawnProjectileFromRotation(net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl::new,
+				level, one, self, 0F, (float) Math.min(1.5, 0.6 + horiz * 0.06), 0.5F);
+			self.setYRot(oy);
+			self.setXRot(op);
+			self.swing(InteractionHand.MAIN_HAND);
+			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
+			pearlAge = 0;
+			catchCooldown = 100;
+			return true;
 		}
 
 		private static void holdMace(Mannequin self, BotSettings s) {
@@ -235,6 +285,7 @@ final class KitTactics {
 	static final class Crystal implements Tactic {
 		private BlockPos anchor;
 		private boolean shielded;
+		private int waitTicks;
 
 		public void reset() {
 			anchor = null;
@@ -259,12 +310,14 @@ final class KitTactics {
 				return true;
 			}
 
-			if (anchor != null) return anchorStep(b, level, self, s);
+			if (anchor != null) return anchorStep(b, level, self, s, t);
 
 			// 1. detonate a crystal next to the target
 			AABB around = t.getBoundingBox().inflate(3.5);
 			for (EndCrystal c : level.getEntitiesOfClass(EndCrystal.class, around)) {
 				if (self.getEyePosition().distanceTo(c.position()) > 5.0) continue;
+				float tD = effectiveBlast(level, c.position(), 6F, t), sD = effectiveBlast(level, c.position(), 6F, self);
+				if (tD < 1F || (sD > tD && !self.getOffhandItem().is(Items.TOTEM_OF_UNDYING))) continue;
 				b.lookAt(self, s, c.position().add(0, 0.5, 0), 0F, 0F);
 				self.swing(InteractionHand.MAIN_HAND);
 				BlockPos base = c.blockPosition().below();
@@ -278,34 +331,35 @@ final class KitTactics {
 				return true;
 			}
 
-			// 2. anchor when crystals won't work well (target in the air) or now and then
-			boolean wantAnchor = anchors && (!t.onGround() || !crystals || level.getRandom().nextFloat() < 0.25F * s.utility);
-			if (wantAnchor && startAnchor(b, level, self, s, t)) return true;
-			if (!crystals) return false;
+			if (!crystals) return anchors && startAnchor(b, level, self, s, t);
 
 			// 3. place a crystal on obsidian/bedrock by the target
+			// every candidate is judged by the blast it would really deal (distance + exposure, like vanilla):
+			// a base down in a hole or behind a block, or one that hurts the bot more than the target, is skipped
 			BlockPos feet = t.blockPosition();
 			BlockPos base = null;
-			double bestScore = Double.MAX_VALUE;
+			double bestScore = 0;
 			List<BlockPos> obsidianSpots = new ArrayList<>();
-			for (int dx = -2; dx <= 2; dx++) {
-				for (int dz = -2; dz <= 2; dz++) {
-					for (int dy = -1; dy <= 0; dy++) {
+			for (int dx = -3; dx <= 3; dx++) {
+				for (int dz = -3; dz <= 3; dz++) {
+					for (int dy = -2; dy <= 1; dy++) {
 						BlockPos p = feet.offset(dx, dy, dz);
 						BlockState st = level.getBlockState(p);
-						double score = p.distSqr(feet) - 0.3 * p.distSqr(self.blockPosition());
 						if (isBase(level, p) && crystalSpace(level, p)) {
-							if (score < bestScore && self.getEyePosition().distanceTo(Vec3.atCenterOf(p.above())) <= 5.0) {
+							double score = crystalScore(level, self, t, p);
+							if (score > bestScore && canClickTop(level, self, p)) {
 								bestScore = score;
 								base = p;
 							}
-						} else if (dy == 0 && (dx != 0 || dz != 0) && st.canBeReplaced() && Nav.solid(level, p.below())
-							&& crystalSpace(level, p)) {
+						} else if (dy >= -1 && dy <= 0 && (dx != 0 || dz != 0) && st.canBeReplaced() && Nav.solid(level, p.below())
+							&& crystalSpace(level, p) && crystalScore(level, self, t, p) > 0) {
 							obsidianSpots.add(p);
 						}
 					}
 				}
 			}
+			// crystals are the main damage; an anchor only mixes in now and then, or when no crystal spot is good
+			if (anchors && level.getRandom().nextFloat() < 0.12F * s.utility && startAnchor(b, level, self, s, t)) return true;
 			if (base != null) {
 				b.lookAt(self, s, Vec3.atCenterOf(base.above()), 0F, 0F);
 				if (placeCrystal(level, self, s, base)) {
@@ -315,7 +369,7 @@ final class KitTactics {
 				return false;
 			}
 			if (!obsidianSpots.isEmpty() && BotInventory.has(s.inventory, Items.OBSIDIAN)) {
-				obsidianSpots.sort((p1, p2) -> Double.compare(p1.distSqr(feet), p2.distSqr(feet)));
+				obsidianSpots.sort((p1, p2) -> Double.compare(crystalScore(level, self, t, p2), crystalScore(level, self, t, p1)));
 				for (BlockPos p : obsidianSpots) {
 					if (p.closerThan(self.blockPosition(), 1.5)) continue;
 					if (BotBrain.place(level, self, p, Blocks.OBSIDIAN.defaultBlockState())) {
@@ -359,7 +413,10 @@ final class KitTactics {
 						if (p.closerThan(self.blockPosition(), 2.0) || p.closerThan(self.blockPosition().above(), 2.0)) continue;
 						if (self.getEyePosition().distanceTo(Vec3.atCenterOf(p)) > 5.0) continue;
 						if (!BotBrain.noEntitiesIn(level, new AABB(p))) continue;
-						double d = Vec3.atCenterOf(p).distanceToSqr(t.position().add(0, 0.5, 0)) - 0.15 * p.distSqr(self.blockPosition());
+						Vec3 c = Vec3.atCenterOf(p);
+						float tD = effectiveBlast(level, c, 5F, t), sD = effectiveBlast(level, c, 5F, self);
+						if (tD < 2F || sD > tD * 0.8F) continue;
+						double d = -(tD - 0.6 * sD);
 						if (d < bestD) {
 							bestD = d;
 							best = p;
@@ -374,12 +431,13 @@ final class KitTactics {
 			b.lookAt(self, s, Vec3.atCenterOf(best), 0F, 0F);
 			anchor = best;
 			shielded = false;
+			waitTicks = 0;
 			b.actionCooldown = Math.max(1, s.actionDelay / 2);
 			return true;
 		}
 
 		/** Charge with glowstone -> (safe anchor: glowstone wall) -> detonate. One step per action. */
-		private boolean anchorStep(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
+		private boolean anchorStep(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
 			BlockState st = level.getBlockState(anchor);
 			if (!st.is(Blocks.RESPAWN_ANCHOR) || self.getEyePosition().distanceTo(Vec3.atCenterOf(anchor)) > 5.5) {
 				anchor = null;
@@ -410,10 +468,40 @@ final class KitTactics {
 					return true;
 				}
 			}
-			explodeAnchor(level, anchor);
+			// don't blow ourselves up: step away until the blast hurts the target more than us
+			Vec3 c = Vec3.atCenterOf(anchor);
+			float tD = effectiveBlast(level, c, 5F, t), sD = effectiveBlast(level, c, 5F, self);
+			float myHp = self.getHealth() + self.getAbsorptionAmount();
+			boolean safe = sD < tD * 0.8F && (sD < myHp - 1F || self.getOffhandItem().is(Items.TOTEM_OF_UNDYING) && tD > 6F);
+			if (!safe && ++waitTicks < 12) {
+				Walker.steer(self, self.position().subtract(c), 1F);
+				return true;
+			}
+			if (tD > sD) explodeAnchor(level, anchor);
 			anchor = null;
+			waitTicks = 0;
 			b.actionCooldown = s.actionDelay;
 			return true;
+		}
+
+		/** Expected value of a crystal on this base: damage to the target minus a share of the damage to itself. */
+		private static double crystalScore(ServerLevel level, Mannequin self, Player t, BlockPos base) {
+			Vec3 c = new Vec3(base.getX() + 0.5, base.getY() + 1, base.getZ() + 0.5);
+			if (self.getEyePosition().distanceTo(c) > 5.0) return 0;
+			float tD = effectiveBlast(level, c, 6F, t), sD = effectiveBlast(level, c, 6F, self);
+			float myHp = self.getHealth() + self.getAbsorptionAmount();
+			boolean totem = self.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
+			// worth it when it hurts them clearly more than us, and never a blast that would kill us without a totem
+			if (tD < 2F || sD > tD * 0.6F || (!totem && sD >= myHp - 1F)) return 0;
+			return tD - 0.7 * sD;
+		}
+
+		/** A player can only place a crystal on a top face they can see. */
+		private static boolean canClickTop(ServerLevel level, Mannequin self, BlockPos base) {
+			Vec3 top = new Vec3(base.getX() + 0.5, base.getY() + 0.95, base.getZ() + 0.5);
+			var hit = level.clip(new net.minecraft.world.level.ClipContext(self.getEyePosition(), top,
+				net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
+			return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS || hit.getBlockPos().equals(base);
 		}
 
 		/** Two empty blocks above the base and nothing standing there. */
@@ -422,6 +510,27 @@ final class KitTactics {
 			if (!level.getBlockState(a).isAir() || !level.getBlockState(c).isAir()) return false;
 			return BotBrain.noEntitiesIn(level, new AABB(a.getX(), a.getY(), a.getZ(), a.getX() + 1, a.getY() + 2, a.getZ() + 1));
 		}
+	}
+
+	/** Vanilla explosion damage (ExplosionDamageCalculator) before armor: distance falloff times exposure. */
+	static float blastDamage(ServerLevel level, Vec3 center, float radius, net.minecraft.world.entity.Entity e) {
+		double dist = Math.sqrt(e.distanceToSqr(center)) / (radius * 2.0);
+		if (dist > 1.0) return 0F;
+		float exposure = net.minecraft.world.level.ServerExplosion.getSeenPercent(center, e);
+		if (exposure <= 0F) return 0F;
+		double pow = (1.0 - dist) * exposure;
+		return (float) ((pow * pow + pow) / 2.0 * 7.0 * radius * 2.0 + 1.0);
+	}
+
+	/** Blast damage after armor, toughness and protection enchantments (what would actually come off). */
+	static float effectiveBlast(ServerLevel level, Vec3 center, float radius, net.minecraft.world.entity.LivingEntity e) {
+		float raw = blastDamage(level, center, radius, e);
+		if (raw <= 0F) return 0F;
+		var src = level.damageSources().explosion(null, null);
+		float d = net.minecraft.world.damagesource.CombatRules.getDamageAfterAbsorb(e, raw, src, e.getArmorValue(),
+			(float) e.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ARMOR_TOUGHNESS));
+		float prot = net.minecraft.world.item.enchantment.EnchantmentHelper.getDamageProtection(level, e, src);
+		return net.minecraft.world.damagesource.CombatRules.getDamageAfterMagicAbsorb(d, prot);
 	}
 
 	/** Respawn anchors blow up when used where they can't set spawn (the Overworld, the End). */
@@ -585,9 +694,11 @@ final class KitTactics {
 		private BlockPos lava, water;
 		private int lavaTicks, waterTicks;
 		private int webCooldown;
+		private final Rod rod = new Rod();
 
 		public void reset() {
 			draw = 0;
+			rod.reset();
 		}
 
 		public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
@@ -638,6 +749,7 @@ final class KitTactics {
 				}
 			}
 
+			if (dist <= 8 && rod.tick(b, level, self, s, t, dist)) return true;
 			if (dist > 8 && dist < 32 && self.hasLineOfSight(t) && BotInventory.has(s.inventory, Items.ARROW)
 				&& BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0) {
 				Vec3 lead = t.position().add(t.getDeltaMovement().scale(dist / 3.0)).add(0, t.getBbHeight() * 0.5, 0);
@@ -679,6 +791,124 @@ final class KitTactics {
 				if (Nav.solid(level, below)) return below.above();
 			}
 			return null;
+		}
+	}
+
+	/**
+	 * Fishing rod (1.9+ behaviour): the hook lands after a flight time, stops the target's sprint, and reeling
+	 * pulls it 10% of the way toward the bot (FishingHook#pullEntity) — used to interrupt combos and pull in.
+	 */
+	static final class Rod {
+		private int cooldown, flight = -1, reel = -1;
+
+		void reset() {
+			flight = -1;
+			reel = -1;
+		}
+
+		boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+			if (cooldown > 0) cooldown--;
+			if (flight >= 0) {
+				if (--flight < 0 && self.hasLineOfSight(t) && level.getRandom().nextFloat() < s.hitChance) {
+					level.playSound(null, t.getX(), t.getY(), t.getZ(), SoundEvents.FISHING_BOBBER_SPLASH, SoundSource.NEUTRAL, 0.4F, 1.5F);
+					t.setSprinting(false);
+					reel = 4 + level.getRandom().nextInt(4);
+				}
+				b.aim(self, s, t);
+				return true;
+			}
+			if (reel >= 0 && --reel < 0) {
+				Vec3 pull = self.position().subtract(t.position()).scale(0.1);
+				t.push(pull.x, pull.y, pull.z);
+				t.hurtMarked = true;
+				level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.FISHING_BOBBER_RETRIEVE, SoundSource.NEUTRAL, 1F, 0.8F);
+				self.swing(InteractionHand.MAIN_HAND);
+			}
+			boolean hasRod = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.FISHING_ROD)).getCount() > 0;
+			if (hasRod && cooldown <= 0 && dist > 3.2 && dist < 9 && self.hasLineOfSight(t) && s.utility >= 0.3F
+				&& level.getRandom().nextFloat() < 0.15F + 0.35F * s.utility) {
+				BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.FISHING_ROD));
+				BotBrain.stopShield(self);
+				self.swing(InteractionHand.MAIN_HAND);
+				level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.FISHING_BOBBER_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
+				flight = (int) Math.ceil(dist / 1.4);
+				cooldown = 30 - Math.round(12 * s.utility);
+				return true;
+			}
+			if (self.getMainHandItem().is(Items.FISHING_ROD)) b.holdWeapon(self, s);
+			return false;
+		}
+	}
+
+	// ---------------------------------------------------------------------------------- bow / classic
+
+	/**
+	 * Bow: keep 8-18 blocks away, strafe side to side (A-D) between shots so return fire misses, shoot with
+	 * lead, and back-pedal when rushed; inside 3.5 blocks fight with the sword.
+	 * Classic (Hypixel Classic Duels style): melee first, the fishing rod to hook the target and pull it in /
+	 * break its sprint (1.9+ rod mechanics), and the few arrows for chip damage at range.
+	 */
+	static final class Archer implements Tactic {
+		private final boolean classic;
+		private int draw;
+		private int strafeTimer;
+		private float strafe = 1F;
+		private final Rod rod = new Rod();
+
+		Archer(boolean classic) {
+			this.classic = classic;
+		}
+
+		public void reset() {
+			draw = 0;
+			rod.reset();
+		}
+
+		public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+			boolean hasBow = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0;
+			boolean arrows = BotInventory.has(s.inventory, Items.ARROW);
+
+			if (classic) {
+				if (rod.tick(b, level, self, s, t, dist)) return true;
+				if (hasBow && arrows && dist > 12 && dist < 30 && self.hasLineOfSight(t)) {
+					return Bow.tick(b, level, self, s, lead(t, dist), true, () -> draw++, d -> draw = d);
+				}
+				stopDraw(self);
+				if (self.getMainHandItem().is(Items.BOW) || self.getMainHandItem().is(Items.FISHING_ROD)) b.holdWeapon(self, s);
+				return false;
+			}
+
+			// bow kit
+			if (dist < 3.5 || !hasBow || !arrows) {
+				stopDraw(self);
+				if (self.getMainHandItem().is(Items.BOW)) b.holdWeapon(self, s);
+				return false; // sword
+			}
+			Vec3 to = t.position().subtract(self.position());
+			if (--strafeTimer <= 0) {
+				strafe = -strafe;
+				strafeTimer = 8 + level.getRandom().nextInt(10);
+			}
+			float forward = dist < 8 ? -1F : dist > 18 ? 1F : 0F;
+			self.zza = forward;
+			self.xxa = s.strafe ? strafe : 0F;
+			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+			if (!self.hasLineOfSight(t)) {
+				stopDraw(self);
+				return true;
+			}
+			return Bow.tick(b, level, self, s, lead(t, dist), true, () -> draw++, d -> draw = d);
+		}
+
+		private static Vec3 lead(Player t, double dist) {
+			return t.position().add(t.getDeltaMovement().scale(dist / 2.6)).add(0, t.getBbHeight() * 0.55, 0);
+		}
+
+		private void stopDraw(Mannequin self) {
+			if (draw > 0) {
+				draw = 0;
+				self.stopUsingItem();
+			}
 		}
 	}
 

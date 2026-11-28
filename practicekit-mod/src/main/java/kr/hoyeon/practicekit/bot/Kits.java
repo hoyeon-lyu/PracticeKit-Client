@@ -33,13 +33,15 @@ public final class Kits {
 		DESCRIPTIONS.put("netherite", "네더라이트 갑옷 + 네더라이트 검 + 방패");
 		DESCRIPTIONS.put("sword", "온소(온리 소드): 다이아 갑옷 + 다이아 검만");
 		DESCRIPTIONS.put("axe", "도끼 + 방패 (방패 깨기)");
-		DESCRIPTIONS.put("uhc", "UHC: 검·도끼·활·용암·물·거미줄·황금사과");
+		DESCRIPTIONS.put("uhc", "UHC: 검·도끼·활·낚싯대·용암·물·거미줄·황금사과");
 		DESCRIPTIONS.put("diamond_pot", "다이아팟: 치유 투척 포션·신속·엔더 진주");
 		DESCRIPTIONS.put("netherite_pot", "네더라이트팟: 치유·신속·힘 투척 포션·엔더 진주");
 		DESCRIPTIONS.put("mace", "메이스: 돌풍구 점프 + 메이스 내려찍기");
 		DESCRIPTIONS.put("spear_mace", "스피어-메이스: 창 돌진·찌르기 + 메이스 콤보");
 		DESCRIPTIONS.put("crystal", "크리스탈: 흑요석 + 엔드 크리스탈 + 정박기(리스폰 앵커) + 불사의 토템");
 		DESCRIPTIONS.put("tnt_cart", "TNT 카트: 레일 + TNT 광산 수레 + 화염 활");
+		DESCRIPTIONS.put("bow", "활: 힘·밀치기·무한 활로 거리 유지 사격 + 철 검");
+		DESCRIPTIONS.put("classic", "클래식(하이픽셀 클래식 듀얼 방식): 철 갑옷·철 검·활·낚싯대");
 	}
 
 	private Kits() {
@@ -50,7 +52,12 @@ public final class Kits {
 	}
 
 	public static void apply(ServerLevel level, LivingEntity bot, BotSettings s, String kit) {
+		apply(level, bot, s, kit, true);
+	}
+
+	public static void apply(ServerLevel level, LivingEntity bot, BotSettings s, String kit, boolean pickaxe) {
 		s.kit = kit;
+		s.style = kit;
 		s.inventory.clear();
 		for (EquipmentSlot slot : EquipmentSlot.values()) {
 			if (slot.getType() == EquipmentSlot.Type.HUMANOID_ARMOR || slot.getType() == EquipmentSlot.Type.HAND) {
@@ -65,28 +72,42 @@ public final class Kits {
 				hands(bot, new ItemStack(Items.IRON_SWORD), new ItemStack(Items.SHIELD));
 				inv.add(new ItemStack(Items.IRON_AXE));
 				add(inv, Items.GOLDEN_APPLE, 4);
+				potions(inv, Potions.STRONG_SWIFTNESS, 1);
+				potions(inv, Potions.STRENGTH, 1);
+				potions(inv, Potions.REGENERATION, 1);
 			}
 			case "diamond" -> {
 				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 0, null);
 				hands(bot, new ItemStack(Items.DIAMOND_SWORD), new ItemStack(Items.SHIELD));
 				inv.add(new ItemStack(Items.DIAMOND_AXE));
 				add(inv, Items.GOLDEN_APPLE, 6);
+				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				potions(inv, Potions.STRONG_STRENGTH, 1);
+				potions(inv, Potions.STRONG_REGENERATION, 1);
 			}
 			case "netherite" -> {
 				armor(bot, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, e, 0, null);
 				hands(bot, new ItemStack(Items.NETHERITE_SWORD), new ItemStack(Items.SHIELD));
 				inv.add(new ItemStack(Items.NETHERITE_AXE));
 				add(inv, Items.GOLDEN_APPLE, 8);
+				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				potions(inv, Potions.STRONG_STRENGTH, 2);
+				potions(inv, Potions.STRONG_REGENERATION, 1);
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 1);
 			}
 			case "sword" -> {
 				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 2, null);
 				hands(bot, e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 3), ItemStack.EMPTY);
+				potions(inv, Potions.STRONG_SWIFTNESS, 1);
+				potions(inv, Potions.STRENGTH, 1);
 			}
 			case "axe" -> {
 				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 2, null);
 				hands(bot, e.ench(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 2), new ItemStack(Items.SHIELD));
 				inv.add(e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 2));
 				add(inv, Items.GOLDEN_APPLE, 6);
+				potions(inv, Potions.STRONG_SWIFTNESS, 1);
+				potions(inv, Potions.STRONG_STRENGTH, 1);
 			}
 			case "uhc" -> {
 				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 2, null);
@@ -98,13 +119,18 @@ public final class Kits {
 				add(inv, Items.LAVA_BUCKET, 1);
 				add(inv, Items.WATER_BUCKET, 2);
 				add(inv, Items.COBWEB, 8);
+				inv.add(new ItemStack(Items.FISHING_ROD));
 				add(inv, Items.COBBLESTONE, 64);
+				potions(inv, Potions.SWIFTNESS, 1);
+				potions(inv, Potions.REGENERATION, 1);
+				potions(inv, Potions.FIRE_RESISTANCE, 1);
 			}
 			case "diamond_pot" -> {
 				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 3, null);
 				hands(bot, e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 3), ItemStack.EMPTY);
 				for (int i = 0; i < 24; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_HEALING));
 				for (int i = 0; i < 2; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_SWIFTNESS));
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 1);
 				add(inv, Items.ENDER_PEARL, 16);
 			}
 			case "netherite_pot" -> {
@@ -113,6 +139,7 @@ public final class Kits {
 				for (int i = 0; i < 24; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_HEALING));
 				for (int i = 0; i < 3; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_SWIFTNESS));
 				for (int i = 0; i < 3; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_STRENGTH));
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 1);
 				add(inv, Items.ENDER_PEARL, 16);
 			}
 			case "mace" -> {
@@ -126,6 +153,8 @@ public final class Kits {
 				add(inv, Items.WIND_CHARGE, 64);
 				add(inv, Items.GOLDEN_APPLE, 8);
 				add(inv, Items.ENDER_PEARL, 8);
+				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				potions(inv, Potions.STRONG_STRENGTH, 2);
 			}
 			case "spear_mace" -> {
 				armor(bot, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, e, 4, Enchantments.FEATHER_FALLING);
@@ -138,6 +167,8 @@ public final class Kits {
 				inv.add(e.ench(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5));
 				add(inv, Items.WIND_CHARGE, 64);
 				add(inv, Items.GOLDEN_APPLE, 8);
+				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				potions(inv, Potions.STRONG_STRENGTH, 2);
 			}
 			case "crystal" -> {
 				armor(bot, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, e, 4, null);
@@ -153,6 +184,9 @@ public final class Kits {
 				add(inv, Items.GLOWSTONE, 64);
 				add(inv, Items.GOLDEN_APPLE, 16);
 				add(inv, Items.ENDER_PEARL, 16);
+				potions(inv, Potions.STRONG_STRENGTH, 3);
+				potions(inv, Potions.STRONG_SWIFTNESS, 3);
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 2);
 			}
 			case "tnt_cart" -> {
 				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 0, Enchantments.BLAST_PROTECTION);
@@ -164,18 +198,79 @@ public final class Kits {
 				add(inv, Items.RAIL, 64);
 				for (int i = 0; i < 16; i++) add(inv, Items.TNT_MINECART, 1);
 				add(inv, Items.GOLDEN_APPLE, 8);
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 2);
+				potions(inv, Potions.STRONG_SWIFTNESS, 1);
+			}
+			case "bow" -> {
+				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 2, Enchantments.PROJECTILE_PROTECTION);
+				hands(bot, e.ench(Items.IRON_SWORD, Enchantments.SHARPNESS, 1), ItemStack.EMPTY);
+				ItemStack bow = e.ench(Items.BOW, Enchantments.POWER, 4);
+				e.add(bow, Enchantments.PUNCH, 1);
+				e.add(bow, Enchantments.INFINITY, 1);
+				inv.add(bow);
+				add(inv, Items.ARROW, 64);
+				add(inv, Items.ARROW, 64);
+				add(inv, Items.GOLDEN_APPLE, 4);
+				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				potions(inv, Potions.STRONG_REGENERATION, 1);
+			}
+			case "classic" -> {
+				armor(bot, Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS, e, 0, null);
+				hands(bot, new ItemStack(Items.IRON_SWORD), ItemStack.EMPTY);
+				inv.add(new ItemStack(Items.FISHING_ROD));
+				inv.add(new ItemStack(Items.BOW));
+				add(inv, Items.ARROW, 5);
+				potions(inv, Potions.SWIFTNESS, 1);
+				potions(inv, Potions.REGENERATION, 1);
 			}
 			default -> {
 				// "none": bare hands
 			}
 		}
-		inv.add(e.ench(Items.IRON_PICKAXE, Enchantments.EFFICIENCY, 2));
+		if (pickaxe) inv.add(e.ench(Items.IRON_PICKAXE, Enchantments.EFFICIENCY, 2));
+	}
+
+	private static void potions(List<ItemStack> inv, Holder<net.minecraft.world.item.alchemy.Potion> potion, int count) {
+		for (int i = 0; i < count; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, potion));
+	}
+
+	/** Gives a built-in kit to a player: clears their inventory, then armor, hands and the rest. */
+	public static void giveTo(ServerLevel level, net.minecraft.server.level.ServerPlayer player, String kit) {
+		player.getInventory().clearContent();
+		BotSettings tmp = new BotSettings();
+		apply(level, player, tmp, kit, false);
+		for (ItemStack st : tmp.inventory) player.getInventory().add(st.copy());
+		player.inventoryMenu.broadcastChanges();
+	}
+
+	/**
+	 * Picks the fighting style for a custom (saved) loadout from what it carries, so a bot with a player's own
+	 * kit still uses crystals, the mace, carts or pots the right way.
+	 */
+	public static String inferStyle(LivingEntity bot, List<ItemStack> inv) {
+		java.util.function.Predicate<net.minecraft.world.item.Item> has = item ->
+			bot.getMainHandItem().is(item) || bot.getOffhandItem().is(item) || inv.stream().anyMatch(st -> st.is(item));
+		long heals = inv.stream().filter(st -> st.is(Items.SPLASH_POTION)
+			&& st.getOrDefault(net.minecraft.core.component.DataComponents.POTION_CONTENTS, PotionContents.EMPTY).getAllEffects()
+			.iterator().hasNext()).count();
+		if (has.test(Items.END_CRYSTAL) || has.test(Items.RESPAWN_ANCHOR)) return "crystal";
+		if (has.test(Items.TNT_MINECART)) return "tnt_cart";
+		if (has.test(Items.MACE)) return has.test(Items.NETHERITE_SPEAR) || has.test(Items.DIAMOND_SPEAR) ? "spear_mace" : "mace";
+		if (has.test(Items.LAVA_BUCKET) || has.test(Items.COBWEB)) return "uhc";
+		if (heals >= 8) return "netherite_pot";
+		if (has.test(Items.FISHING_ROD)) return "classic";
+		boolean bow = has.test(Items.BOW) || has.test(Items.CROSSBOW);
+		boolean sword = bot.getMainHandItem().is(net.minecraft.tags.ItemTags.SWORDS) || inv.stream().anyMatch(st -> st.is(net.minecraft.tags.ItemTags.SWORDS));
+		if (bow && !sword) return "bow";
+		return "diamond";
 	}
 
 	/** Prefer the kit's main melee weapon when deciding what to hold in a fistfight. */
 	public static boolean isPrimaryWeapon(String kit, ItemStack s) {
 		return switch (kit) {
 			case "axe" -> s.is(Items.DIAMOND_AXE);
+			case "custom" -> s.is(net.minecraft.tags.ItemTags.SWORDS) || s.is(net.minecraft.tags.ItemTags.AXES)
+				|| s.has(net.minecraft.core.component.DataComponents.PIERCING_WEAPON);
 			case "spear_mace" -> s.is(Items.NETHERITE_SPEAR);
 			case "none" -> false;
 			default -> s.is(net.minecraft.tags.ItemTags.SWORDS);
@@ -198,7 +293,7 @@ public final class Kits {
 			ItemStack st = new ItemStack(items[i]);
 			if (protection > 0) e.add(st, Enchantments.PROTECTION, protection);
 			if (extra == Enchantments.FEATHER_FALLING && slots[i] == EquipmentSlot.FEET) e.add(st, extra, 4);
-			if (extra == Enchantments.BLAST_PROTECTION) e.add(st, extra, 4);
+			if (extra == Enchantments.BLAST_PROTECTION || extra == Enchantments.PROJECTILE_PROTECTION) e.add(st, extra, 4);
 			bot.setItemSlot(slots[i], st);
 		}
 	}

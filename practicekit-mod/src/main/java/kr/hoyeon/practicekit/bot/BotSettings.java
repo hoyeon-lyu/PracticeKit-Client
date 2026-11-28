@@ -27,6 +27,10 @@ public final class BotSettings {
 
 	public int level = 10;
 	public String kit = "diamond";
+	/** Fighting style (which tactic runs): the kit id, or inferred from the items for a saved "custom:" kit. */
+	public String style = "diamond";
+	/** Learn which stance works against the player (see Learner). */
+	public boolean learn = true;
 	public boolean enabled = true;     // set to false to freeze the bot
 
 	// combat feel, all derived from level
@@ -50,6 +54,11 @@ public final class BotSettings {
 	public int farmTimeout = 2400;    // ticks of fruitless gathering before it improvises a tracker (0 = never)
 
 	public final List<ItemStack> inventory = new ArrayList<>();
+
+	/** Kit id for weapon choice ("custom" for saved kits). */
+	public String weaponKit() {
+		return kit.startsWith("custom:") ? "custom" : kit;
+	}
 
 	public BotSettings() {
 		applyLevel(5);
@@ -116,6 +125,8 @@ public final class BotSettings {
 		o.putInt("Level", level);
 		o.putInt("LevelScale", MAX_LEVEL);
 		o.putString("Kit", kit);
+		o.putString("Style", style);
+		if (!learn) o.putBoolean("Learn", false);
 		o.putBoolean("Enabled", enabled);
 		if (reach != p.reach) o.putFloat("Reach", reach);
 		if (hitChance != p.hitChance) o.putFloat("HitChance", hitChance);
@@ -158,6 +169,8 @@ public final class BotSettings {
 		if (lv < 0) lv = 10;
 		BotSettings s = forLevel(lv);
 		s.kit = i.getStringOr("Kit", "diamond").toLowerCase(Locale.ROOT);
+		s.style = Kits.exists(s.kit) ? s.kit : i.getStringOr("Style", "diamond").toLowerCase(Locale.ROOT);
+		s.learn = i.getBooleanOr("Learn", true);
 		s.enabled = i.getBooleanOr("Enabled", true);
 		s.reach = clamp(i.getFloatOr("Reach", s.reach), 0.5F, 6.0F);
 		s.hitChance = clamp(i.getFloatOr("HitChance", s.hitChance), 0F, 1F);

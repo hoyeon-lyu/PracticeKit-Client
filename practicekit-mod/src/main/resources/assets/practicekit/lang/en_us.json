@@ -10,5 +10,22 @@
 	"command.practicekit.list_entry": "%s at %s | Lv%s %s, HP %s, %s",
 	"item.practicekit.player_tracker": "Player Tracker",
 	"command.practicekit.unknown_level": "Unknown level: %s (1-20, beginner=1, easy=5, normal=10, hard=14, expert=18, max=20)",
-	"command.practicekit.kits_header": "Kits:"
+	"command.practicekit.kits_header": "Kits:",
+	"command.practicekit.kit.saved": "Saved kit '%s'. Load it with /kit load %s, or give it to a bot with /practicebot spawn 1 10 %s.",
+	"command.practicekit.kit.loaded": "Loaded kit '%s'.",
+	"command.practicekit.kit.loaded_default": "Loaded default kit '%s'.",
+	"command.practicekit.kit.deleted": "Deleted kit '%s'.",
+	"command.practicekit.kit.missing": "No saved kit named '%s'. See /kit list.",
+	"command.practicekit.kit.bad_name": "Invalid name: %s (a-z, 0-9, _ and -, up to 32 chars; not a default kit name or 'default')",
+	"command.practicekit.kit.list": "Saved kits: %s\nDefault kits (/kit load default <kit>): %s",
+	"command.practicekit.ping.set": "Simulating %sms ping (jitter ±%sms). Turn off with /ping off",
+	"command.practicekit.ping.off": "Ping simulation off.",
+	"command.practicekit.ping.get": "Simulated ping: %sms (jitter ±%sms), round trip, split evenly between both directions.",
+	"command.practicekit.learning.header": "Bot learning (style: updates | states preferring each stance):",
+	"command.practicekit.learning.reset": "Reset learning: %s",
+	"command.practicekit.skin.online": "Applied %s's skin from Mojang.",
+	"command.practicekit.skin.bundled": "Offline: applied the bundled %s skin.",
+	"command.practicekit.skin.fallback": "Couldn't fetch %s's skin (offline or unknown name); applied a bundled skin.",
+	"command.practicekit.skin.invalid": "Not a player name: %s (applied a bundled skin)",
+	"command.practicekit.skin.list": "Bundled skins (random by default, or pick by name): %s"
 }

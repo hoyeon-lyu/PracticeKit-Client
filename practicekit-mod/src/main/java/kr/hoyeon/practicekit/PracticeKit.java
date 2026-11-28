@@ -52,7 +52,16 @@ public final class PracticeKit implements ModInitializer {
 		// mace smash, attack cooldown) works for practice bots exactly as it does for players.
 		FabricDefaultAttributeRegistry.MODIFY.register(ctx -> ctx.modify(EntityTypes.MANNEQUIN, (type, builder) ->
 			builder.add(Attributes.ATTACK_DAMAGE, 1.0).add(Attributes.ATTACK_SPEED, 4.0).add(Attributes.MOVEMENT_SPEED, 0.1)));
-		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> register(dispatcher));
+		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+			register(dispatcher);
+			kr.hoyeon.practicekit.kit.KitCommands.register(dispatcher);
+		});
+		// learned stances live in the world folder
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED.register(kr.hoyeon.practicekit.bot.Learner::load);
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server -> kr.hoyeon.practicekit.bot.Learner.save());
+		net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
+			if (server.getTickCount() % 1200 == 0) kr.hoyeon.practicekit.bot.Learner.save();
+		});
 	}
 
 	private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -66,12 +75,49 @@ public final class PracticeKit implements ModInitializer {
 						.suggests((c, b) -> SharedSuggestionProvider.suggest(LEVEL_SUGGESTIONS, b))
 						.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"), StringArgumentType.getString(ctx, "level"), "diamond"))
 						.then(Commands.argument("kit", StringArgumentType.word())
-							.suggests((c, b) -> SharedSuggestionProvider.suggest(Kits.DESCRIPTIONS.keySet(), b))
+							.suggests((c, b) -> {
+								List<String> all = new ArrayList<>(Kits.DESCRIPTIONS.keySet());
+								all.addAll(kr.hoyeon.practicekit.kit.PlayerKits.list(c.getSource().getServer()));
+								return SharedSuggestionProvider.suggest(all, b);
+							})
 							.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"),
-								StringArgumentType.getString(ctx, "level"), StringArgumentType.getString(ctx, "kit")))))))
+								StringArgumentType.getString(ctx, "level"), StringArgumentType.getString(ctx, "kit")))
+							.then(Commands.argument("skin", StringArgumentType.word())
+								.suggests((c, b) -> SharedSuggestionProvider.suggest(kr.hoyeon.practicekit.bot.Skins.names(), b))
+								.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"),
+									StringArgumentType.getString(ctx, "level"), StringArgumentType.getString(ctx, "kit"),
+									StringArgumentType.getString(ctx, "skin"))))))))
+			.then(Commands.literal("skins").executes(ctx -> {
+				ctx.getSource().sendSuccess(() -> Component.translatable("command.practicekit.skin.list",
+					String.join(", ", kr.hoyeon.practicekit.bot.Skins.names())), false);
+				return kr.hoyeon.practicekit.bot.Skins.BUNDLED.size();
+			}))
 			.then(Commands.literal("kits").executes(PracticeKit::kits))
 			.then(Commands.literal("clear").executes(PracticeKit::clear))
-			.then(Commands.literal("list").executes(PracticeKit::list)));
+			.then(Commands.literal("list").executes(PracticeKit::list))
+			.then(Commands.literal("learning")
+				.then(Commands.literal("stats").executes(ctx -> {
+					List<String> lines = kr.hoyeon.practicekit.bot.Learner.stats();
+					MutableComponent msg = Component.translatable("command.practicekit.learning.header");
+					if (lines.isEmpty()) msg.append(Component.literal("\n -"));
+					lines.forEach(l -> msg.append(Component.literal("\n - " + l)));
+					ctx.getSource().sendSuccess(() -> msg, false);
+					return lines.size();
+				}))
+				.then(Commands.literal("reset")
+					.executes(ctx -> {
+						kr.hoyeon.practicekit.bot.Learner.reset(null);
+						ctx.getSource().sendSuccess(() -> Component.translatable("command.practicekit.learning.reset", "*"), false);
+						return 1;
+					})
+					.then(Commands.argument("style", StringArgumentType.word())
+						.suggests((c, b) -> SharedSuggestionProvider.suggest(Kits.DESCRIPTIONS.keySet(), b))
+						.executes(ctx -> {
+							String st = StringArgumentType.getString(ctx, "style").toLowerCase(Locale.ROOT);
+							kr.hoyeon.practicekit.bot.Learner.reset(st);
+							ctx.getSource().sendSuccess(() -> Component.translatable("command.practicekit.learning.reset", st), false);
+							return 1;
+						})))));
 	}
 
 	private static List<Mannequin> bots(ServerLevel level) {
@@ -81,6 +127,10 @@ public final class PracticeKit implements ModInitializer {
 	}
 
 	private static int spawn(CommandContext<CommandSourceStack> ctx, int count, String levelText, String kitText) throws CommandSyntaxException {
+		return spawn(ctx, count, levelText, kitText, null);
+	}
+
+	private static int spawn(CommandContext<CommandSourceStack> ctx, int count, String levelText, String kitText, String skin) throws CommandSyntaxException {
 		CommandSourceStack src = ctx.getSource();
 		int lv = BotSettings.parseLevel(levelText);
 		String kit = kitText.toLowerCase(Locale.ROOT);
@@ -88,7 +138,8 @@ public final class PracticeKit implements ModInitializer {
 			src.sendFailure(Component.translatable("command.practicekit.unknown_level", levelText));
 			return 0;
 		}
-		if (!Kits.exists(kit)) {
+		boolean custom = !Kits.exists(kit) && kr.hoyeon.practicekit.kit.PlayerKits.exists(src.getServer(), kit);
+		if (!Kits.exists(kit) && !custom) {
 			src.sendFailure(Component.translatable("command.practicekit.unknown_kit", kitText, String.join(", ", Kits.DESCRIPTIONS.keySet())));
 			return 0;
 		}
@@ -98,6 +149,7 @@ public final class PracticeKit implements ModInitializer {
 		Vec3 forward = new Vec3(-Mth.sin(yaw * Mth.DEG_TO_RAD), 0, Mth.cos(yaw * Mth.DEG_TO_RAD));
 		Vec3 side = new Vec3(forward.z, 0, -forward.x);
 		int made = 0;
+		List<Mannequin> spawned = new ArrayList<>();
 		for (int i = 0; i < count; i++) {
 			Mannequin bot = EntityTypes.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
 			if (bot == null) continue;
@@ -107,11 +159,28 @@ public final class PracticeKit implements ModInitializer {
 			bot.setYHeadRot(yaw + 180F);
 			bot.setYBodyRot(yaw + 180F);
 			BotSettings settings = BotSettings.forLevel(lv);
-			Kits.apply(level, bot, settings, kit);
+			if (custom) {
+				try {
+					kr.hoyeon.practicekit.kit.PlayerKits.applyToBot(src.getServer(), bot, settings, kit);
+				} catch (java.io.IOException e) {
+					src.sendFailure(Component.literal(e.toString()));
+					return made;
+				}
+			} else {
+				Kits.apply(level, bot, settings, kit);
+			}
 			((PracticeBotHolder) bot).practicekit$setSettings(settings);
 			bot.setCustomName(Component.literal("PvP Bot [Lv" + lv + " " + kit + "]"));
 			bot.setCustomNameVisible(true);
-			if (level.addFreshEntity(bot)) made++;
+			if (level.addFreshEntity(bot)) {
+				made++;
+				spawned.add(bot);
+			}
+		}
+		if (skin == null) {
+			for (Mannequin bot : spawned) kr.hoyeon.practicekit.bot.Skins.apply(src.getServer(), src, List.of(bot), null); // random each
+		} else {
+			kr.hoyeon.practicekit.bot.Skins.apply(src.getServer(), src, spawned, skin);
 		}
 		int total = made;
 		src.sendSuccess(() -> Component.translatable("command.practicekit.spawned", total, lv, kit), false);
