@@ -48,6 +48,11 @@ public abstract class MannequinMixin extends Avatar implements PracticeBotHolder
 	}
 
 	@Override
+	public void practicekit$setGliding(boolean on) {
+		this.setSharedFlag(7, on);
+	}
+
+	@Override
 	public void practicekit$setSettings(BotSettings settings) {
 		practicekit$settings = settings;
 		if (settings != null) setHideDescription(true);

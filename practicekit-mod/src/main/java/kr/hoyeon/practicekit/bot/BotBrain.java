@@ -25,6 +25,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownSplashPotion;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
@@ -64,6 +65,8 @@ public final class BotBrain {
 	int pearlCooldown;
 	int potionCooldown;
 	private int totemDelay;
+	private int popTicks = 1000;
+	private boolean lastOffTotem;
 	private float aimYawOff, aimPitchOff, aimYawGoal, aimPitchGoal;
 	private int aimTimer;
 	private KitTactics.Tactic tactic;
@@ -98,6 +101,15 @@ public final class BotBrain {
 			tacticKit = s.style;
 		}
 		keepLoaded(level, self);
+		// elytra safety: out of a dive (finished, aborted, target lost) the chestplate always goes back on
+		if (tactic instanceof KitTactics.Mace m && m.gliding()
+			&& (target == null || !target.isAlive() || self.distanceTo(target) > s.followRange)) m.reset();
+		if (self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) && !(tactic instanceof KitTactics.Mace m2 && m2.gliding())) {
+			((PracticeBotHolder) self).practicekit$setGliding(false);
+			BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(ItemTags.CHEST_ARMOR));
+		}
+		// before the eating block: a popped totem is replaced even mid-bite (eating uses the main hand)
+		keepTotem(self, s);
 
 		if (eating) {
 			if (self.isUsingItem()) {
@@ -115,7 +127,6 @@ public final class BotBrain {
 			}
 			finishEating(self, s);
 		}
-		keepTotem(self, s);
 		if (hazards(level, self, s)) return;
 
 		Player found = findTarget(level, self, s);
@@ -150,6 +161,11 @@ public final class BotBrain {
 		}
 		stats.markStart(level.getGameTime());
 		if (s.learn) learnTick(self, s, target);
+		// mid elytra dive the tactic flies the bot; it lands (chestplate back on) before healing or anything else
+		if (tactic instanceof KitTactics.Mace m && m.gliding()) {
+			tactic.tick(this, level, self, s, target, dist);
+			return;
+		}
 		if (heal(level, self, s, dist)) return;
 		if (escape(level, self, s, target, dist)) return;
 		if (buffs(level, self, s)) return;
@@ -789,7 +805,9 @@ public final class BotBrain {
 			// there is a gap, or when really low without a totem in hand
 			boolean totem = self.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
 			float hp = self.getHealth();
-			boolean eat = (!totem && hp <= 8F) || (self.getAbsorptionAmount() <= 0F && hp <= 7F && dist > 4.5);
+			// right after a pop the spare totem is still on its way to the hand: that is not "no totem"
+			boolean spare = BotInventory.has(s.inventory, Items.TOTEM_OF_UNDYING);
+			boolean eat = (!totem && !spare && hp <= 8F) || (self.getAbsorptionAmount() <= 0F && hp <= 7F && dist > 4.5);
 			if (eat && (BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE))) {
 				startEating(self, s);
 				return true;
@@ -943,16 +961,56 @@ public final class BotBrain {
 		return bestErr < 2.5 ? best : null;
 	}
 
+	/**
+	 * Offhand: totem or shield. Kits without a shield keep a totem in the offhand at all times. Kits with both
+	 * hold the shield while healthy and switch to a totem in danger (health + absorption at most 12, or within
+	 * 5 s of a pop), switching back once at 16 or more. Explosive styles always hold the totem. The swap takes
+	 * the 1.3 timing on the same skill curve: 5 ticks at level 0 down to 2 ticks from level 61.
+	 */
 	private void keepTotem(Mannequin self, BotSettings s) {
-		if (self.getOffhandItem().is(Items.TOTEM_OF_UNDYING) || !BotInventory.has(s.inventory, Items.TOTEM_OF_UNDYING)) {
+		ItemStack off = self.getOffhandItem();
+		boolean inHand = off.is(Items.TOTEM_OF_UNDYING);
+		if (lastOffTotem && !inHand && off.isEmpty()) {
+			popTicks = 0;
+			stats.inc("totem_pop");
+		}
+		lastOffTotem = inHand;
+		if (popTicks < 1000) popTicks++;
+		boolean spare = BotInventory.has(s.inventory, Items.TOTEM_OF_UNDYING);
+		boolean shieldSpare = BotInventory.has(s.inventory, Items.SHIELD);
+		boolean shieldKit = off.is(Items.SHIELD) || shieldSpare;
+		float hp = self.getHealth() + self.getAbsorptionAmount();
+		boolean danger = popTicks < 100 || hp <= (inHand ? 15.99F : 12F);
+		boolean wantTotem = !shieldKit || explosive(s.style) || danger;
+		Item want;
+		if (wantTotem && (inHand || spare)) want = Items.TOTEM_OF_UNDYING;
+		else if (shieldKit) want = Items.SHIELD;
+		else want = null;
+		if (want == null || off.is(want)) {
 			totemDelay = 0;
 			return;
 		}
-		if (++totemDelay >= Math.max(2, s.actionDelay)) {
-			BotInventory.hold(self, s.inventory, EquipmentSlot.OFFHAND, st -> st.is(Items.TOTEM_OF_UNDYING));
-			stats.inc("totem_reequip");
+		if (want == Items.SHIELD && !shieldSpare) {
+			totemDelay = 0;
+			return;
+		}
+		if (++totemDelay >= totemSwapTicks(s)) {
+			stopShield(self);
+			Item w = want;
+			BotInventory.hold(self, s.inventory, EquipmentSlot.OFFHAND, st -> st.is(w));
+			stats.inc(w == Items.TOTEM_OF_UNDYING ? "totem_reequip" : "shield_reequip");
+			lastOffTotem = w == Items.TOTEM_OF_UNDYING;
 			totemDelay = 0;
 		}
+	}
+
+	/** The 1.3 totem timing: max(2, round(6 - 5t)) with t = BotSettings.skill(level): 5 ticks at 0, 2 ticks from 61. */
+	static int totemSwapTicks(BotSettings s) {
+		return Math.max(2, Math.round(6 - 5 * BotSettings.skill(s.level)));
+	}
+
+	static boolean explosive(String style) {
+		return "crystal".equals(style) || "tnt_cart".equals(style);
 	}
 
 	private void startEating(Mannequin self, BotSettings s) {

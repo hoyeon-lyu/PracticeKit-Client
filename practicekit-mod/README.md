@@ -8,31 +8,38 @@ PracticeKit Client에 내장되는 모드입니다.
 
 - **조준선 토글**: F7 (조작 설정 → PracticeKit에서 변경 가능). 상태는 `config/practicekit-client.properties`에 저장됩니다.
 - **PvP 연습 봇** (싱글플레이 전용, 마네킹 엔티티 기반)
-  - `/practicebot spawn [개수 1-16] [레벨 1-20 | beginner(1)·easy(5)·normal(10)·hard(14)·expert(18)·max(20)] [키트 또는 저장한 키트 이름] [스킨]`
+  - `/practicebot spawn [개수 1-100] [레벨 0-100 | easy(0)·normal(20)·hard(50)·veryhard(80)·max(100) | lt5(0)·ht5(10)·lt4(20)·ht4(30)·lt3(40)·ht3(50)·lt2(60)·ht2(70)·lt1(80)·ht1(95)] [키트 또는 저장한 키트 이름] [스킨]`
+    (여러 마리는 앞쪽에 10마리씩 줄지어 소환. 100마리가 동시에 싸워도 틱당 평균 13.7ms로 20TPS 유지를 확인)
   - `/practicebot kits` 키트 목록, `/practicebot list` 상태(전투·파밍·추적), `/practicebot clear`
   - 키트(17종): none, iron, diamond, netherite, sword(온소), axe, uhc, diamond_pot, netherite_pot, mace, spear_mace, crystal, tnt_cart, bow, classic, trident, creeper
-    (classic은 하이픽셀 클래식 듀얼 방식: 철 갑옷·철 검·활+화살 5개·낚싯대). 모든 키트에 신속·힘·재생·화염 저항 투척 포션이 키트 성격에 맞게 들어가 있고, 봇이 상황에 맞게 씁니다.
+    (1.5) 키트 구성은 많이 쓰이는 티어 테스트·연습 서버 키트(Minecraft Wiki "PvP kit types", Carpet-PvP 키트 등)를 따릅니다: 날카로움 V 무기, 보호 IV + 내구성 III 갑옷, 가벼운 착지 IV 부츠.
+    불사의 토템: mace 3, spear_mace 3, creeper 2, netherite(SMP) 2, diamond(SMP)·diamond_pot·netherite_pot·tnt_cart 1, crystal 9.
+    포션도 표준 키트 기준으로 들어갑니다(팟·SMP·메이스·크리스탈 등. sword·axe·uhc·classic처럼 원래 포션이 없는 키트에는 넣지 않음). 팟 키트는 위키 정의대로 진주·방패가 없습니다.
+    classic은 하이픽셀 클래식 듀얼 방식: 철 갑옷·철 검·활+화살 5개·낚싯대.
   - **스킨**: 인자를 안 주면 저장된 유명 유튜버 스킨 29종 중 랜덤(오프라인에서도 보임). 플레이어 이름을 주면 인터넷이 되면 Mojang에서 그 사람의 현재 스킨을 가져오고, 오프라인이거나 없는 이름이면 저장본/랜덤으로 대체합니다. `/practicebot skins`로 목록 확인.
     저장 스킨(2026-11-28, Mojang 공식 API로 이름 확인 후 다운로드): Technoblade, Dream, GeorgeNotFound, Sapnap, TommyInnit, Tubbo, Ph1LzA, Quackity, Skeppy, BadBoyHalo, Grian, MumboJumbo, Marlowww, fruitberries, Purpled, xNestorio, Ranboo, TapL, Fundy, Punz, CaptainSparklez, Xisuma, Etho, LDShadowLady, Smallishbeans, Huahwi, Couriway, Antfrost, awesamdude
-  - 레벨 1~20이 사거리·명중률·회전 속도·반응 시간·조준 흔들림·공격 타이밍·회복 기준·도구 사용 속도를 한꺼번에 정합니다.
-    기술은 레벨 2~12에서 하나씩 열립니다: 2 스트레이프, 3 W탭, 4 방패, 5 점프 크리, 6 점프 리셋, 7 도끼 스왑(방패 해제),
-    8 활 회피 지그재그, 9 간격 유지·S탭, 10 진주, 11 히트 셀렉트(크리 시도 응징), 12 블록 오프. 13~20은 수치만 더 정교해집니다.
-    1.1.x에서 저장된 봇(1~10)은 자동으로 2배로 환산됩니다.
+  - (1.5) 레벨 0~100이 사거리·명중률·회전 속도·반응 시간·조준 흔들림·공격 타이밍·회복 기준·도구 사용 속도·토템 교체 속도를 한꺼번에 정합니다.
+    0은 쉬움과 보통 사이, 100은 매우 어려움. 10단위 구간이 티어(LT5 0~9 … LT1 80~89, HT1 90~100)에 대응합니다.
+    반응 시간은 0에서 6틱(300ms, 사람 평균 수준)에서 100에서 0틱까지, 토템 교체는 5틱에서 2틱(61부터)까지.
+    기술: 0부터 스트레이프·W탭·방패·점프 크리, 10 점프 리셋, 20 도끼 스왑, 25 활 회피, 30 간격 유지·S탭, 35 진주, 40 히트 셀렉트, 50 블록 오프.
+    1.2~1.4에서 저장된 봇(1~20)은 같은 실력의 0~100 값으로 자동 환산됩니다(예: 10 → 30, 20 → 100). 1.1.x(1~10)도 환산됩니다.
   - 멀리 떨어지면(FollowRange 밖) 봇이 철·레드스톤을 캐고 제련해 나침반 → **플레이어 추적 나침반**을 만들어 그 방향으로 길을 찾아(필요하면 굴을 파며) 쫓아옵니다. 재료를 FarmTimeout 안에 못 찾으면 즉석에서 만듭니다.
   - 봇 속성은 마네킹의 `PracticeBot` NBT에 있어 `/data`로 바꿀 수 있습니다.
-    예: `/data merge entity @n[type=mannequin] {PracticeBot:{Level:16,FollowRange:16.0f,CanMine:0b}}`
+    예: `/data merge entity @n[type=mannequin] {PracticeBot:{Level:60,FollowRange:16.0f,CanMine:0b}}`
   - 속성: Level, Kit, Enabled, Reach, HitChance, TurnSpeed, ReactionTicks, AimError, SwingTiming, Sprint, Strafe, WTap, JumpCrits, JumpReset, Spacing, HitSelect, AxeSwap, Dodge, BlockOff, UseShield, UsePearls, EatBelow, ActionDelay, Utility, FollowRange, TargetCreative, CanMine, FarmTimeout, Inventory
 - **키트별 기술** (상위 레벨일수록 자주·빠르게)
+  - 토템·방패(1.5): 방패가 없는 키트는 항상 왼손에 토템. 방패와 토템이 둘 다 있으면 평소엔 방패, 체력+흡수 12 이하이거나 토템이 터진 뒤 5초 동안은 토템, 16 이상으로 회복하면 다시 방패. 크리스탈·카트는 항상 토템. 토템이 터지면 사과를 먹는 중에도 바로 다음 토템을 듭니다.
   - 근접 공통: 백스탭(방패 든 상대의 등 뒤로 돌기), 카운터 스트레이프(휘두르기 직전 방향 전환), 활을 당기는 상대에게 방패 올리기, 콤보 맞을 때 블록 오프, 체력이 낮고 회복이 막히면 진주로 빠져서 포션/사과
-  - mace: 윈드차지 점프 스매시, 진주 캐치(진주를 던지고 꼭대기에서 윈드차지로 터뜨려 높이 이동), 스턴 슬램(같은 틱에 도끼로 방패 해제 + 메이스), 브리치 스왑(공격 속성 유지한 채 브리치 메이스로 타격)
-  - spear_mace: 위 기술 + 런지 찌르기로 거리 좁히기, 중거리 돌진 차지
+  - mace: 윈드차지 점프 스매시, 진주 캐치(진주를 던지고 꼭대기에서 윈드차지로 터뜨려 높이 이동; 가까우면 거의 수직으로 던지는 로우 그래플), 스턴 슬램(같은 틱에 도끼로 방패 해제 + 메이스), 브리치 스왑(공격 속성 유지한 채 브리치 메이스로 타격),
+    **겉날개 메이스(1.5)**: 흉갑을 겉날개로 바꿔 입고 폭죽으로 상승 → 상대 위로 활공 → 급강하(낙하 거리 유지) → 닿기 직전 겉날개를 접고 흉갑으로 되바꿔 입은 뒤 스매시. 땅에 닿거나 체력이 낮아지거나 상대를 놓치면 즉시 흉갑으로 복귀
+  - spear_mace: 위 기술(겉날개 제외) + 엔더 진주(원거리 추격·진주 캐치) + 런지 찌르기로 거리 좁히기, 중거리 돌진 차지
   - crystal: 흑요석 설치 → 크리스탈 → 폭파, D-탭, **정박기(리스폰 앵커)**: 설치 → 발광석 충전 → (세이프 앵커: 발광석 벽) → 폭파.
     설치 자리는 바닐라 폭발 공식(거리·노출도)에 방어구·폭발 보호까지 계산한 실제 피해로 고릅니다: 구덩이 속이나 막힌 흑요석, 자기가 더 다치는 자리는 쓰지 않음. 토템을 믿고 공격을 이어가며, 사과는 흡수가 다 빠지고 체력이 낮을 때만 자리를 지키며 먹습니다.
   - bow: 8~18블록 유지, 쏘기 사이 좌우 이동, 예측 사격, 붙으면 검
   - classic: 근접 위주 + 낚싯대 + 원거리 화살
   - trident: 충성·집전 삼지창으로 근접, 멀면 충전 후 포물선 투척(충성으로 회수, 뇌우 때 번개), 급류 삼지창으로 돌진(물·비, 없으면 물 양동이를 발밑에 깔고), 부딪히면 8 피해
   - creeper: 상대 뒤쪽에 크리퍼 스폰알을 쓰고 부싯돌로 즉시 점화 → 쳐서 밀어넣고 폭발 범위 밖으로, 중거리에서는 쫓아가는 크리퍼
-  - tnt_cart: 인스타 카트(활을 미리 당긴 뒤 레일+카트 설치와 동시에 화염 화살), 원거리 예측 사격
+  - tnt_cart: 인스타 카트(활을 미리 당긴 뒤 레일+카트 설치와 동시에 화염 화살; 1.5부터 남아 있는 레일에 다음 카트를 바로 올림), 원거리 예측 사격
   - uhc: 낚싯대(맞히면 스프린트가 끊기고 끌려옴), 스턴 웹(방패가 풀린 순간 거미줄), 용암 깔고 빨리 회수, 물로 불 끄기·낙하 방지, 활 예측 사격
 - **시야 규칙(1.4)**: 근접 타격·크리스탈 터뜨리기·정박기 조작·블록 설치·스폰알·몹 반격은 눈에서 그 지점까지 막힌 블록이 없을 때만. 광석도 공기에 드러난 것만 찾음(x-ray 없음). 도구 사용은 최대 초당 10회.
 - **통계**: `/practicebot stats [reset]` — 명중률, 84.8% 이상 충전 비율, 크리·스프린트타 비율, 평균 타격 거리, 점프 리셋률, 키트별 기술 횟수.
@@ -47,7 +54,7 @@ PracticeKit Client에 내장되는 모드입니다.
 
 ## 빌드
 
-JDK 25에서 `./gradlew build` → `build/libs/practicekit-1.4.0.jar`
+JDK 25에서 `./gradlew build` → `build/libs/practicekit-1.5.0.jar`
 
 ## 참고한 기술 자료
 
@@ -59,3 +66,6 @@ JDK 25에서 `./gradlew build` → `build/libs/practicekit-1.4.0.jar`
 카트(인스타 카트·석궁 카트), 활(펀치·카이팅), UHC/클래식(낚싯대), SMP·넷팟 등. 영상은 직접 재생해 본 것이 아니라 검색으로 얻은 제목·설명·요약을 바탕으로 정리했습니다.
 
 1.4에서 크리퍼·삼지창 PvP를 위해 추가로 참고한 자료: 삼지창(충성·급류·집전) 가이드와 영상 소개, 크리퍼 점화(부싯돌) 메커니즘. 두 모드 모두 랭크 키트가 아니어서 전용 튜토리얼이 적어, 일반 가이드와 26.2 게임 코드를 기준으로 구현했습니다.
+
+1.5에서 참고한 자료: 티어 테스트·튜토리얼 영상 202편(MCTiers/PvPTiers 각 모드 티어 테스트, LT5~HT1 비교, 검·도끼·UHC·팟·SMP·크리스탈·카트·메이스·스피어메이스·겉날개 메이스·진주 캐치·히트 셀렉트·점프 리셋 가이드)의 제목·설명·댓글 요약,
+PvPTiers 백서(티어별 인원 비율), 반응 시간 연구(사람 평균 약 280ms), Minecraft Wiki 키트 구성. 마찬가지로 영상을 직접 재생한 것이 아니라 검색으로 얻은 정보를 바탕으로 했습니다.

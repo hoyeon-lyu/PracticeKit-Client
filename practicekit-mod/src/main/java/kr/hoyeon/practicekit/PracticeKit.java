@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * /practicebot spawn [count] [level 1-20 | beginner|easy|normal|hard|expert|max] [kit]
+ * /practicebot spawn [count 1-100] [level 0-100 | easy|normal|hard|veryhard|max | lt5..ht1] [kit]
  * /practicebot kits | list | clear
  * Only available in singleplayer worlds (the integrated server).
  * Made by Claude (Anthropic) for hoyeon-lyu.
@@ -41,8 +41,9 @@ public final class PracticeKit implements ModInitializer {
 	private static final List<String> LEVEL_SUGGESTIONS = new ArrayList<>();
 
 	static {
-		for (int i = BotSettings.MIN_LEVEL; i <= BotSettings.MAX_LEVEL; i++) LEVEL_SUGGESTIONS.add(Integer.toString(i));
-		LEVEL_SUGGESTIONS.addAll(List.of("beginner", "easy", "normal", "hard", "expert", "max"));
+		for (int i = BotSettings.MIN_LEVEL; i <= BotSettings.MAX_LEVEL; i += 5) LEVEL_SUGGESTIONS.add(Integer.toString(i));
+		LEVEL_SUGGESTIONS.addAll(List.of("easy", "normal", "hard", "veryhard", "max",
+			"lt5", "ht5", "lt4", "ht4", "lt3", "ht3", "lt2", "ht2", "lt1", "ht1"));
 	}
 
 	@Override
@@ -69,7 +70,7 @@ public final class PracticeKit implements ModInitializer {
 			.requires(src -> src.getServer() != null && src.getServer().isSingleplayer())
 			.then(Commands.literal("spawn")
 				.executes(ctx -> spawn(ctx, 1, "normal", "diamond"))
-				.then(Commands.argument("count", IntegerArgumentType.integer(1, 16))
+				.then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
 					.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"), "normal", "diamond"))
 					.then(Commands.argument("level", StringArgumentType.word())
 						.suggests((c, b) -> SharedSuggestionProvider.suggest(LEVEL_SUGGESTIONS, b))
@@ -172,8 +173,10 @@ public final class PracticeKit implements ModInitializer {
 		for (int i = 0; i < count; i++) {
 			Mannequin bot = EntityTypes.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
 			if (bot == null) continue;
-			double offset = (i - (count - 1) / 2.0) * 1.5;
-			Vec3 pos = player.position().add(forward.scale(5)).add(side.scale(offset));
+			// rows of 10, 1.5 blocks apart, starting 5 blocks in front
+			int perRow = Math.min(count, 10);
+			double offset = (i % 10 - (perRow - 1) / 2.0) * 1.5;
+			Vec3 pos = player.position().add(forward.scale(5 + (i / 10) * 1.5)).add(side.scale(offset));
 			bot.snapTo(pos.x, player.getY(), pos.z, yaw + 180F, 0F);
 			bot.setYHeadRot(yaw + 180F);
 			bot.setYBodyRot(yaw + 180F);

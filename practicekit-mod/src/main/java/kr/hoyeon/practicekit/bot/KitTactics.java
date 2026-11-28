@@ -103,6 +103,12 @@ final class KitTactics {
 		private int chargeCooldown;
 		private int lungeCooldown;
 		private boolean smashed;
+		// elytra dive: 0 = none, 1 = taking off, 2 = climbing on a rocket / gliding in, 3 = diving
+		private int glide;
+		private int glideTicks;
+		private int glideCooldown = 20;
+		private int rockets;
+		private net.minecraft.world.entity.projectile.FireworkRocketEntity rocket;
 
 		Mace(boolean spear) {
 			this.spear = spear;
@@ -111,14 +117,26 @@ final class KitTactics {
 		public void reset() {
 			airborne = false;
 			charge = 0;
+			glide = 0; // the brain closes the elytra and puts the chestplate back
+			rocket = null;
+		}
+
+		boolean gliding() {
+			return glide > 0;
 		}
 
 		public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 			if (launchCooldown > 0) launchCooldown--;
 			if (chargeCooldown > 0) chargeCooldown--;
 			if (lungeCooldown > 0) lungeCooldown--;
+			if (glideCooldown > 0) glideCooldown--;
 			Vec3 to = t.position().subtract(self.position());
 			double horiz = Math.sqrt(to.x * to.x + to.z * to.z);
+
+			if (glide > 0) {
+				elytraTick(b, level, self, s, t, horiz);
+				return true;
+			}
 
 			if (airborne) {
 				airTicks++;
@@ -188,6 +206,9 @@ final class KitTactics {
 					return true;
 				}
 			}
+
+			// elytra mace (mace kit only): rocket up, glide in, dive, swap the chestplate back and smash
+			if (!spear && startElytra(b, level, self, s, t, horiz)) return true;
 
 			// pearl catch: throw a pearl up toward the target, burst it with a wind charge at the top, arrive high
 			if (pearlCatch(b, level, self, s, t, horiz)) return true;
@@ -263,16 +284,26 @@ final class KitTactics {
 				}
 				return true;
 			}
-			if (catchCooldown > 0 || s.utility < 0.6F || horiz < 6.5 || horiz > 16 || !self.onGround() || !self.hasLineOfSight(t)
+			if (catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !self.hasLineOfSight(t)
 				|| !BotInventory.has(s.inventory, Items.ENDER_PEARL) || BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) < 2
 				|| Nav.solid(level, self.blockPosition().above(2))) return false;
+			// close in: a vertical "low grapple" (pearl almost straight up, burst at the top, smash on the way down);
+			// needs open sky and is mixed with plain wind-charge jumps
+			boolean vertical = horiz < 6.5;
+			if (vertical) {
+				for (int dy = 3; dy <= 9; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) return false;
+				if (level.getRandom().nextFloat() > 0.35F) {
+					catchCooldown = 20;
+					return false;
+				}
+			}
 			ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
 			float yaw = Walker.yawTo(self.position(), t.position());
 			float oy = self.getYRot(), op = self.getXRot();
 			self.setYRot(yaw);
-			self.setXRot(-55F);
+			self.setXRot(vertical ? -82F : -55F);
 			pearl = Projectile.spawnProjectileFromRotation(net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl::new,
-				level, one, self, 0F, (float) Math.min(1.5, 0.6 + horiz * 0.06), 0.5F);
+				level, one, self, 0F, vertical ? 0.75F : (float) Math.min(1.5, 0.6 + horiz * 0.06), 0.5F);
 			self.setYRot(oy);
 			self.setXRot(op);
 			self.swing(InteractionHand.MAIN_HAND);
@@ -280,6 +311,108 @@ final class KitTactics {
 			pearlAge = 0;
 			catchCooldown = 100;
 			return true;
+		}
+
+		private boolean startElytra(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
+			if (glideCooldown > 0 || s.utility < 0.6F || !self.onGround() || self.isInWater() || horiz > 30) return false;
+			if (!BotInventory.has(s.inventory, Items.ELYTRA) || !BotInventory.has(s.inventory, Items.FIREWORK_ROCKET)) return false;
+			if (BotInventory.count(s.inventory, KitTactics::isDensityMace) == 0 && !isDensityMace(self.getMainHandItem())) return false;
+			if (self.getHealth() + self.getAbsorptionAmount() < 14F) return false;
+			BlockPos head = self.blockPosition();
+			for (int dy = 2; dy <= 8; dy++) if (Nav.solid(level, head.above(dy))) return false; // needs open sky
+			if (level.getRandom().nextFloat() > 0.08F + 0.17F * s.utility) {
+				glideCooldown = 20; // not every chance: mix it with pearls and wind charges
+				return false;
+			}
+			BotBrain.stopShield(self);
+			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(Items.ELYTRA))) return false;
+			self.setJumping(true);
+			b.stats.inc("elytra_takeoff");
+			glide = 1;
+			glideTicks = 0;
+			rockets = 0;
+			rocket = null;
+			return true;
+		}
+
+		private void elytraTick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
+			glideTicks++;
+			PracticeBotHolder h = (PracticeBotHolder) self;
+			float yaw = Walker.yawTo(self.position(), t.position());
+			double above = self.getY() - t.getY();
+			if (glide == 1) {
+				// jump, then open the elytra once off the ground and light the first rocket climbing toward them
+				if (!self.onGround() && glideTicks >= 2) {
+					h.practicekit$setGliding(true);
+					self.setYRot(yaw);
+					// close in: rocket almost straight up to get height; far: climb toward them
+					self.setXRot(horiz < 4 ? -85F : horiz < 10 ? -75F : -50F);
+					fireRocket(level, self, s);
+					glide = 2;
+				} else if (glideTicks > 8) {
+					endGlide(self, s, false);
+				}
+				return;
+			}
+			if (self.onGround() || self.isInWater() || self.horizontalCollision || glideTicks > 220
+				|| self.getHealth() + self.getAbsorptionAmount() <= s.eatBelow + 2F) {
+				endGlide(self, s, false);
+				return;
+			}
+			if (!self.isFallFlying()) h.practicekit$setGliding(true);
+			Vec3 eye = t.getEyePosition();
+			Vec3 me = self.getEyePosition();
+			double dh = Math.sqrt(Mth.square(eye.x - me.x) + Mth.square(eye.z - me.z));
+			if (glide == 2) {
+				// steep enough above them (about 40 degrees or more): dive
+				if (above >= 9 && dh <= above * 1.2) {
+					glide = 3;
+					b.stats.inc("elytra_dive");
+				} else {
+					self.setYRot(yaw);
+					boolean boosting = rocket != null && !rocket.isRemoved();
+					// climb while low, level out once high
+					self.setXRot(above < 14 ? -40F : 0F);
+					if (!boosting && (above < 9 || dh > 18) && rockets < 3 && BotInventory.has(s.inventory, Items.FIREWORK_ROCKET)) {
+						fireRocket(level, self, s);
+					}
+					if (!boosting && rockets >= 3 && above < 6) endGlide(self, s, false);
+					return;
+				}
+			}
+			// diving: aim straight at them; falling faster than 0.5 blocks/tick keeps the fall distance growing
+			holdMace(self, s);
+			self.setYRot(yaw);
+			self.setXRot((float) Math.toDegrees(Math.atan2(me.y - eye.y, Math.max(0.1, dh))));
+			double reach = BotBrain.reachTo(self, t);
+			// a smash only counts with the elytra closed, so close it (chestplate back on) just before contact
+			if (reach <= s.reach + 2.5 || above < 1.5) {
+				endGlide(self, s, true);
+				b.stats.inc("elytra_swap");
+			}
+		}
+
+		private void fireRocket(ServerLevel level, Mannequin self, BotSettings s) {
+			ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.FIREWORK_ROCKET));
+			if (one.isEmpty()) return;
+			rocket = new net.minecraft.world.entity.projectile.FireworkRocketEntity(level, one, self);
+			level.addFreshEntity(rocket);
+			self.swing(InteractionHand.OFF_HAND);
+			rockets++;
+		}
+
+		private void endGlide(Mannequin self, BotSettings s, boolean smash) {
+			((PracticeBotHolder) self).practicekit$setGliding(false);
+			BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(ItemTags.CHEST_ARMOR));
+			glide = 0;
+			rocket = null;
+			glideCooldown = Math.max(100, 260 - Math.round(160 * s.utility));
+			if (smash) {
+				holdMace(self, s);
+				smashed = false;
+				airborne = true;
+				airTicks = 0;
+			}
 		}
 
 		private static void holdMace(Mannequin self, BotSettings s) {
@@ -607,7 +740,9 @@ final class KitTactics {
 			}
 
 			BlockPos spot = t.blockPosition();
-			boolean spotOk = Nav.solid(level, spot.below()) && level.getBlockState(spot).canBeReplaced();
+			// a rail left from the last cart can take the next one
+			boolean spotOk = Nav.solid(level, spot.below()) && (level.getBlockState(spot).canBeReplaced() || level.getBlockState(spot).is(Blocks.RAIL))
+				&& level.getEntitiesOfClass(MinecartTNT.class, new AABB(spot)).isEmpty();
 			boolean close = dist <= 4.2 && b.actionCooldown <= 0 && s.utility >= 0.2F && hasBow && arrows && carts && spotOk;
 			if (close && s.utility >= 0.7F) {
 				// insta-cart: pre-draw, then rail + cart + release together
@@ -650,8 +785,14 @@ final class KitTactics {
 		}
 
 		private static MinecartTNT placeCart(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, BlockPos spot) {
-			if (!BotBrain.place(level, self, spot, Blocks.RAIL.defaultBlockState())) return null;
-			BotInventory.remove(s.inventory, Items.RAIL, 1);
+			if (level.getBlockState(spot).is(Blocks.RAIL)) {
+				// reuse the rail: the cart goes on it by clicking the rail itself
+				if (self.getEyePosition().distanceTo(Vec3.atCenterOf(spot)) > 5.0
+					|| !BotBrain.canSee(level, self, Vec3.atBottomCenterOf(spot).add(0, 0.06, 0), spot)) return null;
+			} else {
+				if (!BotBrain.place(level, self, spot, Blocks.RAIL.defaultBlockState())) return null;
+				BotInventory.remove(s.inventory, Items.RAIL, 1);
+			}
 			BotInventory.remove(s.inventory, Items.TNT_MINECART, 1);
 			MinecartTNT c = EntityTypes.TNT_MINECART.create(level, EntitySpawnReason.TRIGGERED);
 			if (c == null) return null;

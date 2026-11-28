@@ -14,16 +14,33 @@ import java.util.Map;
  * so it can be read and changed with /data, e.g.
  *   /data merge entity @n[type=mannequin] {PracticeBot:{Level:8}}
  *   /data modify entity @n[type=mannequin] PracticeBot.Reach set value 3.0f
- * Level (1-20) sets every combat value at once. Values equal to the level's preset are not written,
+ * Level (0-100) sets every combat value at once. Values equal to the level's preset are not written,
  * so changing only Level re-applies the preset while keeping any value you set yourself.
  * Made by Claude (Anthropic) for hoyeon-lyu.
  */
 public final class BotSettings {
 	public static final String TAG = "PracticeBot";
-	public static final int MIN_LEVEL = 1, MAX_LEVEL = 20;
-	/** Word aliases accepted wherever a level is asked for. */
-	public static final Map<String, Integer> LEVEL_NAMES = Map.of(
-		"beginner", 1, "easy", 5, "normal", 10, "hard", 14, "expert", 18, "max", 20);
+	public static final int MIN_LEVEL = 0, MAX_LEVEL = 100;
+	/**
+	 * Word aliases. 0 sits between easy and normal, 100 is very hard. The ten tier names map to ten bands of 10
+	 * (LT5 0-9 ... LT1 80-89, HT1 90-100), the way tier lists rank players.
+	 */
+	public static final Map<String, Integer> LEVEL_NAMES = Map.ofEntries(
+		Map.entry("beginner", 0), Map.entry("easy", 0), Map.entry("normal", 20), Map.entry("hard", 50),
+		Map.entry("veryhard", 80), Map.entry("expert", 80), Map.entry("max", 100),
+		Map.entry("lt5", 0), Map.entry("ht5", 10), Map.entry("lt4", 20), Map.entry("ht4", 30), Map.entry("lt3", 40),
+		Map.entry("ht3", 50), Map.entry("lt2", 60), Map.entry("ht2", 70), Map.entry("lt1", 80), Map.entry("ht1", 95));
+
+	/** Skill fraction for a level: 0.25 at level 0 (the old 1-20 scale's level 5.75), 1.0 at level 100. */
+	public static float skill(int lv) {
+		return 0.25F + 0.75F * Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv)) / 100F;
+	}
+
+	/** A level saved on the 1-20 scale (1.2-1.4) mapped to the same skill on 0-100. */
+	public static int fromOldLevel(int old) {
+		float t = (Math.max(1, Math.min(20, old)) - 1) / 19F;
+		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.round((t - 0.25F) / 0.75F * 100F)));
+	}
 
 	public int level = 10;
 	public String kit = "diamond";
@@ -61,7 +78,7 @@ public final class BotSettings {
 	}
 
 	public BotSettings() {
-		applyLevel(5);
+		applyLevel(20);
 	}
 
 	public static BotSettings forLevel(int level) {
@@ -70,7 +87,7 @@ public final class BotSettings {
 		return s;
 	}
 
-	/** "1".."10" or a word alias; returns -1 when it is neither. */
+	/** "0".."100" or a word alias; returns -1 when it is neither. */
 	public static int parseLevel(String text) {
 		if (text == null) return -1;
 		String t = text.toLowerCase(Locale.ROOT);
@@ -84,32 +101,33 @@ public final class BotSettings {
 	}
 
 	/**
-	 * Level curve (1.2): every level is a capable player; 10 plays like a top-tier PvPer.
-	 * t = 0 at level 1, 1 at level 10.
+	 * Level curve (1.5): t = skill(level), 0.25 at level 0 (between easy and normal) to 1.0 at level 100
+	 * (very hard, a top-tier PvPer). Continuous values scale with t; techniques unlock by tier band.
 	 */
 	public void applyLevel(int lv) {
 		lv = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv));
 		this.level = lv;
-		float t = (lv - 1) / 19F;
+		float t = skill(lv);
 		this.reach = round2(2.8F + 0.2F * t);
 		this.hitChance = round2(0.72F + 0.28F * t);
 		this.turnSpeed = round2(20F + 160F * t);
-		this.reactionTicks = Math.round(8 * (1 - t));
+		this.reactionTicks = Math.round(8 * (1 - t)); // 6 ticks (300 ms, about the human average) at 0, none at 100
 		this.aimError = round2(6F * (1 - t));
 		this.swingTiming = round2(0.85F + 0.15F * t);
 		this.sprint = true;
-		// one technique unlocks per level from 2 to 12; above that the numbers keep sharpening
-		this.strafe = lv >= 2;
-		this.wTap = lv >= 3;
-		this.useShield = lv >= 4;
-		this.jumpCrits = lv >= 5;
-		this.jumpReset = lv >= 6;
-		this.axeSwap = lv >= 7;
-		this.dodge = lv >= 8;
-		this.spacing = lv >= 9;
-		this.usePearls = lv >= 10;
-		this.hitSelect = lv >= 11;
-		this.blockOff = lv >= 12;
+		// techniques by tier band (tier-test videos and guides): the basics from 0, jump resets from HT5,
+		// attribute swaps from LT4, then dodging, spacing, pearls, hit selecting and blocking off holes
+		this.strafe = true;
+		this.wTap = true;
+		this.useShield = true;
+		this.jumpCrits = true;
+		this.jumpReset = lv >= 10;
+		this.axeSwap = lv >= 20;
+		this.dodge = lv >= 25;
+		this.spacing = lv >= 30;
+		this.usePearls = lv >= 35;
+		this.hitSelect = lv >= 40;
+		this.blockOff = lv >= 50;
 		this.eatBelow = round2(8F + 6F * t);
 		this.actionDelay = Math.max(2, Math.round(7 - 5 * t)); // 2 ticks = 10 actions/s, about the fastest humans click
 		this.utility = round2(0.4F + 0.6F * t);
@@ -164,9 +182,14 @@ public final class BotSettings {
 		if (child.isEmpty()) return null;
 		ValueInput i = child.get();
 		int lv = i.getIntOr("Level", -1);
-		if (lv > 0 && i.getIntOr("LevelScale", 10) == 10) lv = Math.min(MAX_LEVEL, lv * 2); // 1.1.x saves used 1-10
+		int scale = i.getIntOr("LevelScale", 10);
+		if (lv > 0 && scale == 10) { // 1.1.x saves used 1-10
+			lv = Math.min(20, lv * 2);
+			scale = 20;
+		}
+		if (lv > 0 && scale == 20) lv = fromOldLevel(lv); // 1.2-1.4 saves used 1-20
 		if (lv < 0) lv = parseLevel(i.getStringOr("Difficulty", "normal")); // saves from PracticeKit 1.0
-		if (lv < 0) lv = 10;
+		if (lv < 0) lv = 20;
 		BotSettings s = forLevel(lv);
 		s.kit = i.getStringOr("Kit", "diamond").toLowerCase(Locale.ROOT);
 		s.style = Kits.exists(s.kit) ? s.kit : i.getStringOr("Style", "diamond").toLowerCase(Locale.ROOT);

@@ -28,22 +28,22 @@ public final class Kits {
 
 	static {
 		DESCRIPTIONS.put("none", "맨손");
-		DESCRIPTIONS.put("iron", "철 갑옷 + 철 검 + 방패");
-		DESCRIPTIONS.put("diamond", "다이아 갑옷 + 다이아 검 + 방패");
-		DESCRIPTIONS.put("netherite", "네더라이트 갑옷 + 네더라이트 검 + 방패");
-		DESCRIPTIONS.put("sword", "온소(온리 소드): 다이아 갑옷 + 다이아 검만");
-		DESCRIPTIONS.put("axe", "도끼 + 방패 (방패 깨기)");
-		DESCRIPTIONS.put("uhc", "UHC: 검·도끼·활·낚싯대·용암·물·거미줄·황금사과");
-		DESCRIPTIONS.put("diamond_pot", "다이아팟: 치유 투척 포션·신속·엔더 진주");
-		DESCRIPTIONS.put("netherite_pot", "네더라이트팟: 치유·신속·힘 투척 포션·엔더 진주");
-		DESCRIPTIONS.put("mace", "메이스: 돌풍구 점프 + 메이스 내려찍기");
-		DESCRIPTIONS.put("spear_mace", "스피어-메이스: 창 돌진·찌르기 + 메이스 콤보");
-		DESCRIPTIONS.put("crystal", "크리스탈: 흑요석 + 엔드 크리스탈 + 정박기(리스폰 앵커) + 불사의 토템");
-		DESCRIPTIONS.put("tnt_cart", "TNT 카트: 레일 + TNT 광산 수레 + 화염 활");
-		DESCRIPTIONS.put("bow", "활: 힘·밀치기·무한 활로 거리 유지 사격 + 철 검");
-		DESCRIPTIONS.put("classic", "클래식(하이픽셀 클래식 듀얼 방식): 철 갑옷·철 검·활·낚싯대");
+		DESCRIPTIONS.put("iron", "철: 보호 II 철 갑옷 + 날카로움 II 철 검·도끼 + 방패");
+		DESCRIPTIONS.put("diamond", "다이아 SMP: 보호 IV 다이아 갑옷 + 날카 V·화염 II 검 + 도끼 + 방패 + 토템 1 + 진주·포션");
+		DESCRIPTIONS.put("netherite", "네더라이트 SMP: 보호 IV 네더 갑옷 + 날카 V·화염 II 검 + 도끼 + 방패 + 토템 2 + 치유·힘·신속");
+		DESCRIPTIONS.put("sword", "소드: 날카 V 다이아 검 + 보호 IV 다이아 갑옷만");
+		DESCRIPTIONS.put("axe", "도끼: 다이아 도끼·검 + 방패 + 보호 IV 갑옷 (방패 깨기)");
+		DESCRIPTIONS.put("uhc", "UHC: 보호 II 갑옷 · 날카 I 검·도끼 · 활·석궁 · 낚싯대 · 용암·물 2 · 거미줄 · 황금사과");
+		DESCRIPTIONS.put("diamond_pot", "다이아팟: 보호 IV 다이아 + 날카 V 검 + 치유 II 투척 27 + 힘·신속 + 토템 1 (진주·방패 없음)");
+		DESCRIPTIONS.put("netherite_pot", "네더팟: 보호 IV 네더 + 날카 V 검 + 치유 II 투척 21 + 힘·신속·화염저항 + 토템 1 (진주·방패 없음)");
+		DESCRIPTIONS.put("mace", "메이스: 밀도·바람 폭발/관통 메이스 2 + 겉날개·폭죽 + 돌풍구 + 진주 + 토템 3 + 방패");
+		DESCRIPTIONS.put("spear_mace", "스피어-메이스: 돌진 III 창 + 메이스 + 돌풍구 + 엔더 진주 + 토템 3 + 방패");
+		DESCRIPTIONS.put("crystal", "크리스탈: 흑요석 + 엔드 크리스탈 + 정박기(리스폰 앵커) + 토템 9 + 밀치기 검");
+		DESCRIPTIONS.put("tnt_cart", "TNT 카트: 레일 + TNT 광산 수레 + 화염 V 활 + 다이아 검·도끼·방패 + 토템 1");
+		DESCRIPTIONS.put("bow", "활: 발사체 보호 IV 갑옷 + 힘 V·밀치기·무한 활 + 철 검");
+		DESCRIPTIONS.put("classic", "클래식(하이픽셀 클래식 듀얼 방식): 철 갑옷·철 검·활·화살 5·낚싯대");
 		DESCRIPTIONS.put("trident", "삼지창: 충성·집전 삼지창(근접·투척) + 급류 삼지창 + 물 양동이 + 방패");
-		DESCRIPTIONS.put("creeper", "크리퍼: 크리퍼 스폰알 + 부싯돌과 부시 + 다이아 검·방패");
+		DESCRIPTIONS.put("creeper", "크리퍼: 크리퍼 스폰알 + 부싯돌과 부시 + 날카 V 다이아 검 + 방패 + 토템 2");
 	}
 
 	private Kits() {
@@ -69,184 +69,216 @@ public final class Kits {
 		E e = new E(level);
 		List<ItemStack> inv = s.inventory;
 		switch (kit) {
+			// Loadouts follow the common tier-test / practice-server kits (Minecraft Wiki "PvP kit types",
+			// PvPTiers-style layouts): Sharpness V weapons, Protection IV + Unbreaking III armor, Feather Falling IV boots.
 			case "iron" -> {
-				armor(bot, Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS, e, 0, null);
-				hands(bot, new ItemStack(Items.IRON_SWORD), new ItemStack(Items.SHIELD));
-				inv.add(new ItemStack(Items.IRON_AXE));
+				wear(bot, e, IRON, Enchantments.PROTECTION, 2, false, false, false);
+				hands(bot, e.of(Items.IRON_SWORD, Enchantments.SHARPNESS, 2, Enchantments.UNBREAKING, 3), shield(e));
+				inv.add(e.of(Items.IRON_AXE, Enchantments.SHARPNESS, 2));
 				add(inv, Items.GOLDEN_APPLE, 4);
-				potions(inv, Potions.STRONG_SWIFTNESS, 1);
-				potions(inv, Potions.STRENGTH, 1);
-				potions(inv, Potions.REGENERATION, 1);
-			}
-			case "diamond" -> {
-				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 0, null);
-				hands(bot, new ItemStack(Items.DIAMOND_SWORD), new ItemStack(Items.SHIELD));
-				inv.add(new ItemStack(Items.DIAMOND_AXE));
-				add(inv, Items.GOLDEN_APPLE, 6);
-				potions(inv, Potions.STRONG_SWIFTNESS, 2);
-				potions(inv, Potions.STRONG_STRENGTH, 1);
-				potions(inv, Potions.STRONG_REGENERATION, 1);
-			}
-			case "netherite" -> {
-				armor(bot, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, e, 0, null);
-				hands(bot, new ItemStack(Items.NETHERITE_SWORD), new ItemStack(Items.SHIELD));
-				inv.add(new ItemStack(Items.NETHERITE_AXE));
-				add(inv, Items.GOLDEN_APPLE, 8);
-				potions(inv, Potions.STRONG_SWIFTNESS, 2);
-				potions(inv, Potions.STRONG_STRENGTH, 2);
-				potions(inv, Potions.STRONG_REGENERATION, 1);
-				potions(inv, Potions.LONG_FIRE_RESISTANCE, 1);
-			}
-			case "sword" -> {
-				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 2, null);
-				hands(bot, e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 3), ItemStack.EMPTY);
+				add(inv, Items.COOKED_BEEF, 16);
 				potions(inv, Potions.STRONG_SWIFTNESS, 1);
 				potions(inv, Potions.STRENGTH, 1);
 			}
-			case "axe" -> {
-				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 2, null);
-				hands(bot, e.ench(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 2), new ItemStack(Items.SHIELD));
-				inv.add(e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 2));
-				add(inv, Items.GOLDEN_APPLE, 6);
-				potions(inv, Potions.STRONG_SWIFTNESS, 1);
-				potions(inv, Potions.STRONG_STRENGTH, 1);
-			}
-			case "uhc" -> {
-				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 2, null);
-				hands(bot, e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 2), new ItemStack(Items.SHIELD));
-				inv.add(e.ench(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 1));
-				inv.add(e.ench(Items.BOW, Enchantments.POWER, 2));
-				add(inv, Items.ARROW, 32);
-				add(inv, Items.GOLDEN_APPLE, 6);
-				add(inv, Items.LAVA_BUCKET, 1);
-				add(inv, Items.WATER_BUCKET, 2);
-				add(inv, Items.COBWEB, 8);
-				inv.add(new ItemStack(Items.FISHING_ROD));
-				add(inv, Items.COBBLESTONE, 64);
-				potions(inv, Potions.SWIFTNESS, 1);
-				potions(inv, Potions.REGENERATION, 1);
-				potions(inv, Potions.FIRE_RESISTANCE, 1);
-			}
-			case "diamond_pot" -> {
-				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 3, null);
-				hands(bot, e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 3), ItemStack.EMPTY);
-				for (int i = 0; i < 24; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_HEALING));
-				for (int i = 0; i < 2; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_SWIFTNESS));
-				potions(inv, Potions.LONG_FIRE_RESISTANCE, 1);
-				add(inv, Items.ENDER_PEARL, 16);
-			}
-			case "netherite_pot" -> {
-				armor(bot, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, e, 4, null);
-				hands(bot, e.ench(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5), ItemStack.EMPTY);
-				for (int i = 0; i < 24; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_HEALING));
-				for (int i = 0; i < 3; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_SWIFTNESS));
-				for (int i = 0; i < 3; i++) inv.add(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_STRENGTH));
-				potions(inv, Potions.LONG_FIRE_RESISTANCE, 1);
-				add(inv, Items.ENDER_PEARL, 16);
-			}
-			case "mace" -> {
-				armor(bot, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, e, 4, Enchantments.FEATHER_FALLING);
-				hands(bot, e.ench(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5), new ItemStack(Items.SHIELD));
-				ItemStack mace = e.ench(Items.MACE, Enchantments.DENSITY, 5);
-				e.add(mace, Enchantments.WIND_BURST, 1);
-				inv.add(mace);
-				inv.add(e.ench(Items.MACE, Enchantments.BREACH, 4));
-				inv.add(e.ench(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5));
-				add(inv, Items.WIND_CHARGE, 64);
+			case "diamond" -> { // Diamond SMP
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, false, true);
+				smpExtras(bot, e);
+				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3,
+					Enchantments.FIRE_ASPECT, 2, Enchantments.UNBREAKING, 3), shield(e));
+				inv.add(e.of(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
+				add(inv, Items.TOTEM_OF_UNDYING, 1);
 				add(inv, Items.GOLDEN_APPLE, 8);
 				add(inv, Items.ENDER_PEARL, 8);
-				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				inv.add(e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.PUNCH, 2, Enchantments.FLAME, 1, Enchantments.UNBREAKING, 3));
+				add(inv, Items.ARROW, 16);
 				potions(inv, Potions.STRONG_STRENGTH, 2);
+				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				potions(inv, Potions.FIRE_RESISTANCE, 1);
+				add(inv, Items.EXPERIENCE_BOTTLE, 32);
 			}
-			case "spear_mace" -> {
-				armor(bot, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, e, 4, Enchantments.FEATHER_FALLING);
-				ItemStack spear = e.ench(Items.NETHERITE_SPEAR, Enchantments.SHARPNESS, 5);
-				e.add(spear, Enchantments.LUNGE, 3);
-				hands(bot, spear, new ItemStack(Items.SHIELD));
-				ItemStack mace = e.ench(Items.MACE, Enchantments.DENSITY, 5);
-				e.add(mace, Enchantments.WIND_BURST, 1);
-				inv.add(mace);
-				inv.add(e.ench(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5));
-				add(inv, Items.WIND_CHARGE, 64);
+			case "netherite" -> { // Netherite SMP
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, false, true);
+				smpExtras(bot, e);
+				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3,
+					Enchantments.FIRE_ASPECT, 2, Enchantments.UNBREAKING, 3), shield(e));
+				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
+				add(inv, Items.TOTEM_OF_UNDYING, 2);
 				add(inv, Items.GOLDEN_APPLE, 8);
-				potions(inv, Potions.STRONG_SWIFTNESS, 2);
-				potions(inv, Potions.STRONG_STRENGTH, 2);
+				add(inv, Items.ENDER_PEARL, 8);
+				inv.add(e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.PUNCH, 2, Enchantments.FLAME, 1, Enchantments.UNBREAKING, 3));
+				add(inv, Items.ARROW, 16);
+				potions(inv, Potions.STRONG_HEALING, 4);
+				potions(inv, Potions.STRONG_STRENGTH, 3);
+				potions(inv, Potions.STRONG_SWIFTNESS, 3);
+				potions(inv, Potions.FIRE_RESISTANCE, 1);
+				add(inv, Items.EXPERIENCE_BOTTLE, 32);
 			}
-			case "crystal" -> {
-				armor(bot, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS, e, 4, null);
-				ItemStack legs = bot.getItemBySlot(EquipmentSlot.LEGS);
-				legs.remove(net.minecraft.core.component.DataComponents.ENCHANTMENTS);
-				e.add(legs, Enchantments.BLAST_PROTECTION, 4);
-				hands(bot, e.ench(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5), new ItemStack(Items.TOTEM_OF_UNDYING));
+			case "sword" -> { // Sword: the sword and the armor, nothing else
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, false, false);
+				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3), ItemStack.EMPTY);
+			}
+			case "axe" -> { // Axe: shield play and shield breaks
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, false, false, false);
+				hands(bot, e.of(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 2), shield(e));
+				inv.add(e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 2));
+				inv.add(new ItemStack(Items.BOW));
+				inv.add(new ItemStack(Items.CROSSBOW));
+				add(inv, Items.ARROW, 16);
+				add(inv, Items.GOLDEN_APPLE, 4);
+				add(inv, Items.COOKED_BEEF, 16);
+			}
+			case "uhc" -> {
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 2, false, false, false);
+				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 1), e.of(Items.SHIELD, Enchantments.UNBREAKING, 3));
+				inv.add(e.of(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 1));
+				inv.add(e.of(Items.BOW, Enchantments.POWER, 1));
+				inv.add(e.of(Items.CROSSBOW, Enchantments.PIERCING, 1));
+				add(inv, Items.ARROW, 16);
+				inv.add(new ItemStack(Items.FISHING_ROD));
+				add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.LAVA_BUCKET, 1);
+				add(inv, Items.LAVA_BUCKET, 1);
+				add(inv, Items.COBWEB, 8);
+				add(inv, Items.COBBLESTONE, 64);
+				add(inv, Items.OAK_PLANKS, 64);
+				add(inv, Items.GOLDEN_APPLE, 6);
+				add(inv, Items.COOKED_BEEF, 16);
+				if (pickaxe) {
+					inv.add(e.of(Items.DIAMOND_PICKAXE, Enchantments.EFFICIENCY, 5));
+					pickaxe = false;
+				}
+			}
+			case "diamond_pot" -> { // Diamond Pot: healing splashes, no pearls or shield
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, false, true);
+				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3), new ItemStack(Items.TOTEM_OF_UNDYING));
+				potions(inv, Potions.STRONG_HEALING, 27);
+				potions(inv, Potions.STRONG_STRENGTH, 2);
+				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				add(inv, Items.COOKED_BEEF, 16);
+				add(inv, Items.EXPERIENCE_BOTTLE, 64);
+			}
+			case "netherite_pot" -> { // NethPot: healing splashes, no pearls or shield
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, false, true);
+				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3, Enchantments.UNBREAKING, 3),
+					new ItemStack(Items.TOTEM_OF_UNDYING));
+				potions(inv, Potions.STRONG_HEALING, 21);
+				potions(inv, Potions.STRONG_STRENGTH, 2);
+				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 1);
+				add(inv, Items.GOLDEN_APPLE, 16);
+				add(inv, Items.EXPERIENCE_BOTTLE, 64);
+				add(inv, Items.EXPERIENCE_BOTTLE, 64);
+			}
+			case "mace" -> { // (Elytra) Mace
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, false, true);
+				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3, Enchantments.UNBREAKING, 3), shield(e));
+				inv.add(e.of(Items.MACE, Enchantments.DENSITY, 5, Enchantments.WIND_BURST, 1, Enchantments.UNBREAKING, 3));
+				inv.add(e.of(Items.MACE, Enchantments.BREACH, 4, Enchantments.UNBREAKING, 3));
+				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
+				inv.add(e.of(Items.ELYTRA, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+				add(inv, Items.FIREWORK_ROCKET, 64);
+				add(inv, Items.WIND_CHARGE, 64);
+				add(inv, Items.ENDER_PEARL, 16);
+				add(inv, Items.TOTEM_OF_UNDYING, 3);
+				add(inv, Items.GOLDEN_APPLE, 8);
+				add(inv, Items.ENCHANTED_GOLDEN_APPLE, 2);
+				potions(inv, Potions.STRONG_STRENGTH, 2);
+				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				add(inv, Items.EXPERIENCE_BOTTLE, 32);
+			}
+			case "spear_mace" -> { // Spear + Mace
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, false, true);
+				hands(bot, e.of(Items.NETHERITE_SPEAR, Enchantments.SHARPNESS, 5, Enchantments.LUNGE, 3, Enchantments.UNBREAKING, 3), shield(e));
+				inv.add(e.of(Items.MACE, Enchantments.DENSITY, 5, Enchantments.WIND_BURST, 1, Enchantments.UNBREAKING, 3));
+				inv.add(e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
+				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
+				add(inv, Items.WIND_CHARGE, 64);
+				add(inv, Items.ENDER_PEARL, 16);
+				add(inv, Items.TOTEM_OF_UNDYING, 3);
+				add(inv, Items.GOLDEN_APPLE, 8);
+				potions(inv, Potions.STRONG_STRENGTH, 2);
+				potions(inv, Potions.STRONG_SWIFTNESS, 2);
+				add(inv, Items.EXPERIENCE_BOTTLE, 32);
+			}
+			case "crystal" -> { // Crystal (CPvP)
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, true, true);
+				smpExtras(bot, e);
+				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3, Enchantments.KNOCKBACK, 1,
+					Enchantments.UNBREAKING, 3), new ItemStack(Items.TOTEM_OF_UNDYING));
+				add(inv, Items.TOTEM_OF_UNDYING, 8);
 				add(inv, Items.OBSIDIAN, 64);
 				add(inv, Items.END_CRYSTAL, 64);
 				add(inv, Items.END_CRYSTAL, 64);
-				add(inv, Items.TOTEM_OF_UNDYING, 8);
 				add(inv, Items.RESPAWN_ANCHOR, 32);
 				add(inv, Items.GLOWSTONE, 64);
-				add(inv, Items.GOLDEN_APPLE, 16);
+				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
+				inv.add(shield(e));
 				add(inv, Items.ENDER_PEARL, 16);
+				add(inv, Items.GOLDEN_APPLE, 16);
 				potions(inv, Potions.STRONG_STRENGTH, 3);
 				potions(inv, Potions.STRONG_SWIFTNESS, 3);
 				potions(inv, Potions.LONG_FIRE_RESISTANCE, 2);
+				add(inv, Items.EXPERIENCE_BOTTLE, 64);
+				if (pickaxe) {
+					inv.add(e.of(Items.NETHERITE_PICKAXE, Enchantments.EFFICIENCY, 5, Enchantments.UNBREAKING, 3));
+					pickaxe = false;
+				}
 			}
-			case "tnt_cart" -> {
-				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 0, Enchantments.BLAST_PROTECTION);
-				hands(bot, e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 3), ItemStack.EMPTY);
-				ItemStack bow = e.ench(Items.BOW, Enchantments.FLAME, 1);
-				e.add(bow, Enchantments.POWER, 3);
-				inv.add(bow);
+			case "tnt_cart" -> { // Cart (Minecart PvP)
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, true, false);
+				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3), e.of(Items.SHIELD, Enchantments.UNBREAKING, 3));
+				inv.add(e.of(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
+				inv.add(e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.FLAME, 1, Enchantments.UNBREAKING, 3));
 				add(inv, Items.ARROW, 64);
 				add(inv, Items.RAIL, 64);
-				for (int i = 0; i < 16; i++) add(inv, Items.TNT_MINECART, 1);
+				for (int k = 0; k < 16; k++) add(inv, Items.TNT_MINECART, 1);
+				add(inv, Items.ENDER_PEARL, 8);
+				add(inv, Items.TOTEM_OF_UNDYING, 1);
 				add(inv, Items.GOLDEN_APPLE, 8);
-				potions(inv, Potions.LONG_FIRE_RESISTANCE, 2);
-				potions(inv, Potions.STRONG_SWIFTNESS, 1);
+				add(inv, Items.COOKED_BEEF, 16);
+				add(inv, Items.OAK_LOG, 16);
+				if (pickaxe) {
+					inv.add(e.of(Items.DIAMOND_PICKAXE, Enchantments.EFFICIENCY, 5));
+					pickaxe = false;
+				}
 			}
-			case "bow" -> {
-				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 2, Enchantments.PROJECTILE_PROTECTION);
-				hands(bot, e.ench(Items.IRON_SWORD, Enchantments.SHARPNESS, 1), ItemStack.EMPTY);
-				ItemStack bow = e.ench(Items.BOW, Enchantments.POWER, 4);
-				e.add(bow, Enchantments.PUNCH, 1);
-				e.add(bow, Enchantments.INFINITY, 1);
-				inv.add(bow);
-				add(inv, Items.ARROW, 64);
+			case "bow" -> { // Bow duel
+				wear(bot, e, DIAMOND, Enchantments.PROJECTILE_PROTECTION, 4, true, false, false);
+				hands(bot, e.of(Items.IRON_SWORD, Enchantments.SHARPNESS, 1), ItemStack.EMPTY);
+				inv.add(e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.PUNCH, 1, Enchantments.INFINITY, 1, Enchantments.UNBREAKING, 3));
 				add(inv, Items.ARROW, 64);
 				add(inv, Items.GOLDEN_APPLE, 4);
+				add(inv, Items.COOKED_BEEF, 16);
 				potions(inv, Potions.STRONG_SWIFTNESS, 2);
-				potions(inv, Potions.STRONG_REGENERATION, 1);
 			}
-			case "classic" -> {
-				armor(bot, Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS, e, 0, null);
+			case "classic" -> { // Classic duel: iron armor, iron sword, rod, bow and 5 arrows
+				wear(bot, e, IRON, null, 0, false, false, false);
 				hands(bot, new ItemStack(Items.IRON_SWORD), ItemStack.EMPTY);
 				inv.add(new ItemStack(Items.FISHING_ROD));
 				inv.add(new ItemStack(Items.BOW));
 				add(inv, Items.ARROW, 5);
-				potions(inv, Potions.SWIFTNESS, 1);
-				potions(inv, Potions.REGENERATION, 1);
 			}
 			case "trident" -> {
-				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 3, Enchantments.FEATHER_FALLING);
-				ItemStack loyal = e.ench(Items.TRIDENT, Enchantments.LOYALTY, 3);
-				e.add(loyal, Enchantments.CHANNELING, 1);
-				e.add(loyal, Enchantments.UNBREAKING, 3);
-				hands(bot, loyal, new ItemStack(Items.SHIELD));
-				ItemStack rip = e.ench(Items.TRIDENT, Enchantments.RIPTIDE, 3);
-				e.add(rip, Enchantments.UNBREAKING, 3);
-				inv.add(rip);
-				inv.add(e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 2));
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, false, false);
+				hands(bot, e.of(Items.TRIDENT, Enchantments.LOYALTY, 3, Enchantments.CHANNELING, 1, Enchantments.UNBREAKING, 3), shield(e));
+				inv.add(e.of(Items.TRIDENT, Enchantments.RIPTIDE, 3, Enchantments.UNBREAKING, 3));
+				inv.add(e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
 				add(inv, Items.WATER_BUCKET, 1);
 				add(inv, Items.WATER_BUCKET, 1);
-				add(inv, Items.GOLDEN_APPLE, 6);
+				add(inv, Items.GOLDEN_APPLE, 8);
 				potions(inv, Potions.STRONG_SWIFTNESS, 1);
-				potions(inv, Potions.STRENGTH, 1);
+				potions(inv, Potions.STRONG_STRENGTH, 1);
 			}
 			case "creeper" -> {
-				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 0, Enchantments.BLAST_PROTECTION);
-				hands(bot, e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 3), new ItemStack(Items.SHIELD));
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, true, false);
+				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3), shield(e));
+				inv.add(e.of(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
 				add(inv, Items.CREEPER_SPAWN_EGG, 32);
 				inv.add(new ItemStack(Items.FLINT_AND_STEEL));
-				add(inv, Items.GOLDEN_APPLE, 6);
+				add(inv, Items.TOTEM_OF_UNDYING, 2);
+				add(inv, Items.ENDER_PEARL, 8);
+				add(inv, Items.GOLDEN_APPLE, 8);
 				potions(inv, Potions.STRONG_SWIFTNESS, 1);
 				potions(inv, Potions.FIRE_RESISTANCE, 1);
 			}
@@ -254,7 +286,7 @@ public final class Kits {
 				// "none": bare hands
 			}
 		}
-		if (pickaxe) inv.add(e.ench(Items.IRON_PICKAXE, Enchantments.EFFICIENCY, 2));
+		if (pickaxe) inv.add(e.of(Items.IRON_PICKAXE, Enchantments.EFFICIENCY, 2));
 	}
 
 	private static void potions(List<ItemStack> inv, Holder<net.minecraft.world.item.alchemy.Potion> potion, int count) {
@@ -316,16 +348,47 @@ public final class Kits {
 		return false;
 	}
 
-	private static void armor(LivingEntity bot, Item h, Item c, Item l, Item b, E e, int protection, ResourceKey<Enchantment> extra) {
-		Item[] items = {h, c, l, b};
+	private static final Item[] IRON = {Items.IRON_HELMET, Items.IRON_CHESTPLATE, Items.IRON_LEGGINGS, Items.IRON_BOOTS};
+	private static final Item[] DIAMOND = {Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS};
+	private static final Item[] NETHERITE = {Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS};
+
+	/**
+	 * Armor set. type/lvl: the protection on every piece (Protection, or Projectile Protection for bow); Unbreaking III
+	 * on any enchanted piece; ff: Feather Falling IV boots; blastLegs: Blast Protection IV leggings instead (crystal,
+	 * cart, creeper); mending: Mending too. Only enchantment combinations vanilla allows.
+	 */
+	private static void wear(LivingEntity bot, E e, Item[] set, ResourceKey<Enchantment> type, int lvl, boolean ff, boolean blastLegs, boolean mending) {
 		EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 		for (int i = 0; i < 4; i++) {
-			ItemStack st = new ItemStack(items[i]);
-			if (protection > 0) e.add(st, Enchantments.PROTECTION, protection);
-			if (extra == Enchantments.FEATHER_FALLING && slots[i] == EquipmentSlot.FEET) e.add(st, extra, 4);
-			if (extra == Enchantments.BLAST_PROTECTION || extra == Enchantments.PROJECTILE_PROTECTION) e.add(st, extra, 4);
+			ItemStack st = new ItemStack(set[i]);
+			boolean enchanted = false;
+			if (i == 2 && blastLegs) {
+				e.add(st, Enchantments.BLAST_PROTECTION, 4);
+				enchanted = true;
+			} else if (type != null && lvl > 0) {
+				e.add(st, type, lvl);
+				enchanted = true;
+			}
+			if (i == 3 && ff) {
+				e.add(st, Enchantments.FEATHER_FALLING, 4);
+				enchanted = true;
+			}
+			if (enchanted) e.add(st, Enchantments.UNBREAKING, 3);
+			if (mending) e.add(st, Enchantments.MENDING, 1);
 			bot.setItemSlot(slots[i], st);
 		}
+	}
+
+	/** SMP / crystal extras: Respiration III + Aqua Affinity helmet, Depth Strider III boots. */
+	private static void smpExtras(LivingEntity bot, E e) {
+		ItemStack helm = bot.getItemBySlot(EquipmentSlot.HEAD);
+		e.add(helm, Enchantments.RESPIRATION, 3);
+		e.add(helm, Enchantments.AQUA_AFFINITY, 1);
+		e.add(bot.getItemBySlot(EquipmentSlot.FEET), Enchantments.DEPTH_STRIDER, 3);
+	}
+
+	private static ItemStack shield(E e) {
+		return e.of(Items.SHIELD, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1);
 	}
 
 	private static void hands(LivingEntity bot, ItemStack main, ItemStack off) {
@@ -349,9 +412,11 @@ public final class Kits {
 			return level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(key);
 		}
 
-		ItemStack ench(Item item, ResourceKey<Enchantment> key, int lvl) {
+		/** of(item, key1, lvl1, key2, lvl2, ...) */
+		@SuppressWarnings("unchecked")
+		ItemStack of(Item item, Object... pairs) {
 			ItemStack st = new ItemStack(item);
-			add(st, key, lvl);
+			for (int i = 0; i + 1 < pairs.length; i += 2) add(st, (ResourceKey<Enchantment>) pairs[i], (Integer) pairs[i + 1]);
 			return st;
 		}
 
