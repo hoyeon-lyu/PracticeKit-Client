@@ -27,5 +27,7 @@
 	"command.practicekit.skin.bundled": "Offline: applied the bundled %s skin.",
 	"command.practicekit.skin.fallback": "Couldn't fetch %s's skin (offline or unknown name); applied a bundled skin.",
 	"command.practicekit.skin.invalid": "Not a player name: %s (applied a bundled skin)",
-	"command.practicekit.skin.list": "Bundled skins (random by default, or pick by name): %s"
+	"command.practicekit.skin.list": "Bundled skins (random by default, or pick by name): %s",
+	"command.practicekit.stats.header": "Bot behaviour stats (%s):",
+	"command.practicekit.stats.reset": "Reset stats of %s bots."
 }

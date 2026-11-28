@@ -61,6 +61,8 @@ final class KitTactics {
 			case "uhc" -> new Uhc();
 			case "bow" -> new Archer(false);
 			case "classic" -> new Archer(true);
+			case "trident" -> new Trident();
+			case "creeper" -> new CreeperBomber();
 			default -> new Plain();
 		};
 	}
@@ -100,6 +102,7 @@ final class KitTactics {
 		private int charge;
 		private int chargeCooldown;
 		private int lungeCooldown;
+		private boolean smashed;
 
 		Mace(boolean spear) {
 			this.spear = spear;
@@ -123,15 +126,19 @@ final class KitTactics {
 				Walker.steer(self, to, 1F);
 				boolean descending = self.getDeltaMovement().y < 0;
 				if (descending && self.fallDistance > 1.5 && BotBrain.reachTo(self, t) <= s.reach + 0.3) {
-					if (t.isBlocking() && s.utility >= 0.5F
+					if (t.isBlocking() && s.utility >= 0.5F && self.hasLineOfSight(t)
 						&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
+						b.stats.inc("stun_slam");
 						// stun slam: the axe disables the shield, the mace lands in the same tick
 						self.swing(InteractionHand.MAIN_HAND);
 						b.hit(level, self, t, self.getMainHandItem(), 1F, false);
 						holdMace(self, s);
 					}
-					b.ticksSinceAttack = 1000; // the fall charges a smash
+					// one charged smash per fall (the swap from the sword keeps its charge); later swings obey the cooldown
+					if (!smashed) b.ticksSinceAttack = 1000;
+					int before = b.ticksSinceAttack;
 					b.melee(level, self, s, t, dist, false);
+					if (b.ticksSinceAttack == 0 && before > 0) smashed = true;
 				}
 				if ((self.onGround() && airTicks > 4) || airTicks > 80 || self.isInWater()) {
 					airborne = false;
@@ -163,6 +170,7 @@ final class KitTactics {
 					BotBrain.stopShield(self);
 					self.setXRot(0F);
 					pw.attack(self, EquipmentSlot.MAINHAND);
+					b.stats.inc("lunge");
 					b.ticksSinceAttack = 0;
 					lungeCooldown = 20 - Math.round(8 * s.utility);
 					return true;
@@ -175,6 +183,7 @@ final class KitTactics {
 				if (kinetic != null) {
 					BotBrain.stopShield(self);
 					self.startUsingItem(InteractionHand.MAIN_HAND);
+					b.stats.inc("spear_charge");
 					charge = Math.min(kinetic.computeDamageUseDuration(), 40);
 					return true;
 				}
@@ -203,6 +212,8 @@ final class KitTactics {
 				self.swing(InteractionHand.MAIN_HAND);
 				level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_THROW, SoundSource.NEUTRAL, 0.5F, 0.6F);
 				holdMace(self, s);
+				b.stats.inc("wind_charge_launch");
+				smashed = false;
 				airborne = true;
 				airTicks = 0;
 				return true;
@@ -215,6 +226,7 @@ final class KitTactics {
 				&& Kits.isPrimaryWeapon(s.weaponKit(), self.getMainHandItem())
 				&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isBreachMace)) {
 				b.melee(level, self, s, t, dist, true);
+				if (b.ticksSinceAttack == 0) b.stats.inc("breach_swap"); // counted only when the swing went out
 				return true;
 			}
 
@@ -244,6 +256,8 @@ final class KitTactics {
 					level.playSound(null, at.x, at.y, at.z, SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);
 					level.playSound(null, at.x, at.y, at.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.NEUTRAL, 0.6F, 1F);
 					holdMace(self, s);
+					b.stats.inc("pearl_catch");
+					smashed = false;
 					airborne = true;
 					airTicks = 0;
 				}
@@ -316,16 +330,19 @@ final class KitTactics {
 			AABB around = t.getBoundingBox().inflate(3.5);
 			for (EndCrystal c : level.getEntitiesOfClass(EndCrystal.class, around)) {
 				if (self.getEyePosition().distanceTo(c.position()) > 5.0) continue;
+				if (!BotBrain.canSee(level, self, c.position().add(0, 1.0, 0), null)
+					&& !BotBrain.canSee(level, self, c.position().add(0, 0.3, 0), null)) continue; // no hitting through blocks
 				float tD = effectiveBlast(level, c.position(), 6F, t), sD = effectiveBlast(level, c.position(), 6F, self);
 				if (tD < 1F || (sD > tD && !self.getOffhandItem().is(Items.TOTEM_OF_UNDYING))) continue;
 				b.lookAt(self, s, c.position().add(0, 0.5, 0), 0F, 0F);
 				self.swing(InteractionHand.MAIN_HAND);
 				BlockPos base = c.blockPosition().below();
 				c.hurtServer(level, self.damageSources().mobAttack(self), 1F);
+				b.stats.inc("crystal_break");
 				b.actionCooldown = s.actionDelay;
 				// D-tap: the base survives, so the next crystal goes on it at once
 				if (s.actionDelay <= 2 && crystals && isBase(level, base) && crystalSpace(level, base)) {
-					placeCrystal(level, self, s, base);
+					if (placeCrystal(level, self, s, base)) b.stats.inc("d_tap");
 					b.actionCooldown = Math.max(1, s.actionDelay);
 				}
 				return true;
@@ -363,6 +380,7 @@ final class KitTactics {
 			if (base != null) {
 				b.lookAt(self, s, Vec3.atCenterOf(base.above()), 0F, 0F);
 				if (placeCrystal(level, self, s, base)) {
+					b.stats.inc("crystal_place");
 					b.actionCooldown = s.actionDelay;
 					return true;
 				}
@@ -374,6 +392,7 @@ final class KitTactics {
 					if (p.closerThan(self.blockPosition(), 1.5)) continue;
 					if (BotBrain.place(level, self, p, Blocks.OBSIDIAN.defaultBlockState())) {
 						BotInventory.remove(s.inventory, Items.OBSIDIAN, 1);
+						b.stats.inc("obsidian");
 						b.lookAt(self, s, Vec3.atCenterOf(p), 0F, 0F);
 						b.actionCooldown = Math.max(1, s.actionDelay / 2);
 						return true;
@@ -427,6 +446,7 @@ final class KitTactics {
 			if (best == null) return false;
 			if (!BotBrain.place(level, self, best, Blocks.RESPAWN_ANCHOR.defaultBlockState())) return false;
 			BotInventory.remove(s.inventory, Items.RESPAWN_ANCHOR, 1);
+			b.stats.inc("anchor_place");
 			self.swing(InteractionHand.MAIN_HAND);
 			b.lookAt(self, s, Vec3.atCenterOf(best), 0F, 0F);
 			anchor = best;
@@ -439,7 +459,8 @@ final class KitTactics {
 		/** Charge with glowstone -> (safe anchor: glowstone wall) -> detonate. One step per action. */
 		private boolean anchorStep(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
 			BlockState st = level.getBlockState(anchor);
-			if (!st.is(Blocks.RESPAWN_ANCHOR) || self.getEyePosition().distanceTo(Vec3.atCenterOf(anchor)) > 5.5) {
+			if (!st.is(Blocks.RESPAWN_ANCHOR) || self.getEyePosition().distanceTo(Vec3.atCenterOf(anchor)) > 5.5
+				|| !BotBrain.canSee(level, self, Vec3.atCenterOf(anchor), anchor)) {
 				anchor = null;
 				return false;
 			}
@@ -464,6 +485,7 @@ final class KitTactics {
 				if (!wall.equals(anchor) && !wall.closerThan(self.blockPosition(), 1.0)
 					&& BotBrain.place(level, self, wall, Blocks.GLOWSTONE.defaultBlockState())) {
 					BotInventory.remove(s.inventory, Items.GLOWSTONE, 1);
+					b.stats.inc("safe_anchor");
 					b.actionCooldown = 1;
 					return true;
 				}
@@ -477,7 +499,10 @@ final class KitTactics {
 				Walker.steer(self, self.position().subtract(c), 1F);
 				return true;
 			}
-			if (tD > sD) explodeAnchor(level, anchor);
+			if (tD > sD) {
+				explodeAnchor(level, anchor);
+				b.stats.inc("anchor_blast");
+			}
 			anchor = null;
 			waitTicks = 0;
 			b.actionCooldown = s.actionDelay;
@@ -632,6 +657,7 @@ final class KitTactics {
 			if (c == null) return null;
 			c.snapTo(spot.getX() + 0.5, spot.getY() + 0.0625, spot.getZ() + 0.5, self.getYRot(), 0F);
 			level.addFreshEntity(c);
+			b.stats.inc("tnt_cart");
 			b.actionCooldown = Math.max(12, s.actionDelay * 4);
 			return c;
 		}
@@ -678,6 +704,7 @@ final class KitTactics {
 			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ARROW_SHOOT, SoundSource.NEUTRAL, 1F,
 				1F / (level.getRandom().nextFloat() * 0.4F + 1.2F) + power * 0.5F);
 			b.actionCooldown = Math.max(b.actionCooldown, 4);
+			b.stats.inc("arrow");
 			return true;
 		}
 	}
@@ -693,7 +720,7 @@ final class KitTactics {
 		private int draw;
 		private BlockPos lava, water;
 		private int lavaTicks, waterTicks;
-		private int webCooldown;
+		private int webCooldown, lavaCooldown;
 		private final Rod rod = new Rod();
 
 		public void reset() {
@@ -729,12 +756,14 @@ final class KitTactics {
 				BlockPos spot = t.blockPosition();
 				if (!spot.closerThan(self.blockPosition(), 1.5) && BotBrain.place(level, self, spot, Blocks.COBWEB.defaultBlockState())) {
 					BotInventory.remove(s.inventory, Items.COBWEB, 1);
+					b.stats.inc(shieldDown ? "stun_web" : "cobweb");
 					webCooldown = shieldDown ? 120 : 200;
 					return true;
 				}
 			}
 
-			if (lava == null && dist >= 2.0 && dist <= 4.5 && t.onGround() && b.actionCooldown <= 0 && s.utility >= 0.45F
+			if (lavaCooldown > 0) lavaCooldown--;
+			if (lava == null && lavaCooldown <= 0 && !t.isOnFire() && dist >= 2.0 && dist <= 4.5 && t.onGround() && b.actionCooldown <= 0 && s.utility >= 0.45F
 				&& BotInventory.has(s.inventory, Items.LAVA_BUCKET) && level.getRandom().nextFloat() < 0.1F + 0.3F * s.utility) {
 				BlockPos spot = t.blockPosition();
 				if (Nav.solid(level, spot.below()) && !spot.closerThan(self.blockPosition(), 1.8)
@@ -743,6 +772,8 @@ final class KitTactics {
 					BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
 					level.playSound(null, spot, SoundEvents.BUCKET_EMPTY_LAVA, SoundSource.BLOCKS, 1F, 1F);
 					lava = spot;
+					lavaCooldown = 200 - Math.round(80 * s.utility);
+					b.stats.inc("lava");
 					lavaTicks = 0;
 					b.actionCooldown = s.actionDelay * 3;
 					return true;
@@ -800,6 +831,7 @@ final class KitTactics {
 	 */
 	static final class Rod {
 		private int cooldown, flight = -1, reel = -1;
+		private double lastDist = -1;
 
 		void reset() {
 			flight = -1;
@@ -809,9 +841,10 @@ final class KitTactics {
 		boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 			if (cooldown > 0) cooldown--;
 			if (flight >= 0) {
-				if (--flight < 0 && self.hasLineOfSight(t) && level.getRandom().nextFloat() < s.hitChance) {
+				if (--flight < 0 && self.hasLineOfSight(t) && level.getRandom().nextFloat() < Math.min(0.85F, s.hitChance * 0.85F)) {
 					level.playSound(null, t.getX(), t.getY(), t.getZ(), SoundEvents.FISHING_BOBBER_SPLASH, SoundSource.NEUTRAL, 0.4F, 1.5F);
 					t.setSprinting(false);
+					b.stats.inc("rod_hook");
 					reel = 4 + level.getRandom().nextInt(4);
 				}
 				b.aim(self, s, t);
@@ -825,14 +858,19 @@ final class KitTactics {
 				self.swing(InteractionHand.MAIN_HAND);
 			}
 			boolean hasRod = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.FISHING_ROD)).getCount() > 0;
-			if (hasRod && cooldown <= 0 && dist > 3.2 && dist < 9 && self.hasLineOfSight(t) && s.utility >= 0.3F
-				&& level.getRandom().nextFloat() < 0.15F + 0.35F * s.utility) {
+			// rod an opponent who is running in (to break the sprint before the trade) - not every second
+			// player velocity is client-side, so measure closing speed from the distance change
+			double closing = lastDist > 0 ? lastDist - dist : 0;
+			lastDist = dist;
+			if (hasRod && cooldown <= 0 && dist > 3.2 && dist < 8 && closing > 0.08 && self.hasLineOfSight(t) && s.utility >= 0.3F
+				&& level.getRandom().nextFloat() < 0.1F + 0.2F * s.utility) {
 				BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.FISHING_ROD));
 				BotBrain.stopShield(self);
 				self.swing(InteractionHand.MAIN_HAND);
 				level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.FISHING_BOBBER_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
 				flight = (int) Math.ceil(dist / 1.4);
-				cooldown = 30 - Math.round(12 * s.utility);
+				b.stats.inc("rod_cast");
+				cooldown = 60 - Math.round(20 * s.utility);
 				return true;
 			}
 			if (self.getMainHandItem().is(Items.FISHING_ROD)) b.holdWeapon(self, s);
@@ -909,6 +947,280 @@ final class KitTactics {
 				draw = 0;
 				self.stopUsingItem();
 			}
+		}
+	}
+
+	// ---------------------------------------------------------------------------------- trident
+
+	static boolean isLoyaltyTrident(ItemStack st) {
+		return st.is(Items.TRIDENT) && !Kits.hasEnch(st, Enchantments.RIPTIDE);
+	}
+
+	static boolean isRiptideTrident(ItemStack st) {
+		return st.is(Items.TRIDENT) && Kits.hasEnch(st, Enchantments.RIPTIDE);
+	}
+
+	/**
+	 * Trident: melee with the trident; at range charge it (10+ ticks, like a player holding right click) and throw
+	 * it with lead and a ballistic arc; Loyalty brings it back (Channeling calls lightning in a thunderstorm).
+	 * Riptide dash to close the gap, from water or rain, or after pouring a water bucket at its own feet; it hits
+	 * whatever it crashes into on the way (vanilla riptide: 8 damage), then picks the water back up.
+	 */
+	static final class Trident implements Tactic {
+		private net.minecraft.world.entity.projectile.arrow.ThrownTrident thrown;
+		private ItemStack thrownStack = ItemStack.EMPTY;
+		private int thrownAge, charge, throwCooldown, riptideCooldown, spin;
+		private boolean riptideCharging;
+		private BlockPos water;
+		private int waterTicks;
+
+		public void reset() {
+			charge = 0;
+			riptideCharging = false;
+		}
+
+		public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+			if (throwCooldown > 0) throwCooldown--;
+			if (riptideCooldown > 0) riptideCooldown--;
+			pickUpWater(level, s);
+
+			// a thrown trident: wait for loyalty to bring it home (for non-player owners the game removes it on return)
+			if (thrown != null) {
+				thrownAge++;
+				if (thrown.isRemoved() || thrownAge > 200) {
+					if (!thrown.isRemoved()) thrown.discard();
+					BotInventory.add(s.inventory, thrownStack);
+					b.stats.inc("trident_return");
+					thrown = null;
+					thrownStack = ItemStack.EMPTY;
+				}
+			}
+
+			// riptide spin in progress: crash into the target
+			if (spin > 0) {
+				spin--;
+				if (self.getBoundingBox().inflate(0.4).intersects(t.getBoundingBox()) && self.hasLineOfSight(t)) {
+					var src = self.damageSources().mobAttack(self);
+					if (t.hurtServer(level, src, 8F)) {
+						Vec3 kb = t.position().subtract(self.position()).normalize();
+						t.knockback(0.6, -kb.x, -kb.z, src, 8F);
+						b.stats.inc("riptide_hit");
+					}
+					self.setDeltaMovement(self.getDeltaMovement().scale(-0.2));
+					spin = 0;
+				}
+				b.aim(self, s, t);
+				return true;
+			}
+
+			boolean los = self.hasLineOfSight(t);
+			// charging a throw or a riptide
+			if (charge > 0) {
+				if (!los || !self.isUsingItem()) {
+					charge = 0;
+					self.stopUsingItem();
+					return false;
+				}
+				charge++;
+				if (riptideCharging) {
+					b.lookAt(self, s, t.getEyePosition().add(0, 0.6, 0), 0F, 0F);
+					if (charge >= 11 && self.isInWaterOrRain()) {
+						riptide(b, level, self, s);
+						return true;
+					}
+					if (charge > 30) {
+						charge = 0;
+						self.stopUsingItem();
+					}
+					return true;
+				}
+				Vec3 at = t.position().add(t.getDeltaMovement().scale(dist / 2.5)).add(0, t.getBbHeight() * 0.6, 0);
+				float yaw = Walker.yawTo(self.position(), at);
+				Float pitch = BotBrain.solvePitch(self.getEyePosition(), at, yaw, 2.5F, 0.05, 0.99);
+				if (pitch == null) {
+					charge = 0;
+					self.stopUsingItem();
+					return false;
+				}
+				BotBrain.face(self, yaw, Math.max(30F, s.turnSpeed));
+				self.setXRot(Mth.approachDegrees(self.getXRot(), pitch, Math.max(30F, s.turnSpeed)));
+				if (charge >= 12 + Math.round(4 * (1 - s.utility))) throwTrident(b, level, self, s, yaw, pitch);
+				return true;
+			}
+
+			// riptide to close distance
+			boolean hasRiptide = BotInventory.count(s.inventory, KitTactics::isRiptideTrident) > 0 || isRiptideTrident(self.getMainHandItem());
+			boolean canThrow = thrown == null && throwCooldown <= 0 && dist > 6 && dist < 32
+				&& (BotInventory.count(s.inventory, KitTactics::isLoyaltyTrident) > 0 || isLoyaltyTrident(self.getMainHandItem()));
+			// far away: mostly throw (and keep the riptide to follow up); closer: riptide in
+			boolean preferThrow = canThrow && (dist > 11 ? level.getRandom().nextFloat() < 0.7F : level.getRandom().nextFloat() < 0.25F);
+			if (!preferThrow && hasRiptide && riptideCooldown <= 0 && dist > 5.5 && dist < 18 && los && s.utility >= 0.5F && self.onGround()) {
+				if (!self.isInWaterOrRain() && water == null && BotInventory.has(s.inventory, Items.WATER_BUCKET)) {
+					BlockPos feet = self.blockPosition();
+					if (BotBrain.place(level, self, feet, Blocks.WATER.defaultBlockState())) {
+						BotInventory.remove(s.inventory, Items.WATER_BUCKET, 1);
+						BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
+						level.playSound(null, feet, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1F, 1F);
+						water = feet;
+						waterTicks = 0;
+						b.stats.inc("riptide_water");
+					}
+				}
+				if (BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isRiptideTrident)) {
+					BotBrain.stopShield(self);
+					self.startUsingItem(InteractionHand.MAIN_HAND);
+					charge = 1;
+					riptideCharging = true;
+					return true;
+				}
+			}
+
+			// throw at range
+			if (canThrow && los && b.actionCooldown <= 0
+				&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isLoyaltyTrident)) {
+				BotBrain.stopShield(self);
+				self.startUsingItem(InteractionHand.MAIN_HAND);
+				charge = 1;
+				riptideCharging = false;
+				return true;
+			}
+			if (isRiptideTrident(self.getMainHandItem())) b.holdWeapon(self, s);
+			return false; // melee: the trident (or the sword while it is out)
+		}
+
+		private void throwTrident(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, float yaw, float pitch) {
+			self.stopUsingItem();
+			charge = 0;
+			ItemStack stack = self.getMainHandItem();
+			if (!isLoyaltyTrident(stack)) return;
+			self.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+			float oy = self.getYRot(), op = self.getXRot();
+			self.setYRot(yaw);
+			self.setXRot(pitch);
+			thrown = Projectile.spawnProjectileFromRotation(net.minecraft.world.entity.projectile.arrow.ThrownTrident::new, level, stack.copy(),
+				self, 0F, 2.5F, 0.3F + 3F * (1F - s.utility));
+			self.setYRot(oy);
+			self.setXRot(op);
+			thrownStack = stack.copy();
+			thrownAge = 0;
+			throwCooldown = 30;
+			self.swing(InteractionHand.MAIN_HAND);
+			level.playSound(null, thrown, SoundEvents.TRIDENT_THROW.value(), SoundSource.NEUTRAL, 1F, 1F);
+			b.stats.inc("trident_throw");
+			b.holdWeapon(self, s);
+		}
+
+		private void riptide(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
+			self.stopUsingItem();
+			charge = 0;
+			riptideCharging = false;
+			ItemStack stack = self.getMainHandItem();
+			float strength = net.minecraft.world.item.enchantment.EnchantmentHelper.getTridentSpinAttackStrength(stack, self);
+			if (strength <= 0F) return;
+			// TridentItem#releaseUsing: push along the look direction by the riptide strength
+			float yr = self.getYRot() * Mth.DEG_TO_RAD, xr = self.getXRot() * Mth.DEG_TO_RAD;
+			Vec3 dir = new Vec3(-Mth.sin(yr) * Mth.cos(xr), -Mth.sin(xr), Mth.cos(yr) * Mth.cos(xr)).normalize().scale(strength);
+			self.push(dir.x, dir.y, dir.z);
+			if (self.onGround()) self.move(net.minecraft.world.entity.MoverType.SELF, new Vec3(0, 1.1999999F, 0));
+			spin = 20;
+			riptideCooldown = 50 - Math.round(20 * s.utility);
+			level.playSound(null, self, SoundEvents.TRIDENT_RIPTIDE_3.value(), SoundSource.NEUTRAL, 1F, 1F);
+			b.stats.inc("riptide");
+		}
+
+		private void pickUpWater(ServerLevel level, BotSettings s) {
+			if (water != null && ++waterTicks > 12) {
+				if (level.getFluidState(water).is(FluidTags.WATER) && level.getFluidState(water).isSource()
+					&& BotInventory.remove(s.inventory, Items.BUCKET, 1) == 1) {
+					level.setBlockAndUpdate(water, Blocks.AIR.defaultBlockState());
+					level.playSound(null, water, SoundEvents.BUCKET_FILL, SoundSource.BLOCKS, 1F, 1F);
+					BotInventory.add(s.inventory, new ItemStack(Items.WATER_BUCKET));
+				}
+				water = null;
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------------------------- creeper
+
+	/**
+	 * Creeper: a creeper from a spawn egg on the far side of the target, lit at once with flint and steel
+	 * (a lit creeper cannot be stopped), then the bot hits the target back into it and steps out of the blast
+	 * (radius 3, 30-tick fuse). At mid range an unlit creeper is released toward the target to chase it.
+	 */
+	static final class CreeperBomber implements Tactic {
+		private final List<net.minecraft.world.entity.monster.Creeper> mine = new ArrayList<>();
+		private int cooldown;
+
+		public void reset() {
+		}
+
+		public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+			if (cooldown > 0) cooldown--;
+			mine.removeIf(c -> c.isRemoved() || !c.isAlive());
+			// stay out of our own lit creepers' blast
+			for (var c : mine) {
+				if (c.isIgnited() && self.distanceTo(c) < 4.6) {
+					Walker.steer(self, self.position().subtract(c.position()), 1F);
+					self.setSprinting(true);
+					if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+					// hit the target into it if it is in reach on the way out
+					if (dist < s.reach && b.ticksSinceAttack >= BotBrain.cooldownTicks(self) && self.hasLineOfSight(t)) b.melee(level, self, s, t, dist, false);
+					return true;
+				}
+			}
+			boolean eggs = BotInventory.has(s.inventory, Items.CREEPER_SPAWN_EGG);
+			if (!eggs || cooldown > 0 || b.actionCooldown > 0 || !self.hasLineOfSight(t)) return false;
+			boolean flint = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.FLINT_AND_STEEL)).getCount() > 0;
+
+			if (dist > 2.2 && dist < 5.2 && t.onGround() && s.utility >= 0.3F) {
+				// behind the target, as seen from the bot
+				Vec3 away = t.position().subtract(self.position());
+				away = new Vec3(away.x, 0, away.z).normalize();
+				for (double off : new double[]{1.2, 0.8, 1.6}) {
+					BlockPos spot = BlockPos.containing(t.position().add(away.scale(off)));
+					if (spawnCreeper(b, level, self, s, spot, flint && s.utility >= 0.5F)) {
+						cooldown = 70 - Math.round(30 * s.utility);
+						return true;
+					}
+				}
+			}
+			if (dist > 6 && dist < 12 && s.utility >= 0.4F && level.getRandom().nextFloat() < 0.02F + 0.05F * s.utility) {
+				Vec3 toward = t.position().subtract(self.position()).normalize();
+				BlockPos spot = BlockPos.containing(self.position().add(toward.scale(3.0)));
+				if (spawnCreeper(b, level, self, s, spot, false)) {
+					cooldown = 120;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		private boolean spawnCreeper(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, BlockPos spot, boolean light) {
+			for (int dy = 1; dy >= -1; dy--) {
+				BlockPos p = spot.offset(0, dy, 0);
+				if (!Nav.solid(level, p.below()) || !level.getBlockState(p).isAir() || !level.getBlockState(p.above()).isAir()) continue;
+				// a spawn egg is used on the top face of the block below: it has to be in reach and in sight
+				Vec3 top = new Vec3(p.getX() + 0.5, p.getY() + 0.01, p.getZ() + 0.5);
+				if (self.getEyePosition().distanceTo(top) > 4.8 || !BotBrain.canSee(level, self, top.add(0, -0.02, 0), p.below())) continue;
+				var creeper = EntityTypes.CREEPER.create(level, EntitySpawnReason.SPAWN_ITEM_USE);
+				if (creeper == null) return false;
+				creeper.snapTo(top.x, p.getY(), top.z, self.getYRot() + 180F, 0F);
+				if (!level.noCollision(creeper)) continue;
+				BotInventory.remove(s.inventory, Items.CREEPER_SPAWN_EGG, 1);
+				level.addFreshEntity(creeper);
+				b.lookAt(self, s, top, 0F, 0F);
+				self.swing(InteractionHand.MAIN_HAND);
+				b.stats.inc("creeper_spawn");
+				if (light) {
+					creeper.ignite();
+					level.playSound(null, creeper.getX(), creeper.getY(), creeper.getZ(), SoundEvents.FLINTANDSTEEL_USE, SoundSource.NEUTRAL, 1F, 1F);
+					b.stats.inc("creeper_lit");
+				}
+				mine.add(creeper);
+				return true;
+			}
+			return false;
 		}
 	}
 

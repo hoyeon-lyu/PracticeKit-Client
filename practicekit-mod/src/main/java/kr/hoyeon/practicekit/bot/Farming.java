@@ -221,7 +221,7 @@ public final class Farming {
 						if (!level.hasChunkAt(m)) continue;
 						BlockState st = level.getBlockState(m);
 						if (!wanted(st, needIron, needRed)) continue;
-						if (!mine && !exposed(level, m)) continue;
+						if (!exposed(level, m)) continue; // no x-ray: only ore a player could see (open to air or water)
 						double d = m.distSqr(self.blockPosition());
 						if (d < bestDist) {
 							bestDist = d;
@@ -250,11 +250,9 @@ public final class Farming {
 		BlockPos eye = BlockPos.containing(self.getEyePosition());
 		// adjacent or with an open face toward the bot
 		if (p.distManhattan(eye) <= 1 || p.distManhattan(self.blockPosition()) <= 1) return true;
-		for (Direction d : Direction.values()) {
-			BlockPos n = p.relative(d);
-			if (!Nav.solid(level, n) && n.distSqr(eye) < p.distSqr(eye)) return true;
-		}
-		return false;
+		var hit = level.clip(new net.minecraft.world.level.ClipContext(self.getEyePosition(), Vec3.atCenterOf(p),
+			net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
+		return hit.getBlockPos().equals(p); // the first block on the line from the eyes is the ore itself
 	}
 
 	private static double sq(double v) {

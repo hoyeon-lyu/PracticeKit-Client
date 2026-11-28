@@ -95,6 +95,25 @@ public final class PracticeKit implements ModInitializer {
 			.then(Commands.literal("kits").executes(PracticeKit::kits))
 			.then(Commands.literal("clear").executes(PracticeKit::clear))
 			.then(Commands.literal("list").executes(PracticeKit::list))
+			.then(Commands.literal("stats")
+				.executes(ctx -> {
+					List<Mannequin> list = bots(ctx.getSource().getLevel());
+					long now = ctx.getSource().getLevel().getGameTime();
+					MutableComponent msg = Component.translatable("command.practicekit.stats.header", list.size());
+					for (Mannequin m : list) {
+						PracticeBotHolder h = (PracticeBotHolder) m;
+						msg.append(Component.literal("\n - Lv" + h.practicekit$getSettings().level + " " + h.practicekit$getSettings().kit + ": "
+							+ h.practicekit$getBrain().stats.summary(now)));
+					}
+					ctx.getSource().sendSuccess(() -> msg, false);
+					return list.size();
+				})
+				.then(Commands.literal("reset").executes(ctx -> {
+					List<Mannequin> list = bots(ctx.getSource().getLevel());
+					for (Mannequin m : list) ((PracticeBotHolder) m).practicekit$getBrain().stats.reset();
+					ctx.getSource().sendSuccess(() -> Component.translatable("command.practicekit.stats.reset", list.size()), false);
+					return list.size();
+				})))
 			.then(Commands.literal("learning")
 				.then(Commands.literal("stats").executes(ctx -> {
 					List<String> lines = kr.hoyeon.practicekit.bot.Learner.stats();

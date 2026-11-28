@@ -42,6 +42,8 @@ public final class Kits {
 		DESCRIPTIONS.put("tnt_cart", "TNT 카트: 레일 + TNT 광산 수레 + 화염 활");
 		DESCRIPTIONS.put("bow", "활: 힘·밀치기·무한 활로 거리 유지 사격 + 철 검");
 		DESCRIPTIONS.put("classic", "클래식(하이픽셀 클래식 듀얼 방식): 철 갑옷·철 검·활·낚싯대");
+		DESCRIPTIONS.put("trident", "삼지창: 충성·집전 삼지창(근접·투척) + 급류 삼지창 + 물 양동이 + 방패");
+		DESCRIPTIONS.put("creeper", "크리퍼: 크리퍼 스폰알 + 부싯돌과 부시 + 다이아 검·방패");
 	}
 
 	private Kits() {
@@ -223,6 +225,31 @@ public final class Kits {
 				potions(inv, Potions.SWIFTNESS, 1);
 				potions(inv, Potions.REGENERATION, 1);
 			}
+			case "trident" -> {
+				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 3, Enchantments.FEATHER_FALLING);
+				ItemStack loyal = e.ench(Items.TRIDENT, Enchantments.LOYALTY, 3);
+				e.add(loyal, Enchantments.CHANNELING, 1);
+				e.add(loyal, Enchantments.UNBREAKING, 3);
+				hands(bot, loyal, new ItemStack(Items.SHIELD));
+				ItemStack rip = e.ench(Items.TRIDENT, Enchantments.RIPTIDE, 3);
+				e.add(rip, Enchantments.UNBREAKING, 3);
+				inv.add(rip);
+				inv.add(e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 2));
+				add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.GOLDEN_APPLE, 6);
+				potions(inv, Potions.STRONG_SWIFTNESS, 1);
+				potions(inv, Potions.STRENGTH, 1);
+			}
+			case "creeper" -> {
+				armor(bot, Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS, e, 0, Enchantments.BLAST_PROTECTION);
+				hands(bot, e.ench(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 3), new ItemStack(Items.SHIELD));
+				add(inv, Items.CREEPER_SPAWN_EGG, 32);
+				inv.add(new ItemStack(Items.FLINT_AND_STEEL));
+				add(inv, Items.GOLDEN_APPLE, 6);
+				potions(inv, Potions.STRONG_SWIFTNESS, 1);
+				potions(inv, Potions.FIRE_RESISTANCE, 1);
+			}
 			default -> {
 				// "none": bare hands
 			}
@@ -255,6 +282,8 @@ public final class Kits {
 			.iterator().hasNext()).count();
 		if (has.test(Items.END_CRYSTAL) || has.test(Items.RESPAWN_ANCHOR)) return "crystal";
 		if (has.test(Items.TNT_MINECART)) return "tnt_cart";
+		if (has.test(Items.CREEPER_SPAWN_EGG)) return "creeper";
+		if (has.test(Items.TRIDENT)) return "trident";
 		if (has.test(Items.MACE)) return has.test(Items.NETHERITE_SPEAR) || has.test(Items.DIAMOND_SPEAR) ? "spear_mace" : "mace";
 		if (has.test(Items.LAVA_BUCKET) || has.test(Items.COBWEB)) return "uhc";
 		if (heals >= 8) return "netherite_pot";
@@ -269,6 +298,7 @@ public final class Kits {
 	public static boolean isPrimaryWeapon(String kit, ItemStack s) {
 		return switch (kit) {
 			case "axe" -> s.is(Items.DIAMOND_AXE);
+			case "trident" -> s.is(Items.TRIDENT) && !hasEnch(s, Enchantments.RIPTIDE);
 			case "custom" -> s.is(net.minecraft.tags.ItemTags.SWORDS) || s.is(net.minecraft.tags.ItemTags.AXES)
 				|| s.has(net.minecraft.core.component.DataComponents.PIERCING_WEAPON);
 			case "spear_mace" -> s.is(Items.NETHERITE_SPEAR);

@@ -51,6 +51,7 @@ import java.util.function.Consumer;
  */
 public final class BotBrain {
 	final Walker walker = new Walker();
+	public final BotStats stats = new BotStats();
 	final Farming farming = new Farming();
 	private Player target;
 	private int reactionLeft;
@@ -147,6 +148,7 @@ public final class BotBrain {
 			holdWeapon(self, s);
 			return;
 		}
+		stats.markStart(level.getGameTime());
 		if (s.learn) learnTick(self, s, target);
 		if (heal(level, self, s, dist)) return;
 		if (escape(level, self, s, target, dist)) return;
@@ -345,6 +347,7 @@ public final class BotBrain {
 				}
 				// counter-strafe: flip direction just before the swing is ready so their aim slides off
 				if (!special && s.hitSelect && side != 0F && needTicks - ticksSinceAttack == 2 && reach < s.reach + 1.0) {
+					stats.inc("counter_strafe");
 					strafeDir = -strafeDir;
 					side = -side;
 				}
@@ -376,13 +379,15 @@ public final class BotBrain {
 			// jump reset: jump the moment knockback lands to cancel most of it
 			if (s.jumpReset && self.hurtTime >= 8 && self.hurtTime != lastHurtTime && self.onGround()
 				&& self.getLastHurtByMob() == t && random.nextFloat() < 0.55F + 0.45F * s.utility) {
+				stats.inc("jump_reset");
 				self.setJumping(true);
 				self.zza = 1F;
 				self.setSprinting(s.sprint);
 			}
 			lastHurtTime = self.hurtTime;
 			// jump crits timed to land as the sword finishes recharging
-			if (s.jumpCrits && reach < s.reach + 0.8 && self.onGround() && needTicks - ticksSinceAttack <= 6 && needTicks - ticksSinceAttack >= 4) {
+			// a jump peaks after ~6 ticks, so jump ~7 ticks early to be falling when the swing is ready
+			if (s.jumpCrits && reach < s.reach + 0.8 && self.onGround() && needTicks - ticksSinceAttack <= 8 && needTicks - ticksSinceAttack >= 6) {
 				self.setJumping(true);
 				self.setSprinting(false); // sprinting cancels crits
 			}
@@ -395,9 +400,15 @@ public final class BotBrain {
 			boolean bowThreat = t.isUsingItem() && (t.getUseItem().is(Items.BOW) || t.getUseItem().is(Items.CROSSBOW))
 				&& dist > 4.5 && t.getTicksUsingItem() > 8 && self.hasLineOfSight(t);
 			if (s.useShield && hasShield && bowThreat) {
-				if (!self.isUsingItem()) self.startUsingItem(InteractionHand.OFF_HAND);
+				if (!self.isUsingItem()) {
+					self.startUsingItem(InteractionHand.OFF_HAND);
+					stats.inc("shield_vs_bow");
+				}
 			} else if (s.useShield && hasShield && !ready && threat && !axeThreat && needTicks - ticksSinceAttack > 2) {
-				if (!self.isUsingItem()) self.startUsingItem(InteractionHand.OFF_HAND);
+				if (!self.isUsingItem()) {
+					self.startUsingItem(InteractionHand.OFF_HAND);
+					stats.inc("shield");
+				}
 			} else {
 				stopShield(self);
 			}
@@ -409,8 +420,9 @@ public final class BotBrain {
 		boolean punish = s.hitSelect && targetAirborne && t.getDeltaMovement().y > 0 && ticksSinceAttack >= cooldown * 0.8F;
 		if (!ready && !punish) return;
 		// shield up? swap to an axe for this one hit (attribute swap): it disables the shield for 5 seconds
-		if (s.axeSwap && targetBlocking && reach <= s.reach) {
-			BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES));
+		if (s.axeSwap && targetBlocking && reach <= s.reach
+			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
+			stats.inc("axe_swap");
 		}
 		if (targetBlocking && !self.getMainHandItem().is(ItemTags.AXES) && inFrontOf(t, self) && s.utility >= 0.5F) return;
 		ItemStack weapon = self.getMainHandItem();
@@ -418,24 +430,44 @@ public final class BotBrain {
 		double weaponReach = piercing != null ? self.getAttackRangeWith(weapon).effectiveMaxRange(self) : s.reach;
 		if (reach > (piercing != null ? weaponReach : s.reach)) return;
 		boolean falling = self.fallDistance > 0 && !self.onGround() && !self.isInWater() && !self.onClimbable() && !self.isPassenger();
+		// still going up after a crit jump: wait for the fall (a rising hit is not a crit)
+		boolean rising = !self.onGround() && !self.isInWater() && self.getDeltaMovement().y > 0.0;
+		if (s.jumpCrits && rising && !punish && ticksSinceAttack < cooldown + 10 && reach < s.reach) return;
 		boolean critWindow = !s.jumpCrits || !self.onGround() || reach > s.reach - 0.2 || ticksSinceAttack > cooldown + 6 || punish;
 		if (!critWindow && !falling) return;
 		stopShield(self);
 		float charge = Mth.clamp((ticksSinceAttack + 0.5F) / cooldown, 0F, 1F);
 		ticksSinceAttack = 0;
+		stats.inc("swing");
 		if (piercing != null) {
-			if (random.nextFloat() < s.hitChance) piercing.attack(self, EquipmentSlot.MAINHAND);
-			else self.swing(InteractionHand.MAIN_HAND);
+			if (random.nextFloat() < s.hitChance) {
+				piercing.attack(self, EquipmentSlot.MAINHAND);
+				stats.inc("spear_jab");
+			} else {
+				self.swing(InteractionHand.MAIN_HAND);
+			}
 			return;
 		}
 		self.swing(InteractionHand.MAIN_HAND);
 		if (random.nextFloat() < s.hitChance) {
-			hit(level, self, t, weapon, charge, falling && charge > 0.9F && !self.isSprinting());
+			boolean crit = falling && charge > 0.9F && !self.isSprinting();
+			stats.inc("hit");
+			stats.add("hit_dist", reach);
+			if (charge >= 0.848F) stats.inc("hit_charged");
+			if (crit) stats.inc("crit");
+			if (self.isSprinting() && charge > 0.9F) stats.inc("sprint_hit");
+			if (weapon.is(Items.MACE) && self.fallDistance > 1.5) stats.inc("mace_smash");
+			hit(level, self, t, weapon, charge, crit);
 		}
 		if (self.isSprinting()) {
 			// alternate W-tap (release sprint) and S-tap (step back) like real players
-			if (s.wTap && random.nextFloat() < 0.6F) sprintResetPending = true;
-			else if (s.spacing) sTap = 2 + random.nextInt(2);
+			if (s.wTap && random.nextFloat() < 0.6F) {
+				sprintResetPending = true;
+				stats.inc("w_tap");
+			} else if (s.spacing) {
+				sTap = 2 + random.nextInt(2);
+				stats.inc("s_tap");
+			}
 		}
 	}
 
@@ -589,7 +621,7 @@ public final class BotBrain {
 		}
 		int cooldown = cooldownTicks(self);
 		if (ticksSinceAttack >= cooldown && Math.sqrt(mob.getBoundingBox().distanceToSqr(self.getEyePosition())) <= s.reach
-			&& yawError(self, mob) < 30F) {
+			&& yawError(self, mob) < 30F && self.hasLineOfSight(mob)) {
 			self.swing(InteractionHand.MAIN_HAND);
 			hit(level, self, mob, self.getMainHandItem(), 1F, self.fallDistance > 0 && !self.onGround());
 			ticksSinceAttack = 0;
@@ -599,7 +631,7 @@ public final class BotBrain {
 
 	/**
 	 * Not getting anywhere while trying to move (fences, holes, odd terrain): jump and sidestep, then dig
-	 * through, then pearl, and as a last resort step to a free spot next to the player.
+	 * through (if mining is allowed), then pearl. It never teleports or clips through blocks.
 	 */
 	private void unstick(ServerLevel level, Mannequin self, BotSettings s) {
 		// "far" = farther than this style ever wants to stay (bow kits hold 8-18 blocks on purpose)
@@ -653,14 +685,7 @@ public final class BotBrain {
 			stuckTicks = 100;
 			return;
 		}
-		if (stuckTicks >= 300 && target != null) {
-			BlockPos spot = nearestDryGround(level, target.blockPosition(), 3);
-			if (spot != null && !spot.equals(target.blockPosition())) {
-				self.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
-				walker.reset();
-			}
-			stuckTicks = 0;
-		}
+		if (stuckTicks >= 300) stuckTicks = 200; // no way through: keep trying legit moves (never clip through blocks)
 	}
 
 	/** True when `who` stands in the half-space the target is facing (where a raised shield blocks). */
@@ -674,6 +699,7 @@ public final class BotBrain {
 	private void trackHits(Mannequin self, Player t) {
 		long now = self.level().getGameTime();
 		if (self.hurtTime == 9 && self.getLastHurtByMob() == t) {
+			stats.inc("taken");
 			if (now - comboStart > 40) {
 				comboStart = now;
 				comboHits = 0;
@@ -700,6 +726,7 @@ public final class BotBrain {
 			}
 		}
 		if (placed) {
+			stats.inc("block_off");
 			comboHits = 0;
 			actionCooldown = 40;
 			retreat(self);
@@ -805,6 +832,7 @@ public final class BotBrain {
 				if (net.minecraft.world.level.block.Block.isFaceFull(level.getBlockState(p.below()).getCollisionShape(level, p.below()), net.minecraft.core.Direction.UP)
 					&& level.getBlockState(p).isAir() && level.getBlockState(p.above()).isAir()) {
 					if (pearl(level, self, s, Vec3.atBottomCenterOf(p), 14)) {
+						stats.inc("pearl_escape");
 						pearlCooldown = 40;
 						return true;
 					}
@@ -851,6 +879,7 @@ public final class BotBrain {
 		self.setXRot(oldPitch);
 		self.swing(InteractionHand.MAIN_HAND);
 		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.SPLASH_POTION_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
+		stats.inc("potion");
 		return true;
 	}
 
@@ -879,6 +908,7 @@ public final class BotBrain {
 		self.swing(InteractionHand.MAIN_HAND);
 		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
 		pearlCooldown = 60 + self.getRandom().nextInt(60);
+		stats.inc("pearl");
 		return true;
 	}
 
@@ -920,6 +950,7 @@ public final class BotBrain {
 		}
 		if (++totemDelay >= Math.max(2, s.actionDelay)) {
 			BotInventory.hold(self, s.inventory, EquipmentSlot.OFFHAND, st -> st.is(Items.TOTEM_OF_UNDYING));
+			stats.inc("totem_reequip");
 			totemDelay = 0;
 		}
 	}
@@ -931,6 +962,7 @@ public final class BotBrain {
 		if (!ok) return;
 		self.startUsingItem(InteractionHand.MAIN_HAND);
 		eating = true;
+		stats.inc("gapple");
 	}
 
 	private void finishEating(Mannequin self, BotSettings s) {
@@ -956,6 +988,7 @@ public final class BotBrain {
 	/** Places a block the way a player could: replaceable spot, within reach, not inside an entity. */
 	static boolean place(ServerLevel level, Mannequin self, BlockPos pos, BlockState state) {
 		if (self.getEyePosition().distanceTo(Vec3.atCenterOf(pos)) > 5.0) return false;
+		if (!canPlaceAt(level, self, pos)) return false;
 		BlockState there = level.getBlockState(pos);
 		if (!there.canBeReplaced()) return false;
 		if (!level.isUnobstructed(state, pos, CollisionContext.empty())) return false;
@@ -965,6 +998,33 @@ public final class BotBrain {
 		level.playSound(null, pos, sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1F) / 2F, sound.getPitch() * 0.8F);
 		self.swing(InteractionHand.MAIN_HAND);
 		return true;
+	}
+
+	/**
+	 * A player places by clicking a face of a block next to the spot (or a replaceable block in the spot).
+	 * The line from the eyes must reach that face without passing through anything else.
+	 */
+	static boolean canPlaceAt(ServerLevel level, Mannequin self, BlockPos pos) {
+		Vec3 eye = self.getEyePosition();
+		for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+			BlockPos support = pos.relative(d);
+			BlockState st = level.getBlockState(support);
+			if (st.getCollisionShape(level, support).isEmpty()) continue; // nothing solid to click on this side
+			// the face of `support` that touches `pos`
+			Vec3 face = Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(d.getUnitVec3i()).scale(0.499));
+			var hit = level.clip(new net.minecraft.world.level.ClipContext(eye, face,
+				net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
+			if (hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS
+				|| hit.getBlockPos().equals(support) && hit.getDirection() == d.getOpposite()) return true;
+		}
+		return false;
+	}
+
+	/** Clear line from the eyes to a point (blocks only); `allowed` may be the block being looked at. */
+	static boolean canSee(ServerLevel level, Mannequin self, Vec3 point, BlockPos allowed) {
+		var hit = level.clip(new net.minecraft.world.level.ClipContext(self.getEyePosition(), point,
+			net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
+		return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS || allowed != null && hit.getBlockPos().equals(allowed);
 	}
 
 	static boolean noEntitiesIn(ServerLevel level, AABB box) {

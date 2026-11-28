@@ -111,7 +111,7 @@ public final class BotSettings {
 		this.hitSelect = lv >= 11;
 		this.blockOff = lv >= 12;
 		this.eatBelow = round2(8F + 6F * t);
-		this.actionDelay = Math.max(1, Math.round(6 - 5 * t));
+		this.actionDelay = Math.max(2, Math.round(7 - 5 * t)); // 2 ticks = 10 actions/s, about the fastest humans click
 		this.utility = round2(0.4F + 0.6F * t);
 	}
 
