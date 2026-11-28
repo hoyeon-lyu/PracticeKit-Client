@@ -1,0 +1,75 @@
+package kr.hoyeon.practicekit.mixin;
+
+import kr.hoyeon.practicekit.bot.BotBrain;
+import kr.hoyeon.practicekit.bot.BotSettings;
+import kr.hoyeon.practicekit.bot.PracticeBotHolder;
+import net.minecraft.world.entity.Avatar;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.Mannequin;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * Turns any mannequin that carries a "PracticeBot" compound into a fighting bot.
+ * Because the data rides on the vanilla mannequin's own save data, /data get|merge|modify work on it,
+ * and /summon minecraft:mannequin ~ ~ ~ {PracticeBot:{Difficulty:"hard"}} also creates a bot.
+ */
+@Mixin(Mannequin.class)
+public abstract class MannequinMixin extends Avatar implements PracticeBotHolder {
+	@Unique
+	private BotSettings practicekit$settings;
+	@Unique
+	private final BotBrain practicekit$brain = new BotBrain();
+
+	protected MannequinMixin(EntityType<? extends LivingEntity> type, Level level) {
+		super(type, level);
+	}
+
+	@Shadow
+	private void setHideDescription(boolean hideDescription) {
+	}
+
+	@Override
+	public BotSettings practicekit$getSettings() {
+		return practicekit$settings;
+	}
+
+	@Override
+	public void practicekit$setSettings(BotSettings settings) {
+		practicekit$settings = settings;
+		if (settings != null) setHideDescription(true);
+	}
+
+	@Inject(method = "addAdditionalSaveData", at = @At("TAIL"))
+	private void practicekit$save(ValueOutput output, CallbackInfo ci) {
+		if (practicekit$settings != null) practicekit$settings.write(output);
+	}
+
+	@Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
+	private void practicekit$load(ValueInput input, CallbackInfo ci) {
+		BotSettings read = BotSettings.read(input);
+		if (read != null) {
+			practicekit$settings = read;
+			setHideDescription(true);
+		} else {
+			practicekit$settings = null;
+		}
+	}
+
+	/** LivingEntity#serverAiStep is empty; mannequins never override it, so this adds the bot brain. */
+	@Override
+	protected void serverAiStep() {
+		super.serverAiStep();
+		if (practicekit$settings != null) {
+			practicekit$brain.tick((Mannequin) (Object) this, practicekit$settings);
+		}
+	}
+}

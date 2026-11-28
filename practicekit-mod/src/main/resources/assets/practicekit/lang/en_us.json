@@ -1,0 +1,12 @@
+{
+	"key.category.practicekit.main": "PracticeKit",
+	"key.practicekit.toggle_crosshair": "Toggle Crosshair",
+	"message.practicekit.crosshair_on": "Crosshair: ON",
+	"message.practicekit.crosshair_off": "Crosshair: OFF",
+	"command.practicekit.unknown_difficulty": "Unknown difficulty: %s (easy, normal, hard, expert)",
+	"command.practicekit.unknown_kit": "Unknown kit: %s (none, iron, diamond, netherite)",
+	"command.practicekit.spawned": "Spawned %s practice bot(s). Change settings with /data, e.g. /data merge entity @n[type=mannequin] {PracticeBot:{Reach:3.0f}}",
+	"command.practicekit.removed": "Removed %s practice bot(s).",
+	"command.practicekit.list_header": "Practice bots: %s",
+	"command.practicekit.list_entry": "%s at %s | %s, reach %s, hit %s, apples %s, HP %s"
+}

@@ -1,0 +1,61 @@
+# PracticeKit Client macOS build — made by Claude (Anthropic) for hoyeon-lyu.
+name: PracticeKit Client (macOS)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-26
+    env:
+      ARTIFACT_NAME: macOS-Qt6
+      BUILD_PLATFORM: PracticeKit
+      BUILD_TYPE: Release
+      CMAKE_PRESET: ci
+      CMAKE_OSX_ARCHITECTURES: arm64
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Setup dependencies
+        id: setup-dependencies
+        uses: ./.github/actions/setup-dependencies
+        with:
+          build-type: Release
+          artifact-name: macOS
+          qt-version: 6.11.2
+
+      - name: Configure
+        run: cmake --preset "$CMAKE_PRESET" -D VCPKG_HOST_TRIPLET="$VCPKG_TRIPLET" -D VCPKG_TARGET_TRIPLET="$VCPKG_TRIPLET"
+
+      - name: Build
+        run: cmake --build --preset "$CMAKE_PRESET" --config "$BUILD_TYPE"
+
+      - name: Package
+        run: |
+          cmake --install build --config "$BUILD_TYPE"
+          cd install
+          ls
+          APP="PracticeKitClient.app"
+          chmod +x "$APP/Contents/MacOS/prismlauncher"
+          ls "$APP/Contents/Resources/practicekit"
+          sudo codesign --sign - --deep --force --entitlements ../program_info/AdhocSignedApp.entitlements --options runtime "$APP/Contents/MacOS/prismlauncher"
+          mv "$APP" "PracticeKit Client.app"
+          ditto -c -k --sequesterRsrc --keepParent "PracticeKit Client.app" ../PracticeKitClient-macOS.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PracticeKitClient-macOS
+          path: PracticeKitClient-macOS.zip

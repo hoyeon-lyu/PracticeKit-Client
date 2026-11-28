@@ -1,0 +1,104 @@
+// PracticeKit Client defaults — made by Claude (Anthropic) for hoyeon-lyu.
+#include "PracticeKitDefaults.h"
+
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QStringList>
+#include <QTimeZone>
+
+#include "FileSystem.h"
+#include "minecraft/Component.h"
+#include "minecraft/MinecraftInstance.h"
+#include "minecraft/PackProfile.h"
+
+namespace PracticeKitDefaults {
+
+QString bundleDir()
+{
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QStringList candidates = {
+        FS::PathCombine(appDir, "..", "Resources", "practicekit"),  // macOS .app bundle
+        FS::PathCombine(appDir, "practicekit"),                     // Windows / portable
+        FS::PathCombine(appDir, "..", "share", "practicekit"),      // Linux install prefix
+    };
+    for (const auto& c : candidates) {
+        if (QDir(c).exists())
+            return QDir(c).absolutePath();
+    }
+    return {};
+}
+
+QString bundledModpack()
+{
+    const QString dir = bundleDir();
+    if (dir.isEmpty())
+        return {};
+    const QString path = FS::PathCombine(dir, "PracticeKit-26.2.mrpack");
+    return QFileInfo::exists(path) ? path : QString();
+}
+
+QString defaultJvmArgs()
+{
+    return QStringLiteral(
+        "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions "
+        "-XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 "
+        "-XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 "
+        "-XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:SurvivorRatio=32 "
+        "-XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1");
+}
+
+void applyToInstance(MinecraftInstance* instance)
+{
+    const QString dir = bundleDir();
+    if (!instance || dir.isEmpty())
+        return;
+
+    auto profile = instance->getPackProfile();
+    auto mc = profile ? profile->getComponent("net.minecraft") : nullptr;
+    QDateTime released = mc ? mc->getReleaseDateTime() : QDateTime();
+    // Resource packs exist since 1.6.1 (2013-06-25 snapshots). Older versions use texture packs: leave them alone.
+    if (!released.isValid() || released < QDateTime(QDate(2013, 6, 1), QTime(0, 0), QTimeZone::utc()))
+        return;
+
+    // Pack order: NoHUD on top of VT_26.2.
+    const QStringList packs = { "VT_26.2.zip", "NoHUD_by_1qmik_fixed.zip" };
+    const QString packDir = instance->resourcePacksDir();
+    FS::ensureFolderPathExists(packDir);
+    for (const auto& name : packs) {
+        const QString src = FS::PathCombine(dir, "resourcepacks", name);
+        const QString dst = FS::PathCombine(packDir, name);
+        if (QFileInfo::exists(src) && !QFileInfo::exists(dst)) {
+            if (!QFile::copy(src, dst))
+                qWarning() << "PracticeKit: could not copy" << src << "to" << dst;
+        }
+    }
+
+    const QString options = FS::PathCombine(instance->gameRoot(), "options.txt");
+    if (QFileInfo::exists(options))
+        return;  // never override what the player already set
+
+    // 17w43a (1.13 snapshots) switched to "file/<name>" entries listed bottom-to-top.
+    const bool modern = released >= QDateTime(QDate(2017, 10, 25), QTime(0, 0), QTimeZone::utc());
+    // 1.11 made language codes lowercase.
+    const bool lowerLang = released >= QDateTime(QDate(2016, 11, 14), QTime(0, 0), QTimeZone::utc());
+    QString list;
+    if (modern)
+        list = "[\"vanilla\",\"file/" + packs[0] + "\",\"file/" + packs[1] + "\"]";
+    else
+        list = "[\"" + packs[1] + "\",\"" + packs[0] + "\"]";
+
+    QString text = "resourcePacks:" + list + "\n";
+    text += QString("lang:%1\n").arg(lowerLang ? "ko_kr" : "ko_KR");
+    FS::ensureFolderPathExists(instance->gameRoot());
+    QFile f(options);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        f.write(text.toUtf8());
+        f.close();
+    }
+}
+
+}  // namespace PracticeKitDefaults

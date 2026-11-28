@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "practicekit",
+  "version": "${version}",
+  "name": "PracticeKit",
+  "description": "Crosshair toggle key and AI PvP practice bots for singleplayer worlds. Bot settings live in the mannequin's PracticeBot NBT, so /data can change them. Made by Claude (Anthropic) for hoyeon-lyu.",
+  "authors": [
+    "Claude (Anthropic)"
+  ],
+  "license": "MIT",
+  "icon": "assets/practicekit/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "kr.hoyeon.practicekit.PracticeKit"
+    ],
+    "client": [
+      "kr.hoyeon.practicekit.client.PracticeKitClient"
+    ]
+  },
+  "mixins": [
+    "practicekit.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "contributors": [
+    "hoyeon-lyu"
+  ]
+}

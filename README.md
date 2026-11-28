@@ -1,0 +1,36 @@
+# PracticeKit Client
+
+> **이 클라이언트는 Claude(Anthropic의 AI)가 만들었습니다.**
+> hoyeon-lyu의 요청으로 Claude가 소스 수정, 아이콘(픽셀아트), 내장 모드(PracticeKit), 리소스팩 재구성, 빌드 설정까지 작성했습니다.
+>
+> **Made by Claude (Anthropic)** for hoyeon-lyu.
+
+PracticeKit Client는 [Prism Launcher](https://github.com/PrismLauncher/PrismLauncher)를 바탕으로 만든 개인용 마인크래프트 런처입니다.
+Prism Launcher의 모든 기능(모든 릴리스·스냅샷·만우절 버전 실행, Fabric/Forge/NeoForge/Quilt, 버전별 Java 자동 설치)을 그대로 쓰고, 아래 기본값을 더했습니다.
+
+## Prism Launcher와 다른 점
+
+| 항목 | 내용 |
+|---|---|
+| 이름·아이콘 | PracticeKit Client, Claude가 LibreSprite로 그린 32×32 픽셀아트 아이콘 |
+| 데이터 폴더 | `~/Library/Application Support/PracticeKitClient` (Prism과 따로 저장) |
+| 첫 실행 | 내장된 `PracticeKit-26.2.mrpack`으로 26.2 Fabric 인스턴스를 자동 생성 |
+| 리소스팩 | 모든 인스턴스(1.6 이상)에 `VT_26.2.zip`, `NoHUD_by_1qmik_fixed.zip`을 넣고, options.txt가 없으면 NoHUD > VT_26.2 순서로 켬 |
+| JVM 기본 인수 | Java 8~25 모두에서 동작하는 G1 튜닝 인수 |
+| 자동 업데이트 | 꺼짐 (Prism 업데이트로 덮어쓰이지 않도록) |
+| Microsoft 로그인 | 기본 Client ID 없음 — 설정 → API에 직접 등록한 Client ID를 넣어야 함 |
+
+## 26.2 모드팩 구성
+
+- 사용자의 기존 26.2 모드 14개 (Sodium, Sodium Extra, Lithium, Entity Culling, Fabric API, Carpet, Flashback, WorldEdit, Mod Menu, Cloth Config, Gamma Utils, WI Zoom, BetterCommandBlockUI, Placeholder API)
+- 최적화: FerriteCore, ImmediatelyFast, ModernFix, Dynamic FPS, Krypton, BadOptimizations
+- CIT Resewn (Hypixel 아이템 텍스처)
+- **PracticeKit** (Claude 제작): F7 조준선 토글, 싱글플레이 PvP 연습 봇 `/practicebot`, 봇 속성은 `/data`로 변경
+
+## 빌드
+
+`main` 브랜치에 push하면 GitHub Actions(`.github/workflows/practicekit-macos.yml`)가 macOS(arm64) 앱을 빌드해 `PracticeKitClient-macOS` 아티팩트로 올립니다. 서명은 ad-hoc이라 처음 열 때 우클릭 → 열기가 필요합니다.
+
+## 라이선스
+
+Prism Launcher와 같은 GPL-3.0입니다. 원본 저작권 표시는 [LICENSE](LICENSE), [COPYING.md](COPYING.md), [README.PrismLauncher.md](README.PrismLauncher.md)에 그대로 있습니다.
