@@ -27,23 +27,35 @@ public final class Kits {
 	public static final Map<String, String> DESCRIPTIONS = new LinkedHashMap<>();
 
 	static {
+		// 1.6: MCPVP.CLUB kits first (as previewed in-game and copied by MCPVP/MCTiers-style duel configs),
+		// then Hypixel Duels for kits MCPVP lacks, then the most common community loadout.
 		DESCRIPTIONS.put("none", "맨손");
-		DESCRIPTIONS.put("iron", "철: 보호 II 철 갑옷 + 날카로움 II 철 검·도끼 + 방패");
-		DESCRIPTIONS.put("diamond", "다이아 SMP: 보호 IV 다이아 갑옷 + 날카 V·화염 II 검 + 도끼 + 방패 + 토템 1 + 진주·포션");
-		DESCRIPTIONS.put("netherite", "네더라이트 SMP: 보호 IV 네더 갑옷 + 날카 V·화염 II 검 + 도끼 + 방패 + 토템 2 + 치유·힘·신속");
-		DESCRIPTIONS.put("sword", "소드: 날카 V 다이아 검 + 보호 IV 다이아 갑옷만");
-		DESCRIPTIONS.put("axe", "도끼: 다이아 도끼·검 + 방패 + 보호 IV 갑옷 (방패 깨기)");
-		DESCRIPTIONS.put("uhc", "UHC: 보호 II 갑옷 · 날카 I 검·도끼 · 활·석궁 · 낚싯대 · 용암·물 2 · 거미줄 · 황금사과");
-		DESCRIPTIONS.put("diamond_pot", "다이아팟: 보호 IV 다이아 + 날카 V 검 + 치유 II 투척 27 + 힘·신속 + 토템 1 (진주·방패 없음)");
-		DESCRIPTIONS.put("netherite_pot", "네더팟: 보호 IV 네더 + 날카 V 검 + 치유 II 투척 21 + 힘·신속·화염저항 + 토템 1 (진주·방패 없음)");
-		DESCRIPTIONS.put("mace", "메이스: 밀도·바람 폭발/관통 메이스 2 + 겉날개·폭죽 + 돌풍구 + 진주 + 토템 3 + 방패");
-		DESCRIPTIONS.put("spear_mace", "스피어-메이스: 돌진 III 창 + 메이스 + 돌풍구 + 엔더 진주 + 토템 3 + 방패");
-		DESCRIPTIONS.put("crystal", "크리스탈: 흑요석 + 엔드 크리스탈 + 정박기(리스폰 앵커) + 토템 9 + 밀치기 검");
-		DESCRIPTIONS.put("tnt_cart", "TNT 카트: 레일 + TNT 광산 수레 + 화염 V 활 + 다이아 검·도끼·방패 + 토템 1");
-		DESCRIPTIONS.put("bow", "활: 발사체 보호 IV 갑옷 + 힘 V·밀치기·무한 활 + 철 검");
-		DESCRIPTIONS.put("classic", "클래식(하이픽셀 클래식 듀얼 방식): 철 갑옷·철 검·활·화살 5·낚싯대");
-		DESCRIPTIONS.put("trident", "삼지창: 충성·집전 삼지창(근접·투척) + 급류 삼지창 + 물 양동이 + 방패");
-		DESCRIPTIONS.put("creeper", "크리퍼: 크리퍼 스폰알 + 부싯돌과 부시 + 날카 V 다이아 검 + 방패 + 토템 2");
+		DESCRIPTIONS.put("sword", "소드 [MCPVP Sword]: 보호 I 다이아 갑옷 + 날카 I 다이아 검");
+		DESCRIPTIONS.put("axe", "도끼·방패 [MCPVP Shield]: 인챈트 없는 다이아 갑옷 + 다이아 도끼·검 + 방패 + 활·석궁 + 화살 6");
+		DESCRIPTIONS.put("diamond_pot", "다이아팟 [MCPVP Pot]: 보호 IV 다이아 + 날카 V 검 + 치유 II 투척 26 + 신속·힘·재생 각 3 + 스테이크 5");
+		DESCRIPTIONS.put("netherite_pot", "네더팟 [MCPVP Netherite Pot]: 보호 IV 네더 + 날카 V·화염 II 검 + 치유 II 21 + 힘·신속·화염저항 각 3 + 토템 3 + 황금사과 64");
+		DESCRIPTIONS.put("netherite", "SMP [MCPVP SMP]: 보호 IV 네더 + 날카 V·화염 II 검 2(하나는 밀치기 I) + 도끼 + 방패 + 토템 1 + 진주 32 + 힘·신속 각 12");
+		DESCRIPTIONS.put("diamond", "다이아 SMP [MCPVP Diamond SMP]: SMP 구성(다이아) + 거미줄 128 + 물 2·용암 1 + 조약돌 128 + 토템 1 + 힘·신속 각 9");
+		DESCRIPTIONS.put("crystal", "크리스탈 [MCPVP Crystal]: 크리스탈·흑요석 128 + 앵커·발광석 64 + 토템 14 + 진주 112 + 석궁(느린 낙하 화살) + 메이스");
+		DESCRIPTIONS.put("mace", "메이스 [MCPVP Mace]: 밀도·바람 폭발 / 관통 메이스 + 겉날개·폭죽 3 + 돌풍구 128 + 진주 64 + 토템 2 + 방패 (포션 없음)");
+		DESCRIPTIONS.put("spear_mace", "스피어 [MCPVP Spear]: 돌진 III 창 + 밀도·바람 폭발 메이스 + 검·도끼·방패 + 돌풍구 256 + 진주 64 + 토템 2");
+		DESCRIPTIONS.put("tnt_cart", "카트 [MCPVP Cart]: TNT 수레 128 + 레일 192 + 무한·화염 활 + 관통 IV 석궁 + 거미줄·판자 + 토템 2 + 진주 48");
+		DESCRIPTIONS.put("creeper", "크리퍼 [MCPVP Creeper]: 크리퍼 알 128 + 부싯돌 2 + 검·도끼·방패 + 거미줄 128 + 토템 2 + 진주 48");
+		DESCRIPTIONS.put("bow", "활 [MCPVP Bow]: 발사체 보호 II 철 갑옷 + 힘 V·밀치기 II 활 + 화살 64 (그 외 없음)");
+		DESCRIPTIONS.put("early_game", "얼리 게임 [MCPVP Early Game, 1.6 신규]: 보호 II 철 갑옷 + 철 검·도끼·곡괭이·삽 + 방패 + 활·석궁 + 물 2·용암 1 + 블록");
+		DESCRIPTIONS.put("late_game", "레이트 게임 [MCPVP Late Game, 1.6 신규]: 보호 II 다이아 + 날카 III 검 + 힘 III 활 + 관통 석궁 + 방패 + 물 4·용암 2 + 거미줄 8");
+		DESCRIPTIONS.put("uhc", "UHC [하이픽셀 UHC Duels]: 보호 II 다이아(흉갑 발사체 보호 II) + 날카 III 검 + 힘 II 활 + 화살 16 + 낚싯대 + 황금사과 6 + 황금 머리 3 + 물·용암 2 + 판자 128");
+		DESCRIPTIONS.put("classic", "클래식 [하이픽셀 Classic Duels]: 철 갑옷 + 철 검 + 활 + 화살 8 + 낚싯대 + 부싯돌");
+		DESCRIPTIONS.put("trident", "삼지창 [일반적 구성]: 충성·집전 삼지창 + 급류 삼지창 + 물 양동이 2 + 다이아 검 + 방패");
+		DESCRIPTIONS.put("iron", "철 [일반적 구성]: 보호 II 철 갑옷 + 날카 II 철 검·도끼 + 방패 + 황금사과 4");
+	}
+
+	/** The fighting style (tactic) a built-in kit uses. Early/Late Game fight like UHC. */
+	public static String styleOf(String kit) {
+		return switch (kit) {
+			case "early_game", "late_game" -> "uhc";
+			default -> kit;
+		};
 	}
 
 	private Kits() {
@@ -59,7 +71,7 @@ public final class Kits {
 
 	public static void apply(ServerLevel level, LivingEntity bot, BotSettings s, String kit, boolean pickaxe) {
 		s.kit = kit;
-		s.style = kit;
+		s.style = styleOf(kit);
 		s.inventory.clear();
 		for (EquipmentSlot slot : EquipmentSlot.values()) {
 			if (slot.getType() == EquipmentSlot.Type.HUMANOID_ARMOR || slot.getType() == EquipmentSlot.Type.HAND) {
@@ -68,200 +80,234 @@ public final class Kits {
 		}
 		E e = new E(level);
 		List<ItemStack> inv = s.inventory;
+		// The kit's own pickaxe (if any) replaces the spare iron one.
 		switch (kit) {
-			// Loadouts follow the common tier-test / practice-server kits (Minecraft Wiki "PvP kit types",
-			// PvPTiers-style layouts): Sharpness V weapons, Protection IV + Unbreaking III armor, Feather Falling IV boots.
-			case "iron" -> {
-				wear(bot, e, IRON, Enchantments.PROTECTION, 2, false, false, false);
-				hands(bot, e.of(Items.IRON_SWORD, Enchantments.SHARPNESS, 2, Enchantments.UNBREAKING, 3), shield(e));
-				inv.add(e.of(Items.IRON_AXE, Enchantments.SHARPNESS, 2));
-				add(inv, Items.GOLDEN_APPLE, 4);
-				add(inv, Items.COOKED_BEEF, 16);
-				potions(inv, Potions.STRONG_SWIFTNESS, 1);
-				potions(inv, Potions.STRENGTH, 1);
+			case "sword" -> { // MCPVP / MCTiers Sword
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 1, false, 0, false, false);
+				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 1), ItemStack.EMPTY);
 			}
-			case "diamond" -> { // Diamond SMP
-				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, false, true);
-				smpExtras(bot, e);
-				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3,
-					Enchantments.FIRE_ASPECT, 2, Enchantments.UNBREAKING, 3), shield(e));
-				inv.add(e.of(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
-				add(inv, Items.TOTEM_OF_UNDYING, 1);
-				add(inv, Items.GOLDEN_APPLE, 8);
-				add(inv, Items.ENDER_PEARL, 8);
-				inv.add(e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.PUNCH, 2, Enchantments.FLAME, 1, Enchantments.UNBREAKING, 3));
-				add(inv, Items.ARROW, 16);
-				potions(inv, Potions.STRONG_STRENGTH, 2);
-				potions(inv, Potions.STRONG_SWIFTNESS, 2);
-				potions(inv, Potions.FIRE_RESISTANCE, 1);
-				add(inv, Items.EXPERIENCE_BOTTLE, 32);
+			case "axe" -> { // MCPVP Shield / MCTiers Axe: no enchantments
+				wear(bot, e, DIAMOND, null, 0, false, 0, false, false);
+				hands(bot, new ItemStack(Items.DIAMOND_AXE), new ItemStack(Items.SHIELD));
+				inv.add(new ItemStack(Items.DIAMOND_SWORD));
+				inv.add(new ItemStack(Items.BOW));
+				inv.add(new ItemStack(Items.CROSSBOW));
+				add(inv, Items.ARROW, 6);
 			}
-			case "netherite" -> { // Netherite SMP
-				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, false, true);
-				smpExtras(bot, e);
-				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3,
-					Enchantments.FIRE_ASPECT, 2, Enchantments.UNBREAKING, 3), shield(e));
-				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
+			case "diamond_pot" -> { // MCPVP Pot
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, 0, false, false);
+				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3, Enchantments.UNBREAKING, 3),
+					ItemStack.EMPTY);
+				potions(inv, Potions.STRONG_HEALING, 26);
+				potions(inv, Potions.STRONG_SWIFTNESS, 3);
+				potions(inv, Potions.STRONG_STRENGTH, 3);
+				potions(inv, Potions.REGENERATION, 3);
+				add(inv, Items.COOKED_BEEF, 5);
+			}
+			case "netherite_pot" -> { // MCPVP Netherite Pot
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, 0, true, false);
+				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.FIRE_ASPECT, 2, Enchantments.UNBREAKING, 3,
+					Enchantments.MENDING, 1), new ItemStack(Items.TOTEM_OF_UNDYING));
 				add(inv, Items.TOTEM_OF_UNDYING, 2);
-				add(inv, Items.GOLDEN_APPLE, 8);
-				add(inv, Items.ENDER_PEARL, 8);
-				inv.add(e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.PUNCH, 2, Enchantments.FLAME, 1, Enchantments.UNBREAKING, 3));
-				add(inv, Items.ARROW, 16);
-				potions(inv, Potions.STRONG_HEALING, 4);
+				potions(inv, Potions.STRONG_HEALING, 21);
 				potions(inv, Potions.STRONG_STRENGTH, 3);
 				potions(inv, Potions.STRONG_SWIFTNESS, 3);
-				potions(inv, Potions.FIRE_RESISTANCE, 1);
-				add(inv, Items.EXPERIENCE_BOTTLE, 32);
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 3);
+				add(inv, Items.GOLDEN_APPLE, 64);
+				add(inv, Items.EXPERIENCE_BOTTLE, 128);
 			}
-			case "sword" -> { // Sword: the sword and the armor, nothing else
-				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, false, false);
-				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3), ItemStack.EMPTY);
+			case "netherite" -> { // MCPVP SMP
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, 0, true, true);
+				smpWeapons(bot, inv, e, true);
+				add(inv, Items.TOTEM_OF_UNDYING, 1);
+				add(inv, Items.GOLDEN_APPLE, 128);
+				add(inv, Items.ENDER_PEARL, 32);
+				add(inv, Items.EXPERIENCE_BOTTLE, 64);
+				potions(inv, Potions.STRONG_STRENGTH, 12);
+				potions(inv, Potions.STRONG_SWIFTNESS, 12);
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 3);
 			}
-			case "axe" -> { // Axe: shield play and shield breaks
-				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, false, false, false);
-				hands(bot, e.of(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 2), shield(e));
-				inv.add(e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 2));
+			case "diamond" -> { // MCPVP Diamond SMP
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, 0, true, true);
+				smpWeapons(bot, inv, e, false);
+				add(inv, Items.TOTEM_OF_UNDYING, 1);
+				add(inv, Items.GOLDEN_APPLE, 128);
+				add(inv, Items.ENDER_PEARL, 32);
+				add(inv, Items.EXPERIENCE_BOTTLE, 64);
+				add(inv, Items.COBWEB, 128);
+				add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.LAVA_BUCKET, 1);
+				add(inv, Items.COBBLESTONE, 128);
+				potions(inv, Potions.STRONG_STRENGTH, 9);
+				potions(inv, Potions.STRONG_SWIFTNESS, 9);
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 3);
+			}
+			case "crystal" -> { // MCPVP Crystal
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, 2, true, true);
+				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3, Enchantments.UNBREAKING, 3,
+					Enchantments.MENDING, 1), new ItemStack(Items.TOTEM_OF_UNDYING));
+				add(inv, Items.TOTEM_OF_UNDYING, 13);
+				add(inv, Items.END_CRYSTAL, 128);
+				add(inv, Items.OBSIDIAN, 128);
+				add(inv, Items.RESPAWN_ANCHOR, 64);
+				add(inv, Items.GLOWSTONE, 64);
+				add(inv, Items.ENDER_PEARL, 112);
+				add(inv, Items.GOLDEN_APPLE, 64);
+				add(inv, Items.EXPERIENCE_BOTTLE, 192);
+				inv.add(e.of(Items.NETHERITE_PICKAXE, Enchantments.EFFICIENCY, 5, Enchantments.SILK_TOUCH, 1, Enchantments.UNBREAKING, 3,
+					Enchantments.MENDING, 1));
+				inv.add(e.of(Items.CROSSBOW, Enchantments.QUICK_CHARGE, 3, Enchantments.PIERCING, 4, Enchantments.UNBREAKING, 3,
+					Enchantments.MENDING, 1));
+				inv.add(tipped(Potions.LONG_SLOW_FALLING, 64));
+				inv.add(shield(e));
+				inv.add(e.of(Items.MACE, Enchantments.DENSITY, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+				pickaxe = false;
+			}
+			case "mace" -> { // MCPVP Mace (no potions)
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, 0, true, false);
+				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3, Enchantments.UNBREAKING, 3,
+					Enchantments.MENDING, 1), shield(e));
+				inv.add(e.of(Items.MACE, Enchantments.DENSITY, 5, Enchantments.WIND_BURST, 3, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+				inv.add(e.of(Items.MACE, Enchantments.BREACH, 4, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+				inv.add(e.of(Items.ELYTRA, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+				add(inv, Items.FIREWORK_ROCKET, 3);
+				add(inv, Items.TOTEM_OF_UNDYING, 2);
+				add(inv, Items.WIND_CHARGE, 128);
+				add(inv, Items.ENDER_PEARL, 64);
+				add(inv, Items.GOLDEN_APPLE, 128);
+			}
+			case "spear_mace" -> { // MCPVP Spear
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, 0, true, false);
+				hands(bot, e.of(Items.NETHERITE_SPEAR, Enchantments.SHARPNESS, 5, Enchantments.LUNGE, 3, Enchantments.UNBREAKING, 3), shield(e));
+				inv.add(e.of(Items.MACE, Enchantments.DENSITY, 5, Enchantments.WIND_BURST, 3, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+				inv.add(e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3, Enchantments.UNBREAKING, 3,
+					Enchantments.MENDING, 1));
+				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+				add(inv, Items.TOTEM_OF_UNDYING, 2);
+				add(inv, Items.ENDER_PEARL, 64);
+				add(inv, Items.WIND_CHARGE, 256);
+				add(inv, Items.GOLDEN_APPLE, 64);
+				add(inv, Items.COOKED_BEEF, 64);
+			}
+			case "tnt_cart" -> { // MCPVP Cart
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, 2, true, false);
+				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1), shield(e));
+				inv.add(e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.FLAME, 1, Enchantments.PUNCH, 2, Enchantments.INFINITY, 1,
+					Enchantments.UNBREAKING, 3));
+				add(inv, Items.ARROW, 1); // Infinity needs one arrow in the inventory
+				inv.add(e.of(Items.CROSSBOW, Enchantments.PIERCING, 4, Enchantments.QUICK_CHARGE, 3, Enchantments.UNBREAKING, 3));
+				ItemStack carts = new ItemStack(Items.TNT_MINECART, 64);
+				carts.set(net.minecraft.core.component.DataComponents.MAX_STACK_SIZE, 64);
+				BotInventory.add(inv, carts);
+				BotInventory.add(inv, carts.copy());
+				add(inv, Items.RAIL, 192);
+				add(inv, Items.OAK_PLANKS, 64);
+				add(inv, Items.COBWEB, 64);
+				inv.add(new ItemStack(Items.FLINT_AND_STEEL));
+				add(inv, Items.TOTEM_OF_UNDYING, 2);
+				add(inv, Items.GOLDEN_APPLE, 128);
+				add(inv, Items.ENDER_PEARL, 48);
+				add(inv, Items.EXPERIENCE_BOTTLE, 128);
+				potions(inv, Potions.STRONG_STRENGTH, 4);
+				potions(inv, Potions.STRONG_SWIFTNESS, 4);
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 3);
+			}
+			case "creeper" -> { // MCPVP Creeper
+				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, 2, true, false);
+				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1), shield(e));
+				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+				add(inv, Items.CREEPER_SPAWN_EGG, 128);
+				inv.add(new ItemStack(Items.FLINT_AND_STEEL));
+				inv.add(new ItemStack(Items.FLINT_AND_STEEL));
+				add(inv, Items.TOTEM_OF_UNDYING, 2);
+				add(inv, Items.GOLDEN_APPLE, 128);
+				add(inv, Items.ENDER_PEARL, 48);
+				add(inv, Items.COBWEB, 128);
+				add(inv, Items.OAK_PLANKS, 64);
+				add(inv, Items.EXPERIENCE_BOTTLE, 128);
+				potions(inv, Potions.STRONG_STRENGTH, 4);
+				potions(inv, Potions.STRONG_SWIFTNESS, 4);
+				potions(inv, Potions.LONG_FIRE_RESISTANCE, 2);
+			}
+			case "bow" -> { // MCPVP Bow: nothing but the bow and arrows
+				wear(bot, e, IRON, Enchantments.PROJECTILE_PROTECTION, 2, false, 0, false, false);
+				hands(bot, e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.PUNCH, 2), ItemStack.EMPTY);
+				add(inv, Items.ARROW, 64);
+			}
+			case "early_game" -> { // MCPVP Early Game (new in 1.6)
+				wear(bot, e, IRON, Enchantments.PROTECTION, 2, false, 0, false, false);
+				hands(bot, e.of(Items.IRON_SWORD, Enchantments.SHARPNESS, 1), new ItemStack(Items.SHIELD));
+				inv.add(new ItemStack(Items.IRON_AXE));
+				inv.add(new ItemStack(Items.IRON_PICKAXE));
+				inv.add(new ItemStack(Items.IRON_SHOVEL));
 				inv.add(new ItemStack(Items.BOW));
 				inv.add(new ItemStack(Items.CROSSBOW));
 				add(inv, Items.ARROW, 16);
 				add(inv, Items.GOLDEN_APPLE, 4);
 				add(inv, Items.COOKED_BEEF, 16);
-			}
-			case "uhc" -> {
-				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 2, false, false, false);
-				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 1), e.of(Items.SHIELD, Enchantments.UNBREAKING, 3));
-				inv.add(e.of(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 1));
-				inv.add(e.of(Items.BOW, Enchantments.POWER, 1));
-				inv.add(e.of(Items.CROSSBOW, Enchantments.PIERCING, 1));
-				add(inv, Items.ARROW, 16);
-				inv.add(new ItemStack(Items.FISHING_ROD));
-				add(inv, Items.WATER_BUCKET, 1);
-				add(inv, Items.WATER_BUCKET, 1);
-				add(inv, Items.LAVA_BUCKET, 1);
-				add(inv, Items.LAVA_BUCKET, 1);
-				add(inv, Items.COBWEB, 8);
-				add(inv, Items.COBBLESTONE, 64);
 				add(inv, Items.OAK_PLANKS, 64);
+				add(inv, Items.COBBLESTONE, 64);
+				add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.LAVA_BUCKET, 1);
+				pickaxe = false;
+			}
+			case "late_game" -> { // MCPVP Late Game (new in 1.6): no pearls or totems
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 2, false, 0, false, false);
+				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 3), new ItemStack(Items.SHIELD));
+				inv.add(new ItemStack(Items.DIAMOND_AXE));
+				inv.add(e.of(Items.BOW, Enchantments.POWER, 3));
+				inv.add(e.of(Items.CROSSBOW, Enchantments.PIERCING, 1));
+				inv.add(e.of(Items.DIAMOND_PICKAXE, Enchantments.EFFICIENCY, 3));
+				inv.add(e.of(Items.DIAMOND_SHOVEL, Enchantments.EFFICIENCY, 3));
+				add(inv, Items.ARROW, 16);
+				add(inv, Items.GOLDEN_APPLE, 8);
+				add(inv, Items.COOKED_BEEF, 16);
+				add(inv, Items.OAK_PLANKS, 64);
+				add(inv, Items.COBBLESTONE, 64);
+				add(inv, Items.COBWEB, 8);
+				for (int k = 0; k < 4; k++) add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.LAVA_BUCKET, 1);
+				add(inv, Items.LAVA_BUCKET, 1);
+				pickaxe = false;
+			}
+			case "uhc" -> { // Hypixel UHC Duels (MCPVP has no UHC kit)
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 2, false, 0, false, false);
+				ItemStack chest = new ItemStack(Items.DIAMOND_CHESTPLATE);
+				e.add(chest, Enchantments.PROJECTILE_PROTECTION, 2);
+				bot.setItemSlot(EquipmentSlot.CHEST, chest);
+				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 3), ItemStack.EMPTY);
+				inv.add(new ItemStack(Items.FISHING_ROD));
+				inv.add(e.of(Items.BOW, Enchantments.POWER, 2));
+				add(inv, Items.ARROW, 16);
+				inv.add(new ItemStack(Items.DIAMOND_AXE));
 				add(inv, Items.GOLDEN_APPLE, 6);
-				add(inv, Items.COOKED_BEEF, 16);
-				if (pickaxe) {
-					inv.add(e.of(Items.DIAMOND_PICKAXE, Enchantments.EFFICIENCY, 5));
-					pickaxe = false;
-				}
+				ItemStack heads = new ItemStack(Items.GOLDEN_APPLE, 3);
+				heads.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+					net.minecraft.network.chat.Component.literal("Golden Head").withStyle(net.minecraft.ChatFormatting.GOLD));
+				BotInventory.add(inv, heads);
+				add(inv, Items.LAVA_BUCKET, 1);
+				add(inv, Items.LAVA_BUCKET, 1);
+				add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.WATER_BUCKET, 1);
+				add(inv, Items.OAK_PLANKS, 128);
+				inv.add(e.of(Items.DIAMOND_PICKAXE, Enchantments.EFFICIENCY, 5));
+				pickaxe = false;
 			}
-			case "diamond_pot" -> { // Diamond Pot: healing splashes, no pearls or shield
-				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, false, true);
-				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3), new ItemStack(Items.TOTEM_OF_UNDYING));
-				potions(inv, Potions.STRONG_HEALING, 27);
-				potions(inv, Potions.STRONG_STRENGTH, 2);
-				potions(inv, Potions.STRONG_SWIFTNESS, 2);
-				add(inv, Items.COOKED_BEEF, 16);
-				add(inv, Items.EXPERIENCE_BOTTLE, 64);
-			}
-			case "netherite_pot" -> { // NethPot: healing splashes, no pearls or shield
-				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, false, true);
-				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3, Enchantments.UNBREAKING, 3),
-					new ItemStack(Items.TOTEM_OF_UNDYING));
-				potions(inv, Potions.STRONG_HEALING, 21);
-				potions(inv, Potions.STRONG_STRENGTH, 2);
-				potions(inv, Potions.STRONG_SWIFTNESS, 2);
-				potions(inv, Potions.LONG_FIRE_RESISTANCE, 1);
-				add(inv, Items.GOLDEN_APPLE, 16);
-				add(inv, Items.EXPERIENCE_BOTTLE, 64);
-				add(inv, Items.EXPERIENCE_BOTTLE, 64);
-			}
-			case "mace" -> { // (Elytra) Mace
-				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, false, true);
-				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3, Enchantments.UNBREAKING, 3), shield(e));
-				inv.add(e.of(Items.MACE, Enchantments.DENSITY, 5, Enchantments.WIND_BURST, 1, Enchantments.UNBREAKING, 3));
-				inv.add(e.of(Items.MACE, Enchantments.BREACH, 4, Enchantments.UNBREAKING, 3));
-				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
-				inv.add(e.of(Items.ELYTRA, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
-				add(inv, Items.FIREWORK_ROCKET, 64);
-				add(inv, Items.WIND_CHARGE, 64);
-				add(inv, Items.ENDER_PEARL, 16);
-				add(inv, Items.TOTEM_OF_UNDYING, 3);
-				add(inv, Items.GOLDEN_APPLE, 8);
-				add(inv, Items.ENCHANTED_GOLDEN_APPLE, 2);
-				potions(inv, Potions.STRONG_STRENGTH, 2);
-				potions(inv, Potions.STRONG_SWIFTNESS, 2);
-				add(inv, Items.EXPERIENCE_BOTTLE, 32);
-			}
-			case "spear_mace" -> { // Spear + Mace
-				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, false, true);
-				hands(bot, e.of(Items.NETHERITE_SPEAR, Enchantments.SHARPNESS, 5, Enchantments.LUNGE, 3, Enchantments.UNBREAKING, 3), shield(e));
-				inv.add(e.of(Items.MACE, Enchantments.DENSITY, 5, Enchantments.WIND_BURST, 1, Enchantments.UNBREAKING, 3));
-				inv.add(e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
-				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
-				add(inv, Items.WIND_CHARGE, 64);
-				add(inv, Items.ENDER_PEARL, 16);
-				add(inv, Items.TOTEM_OF_UNDYING, 3);
-				add(inv, Items.GOLDEN_APPLE, 8);
-				potions(inv, Potions.STRONG_STRENGTH, 2);
-				potions(inv, Potions.STRONG_SWIFTNESS, 2);
-				add(inv, Items.EXPERIENCE_BOTTLE, 32);
-			}
-			case "crystal" -> { // Crystal (CPvP)
-				wear(bot, e, NETHERITE, Enchantments.PROTECTION, 4, true, true, true);
-				smpExtras(bot, e);
-				hands(bot, e.of(Items.NETHERITE_SWORD, Enchantments.SHARPNESS, 5, Enchantments.SWEEPING_EDGE, 3, Enchantments.KNOCKBACK, 1,
-					Enchantments.UNBREAKING, 3), new ItemStack(Items.TOTEM_OF_UNDYING));
-				add(inv, Items.TOTEM_OF_UNDYING, 8);
-				add(inv, Items.OBSIDIAN, 64);
-				add(inv, Items.END_CRYSTAL, 64);
-				add(inv, Items.END_CRYSTAL, 64);
-				add(inv, Items.RESPAWN_ANCHOR, 32);
-				add(inv, Items.GLOWSTONE, 64);
-				inv.add(e.of(Items.NETHERITE_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
-				inv.add(shield(e));
-				add(inv, Items.ENDER_PEARL, 16);
-				add(inv, Items.GOLDEN_APPLE, 16);
-				potions(inv, Potions.STRONG_STRENGTH, 3);
-				potions(inv, Potions.STRONG_SWIFTNESS, 3);
-				potions(inv, Potions.LONG_FIRE_RESISTANCE, 2);
-				add(inv, Items.EXPERIENCE_BOTTLE, 64);
-				if (pickaxe) {
-					inv.add(e.of(Items.NETHERITE_PICKAXE, Enchantments.EFFICIENCY, 5, Enchantments.UNBREAKING, 3));
-					pickaxe = false;
-				}
-			}
-			case "tnt_cart" -> { // Cart (Minecart PvP)
-				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, true, false);
-				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3), e.of(Items.SHIELD, Enchantments.UNBREAKING, 3));
-				inv.add(e.of(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
-				inv.add(e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.FLAME, 1, Enchantments.UNBREAKING, 3));
-				add(inv, Items.ARROW, 64);
-				add(inv, Items.RAIL, 64);
-				for (int k = 0; k < 16; k++) add(inv, Items.TNT_MINECART, 1);
-				add(inv, Items.ENDER_PEARL, 8);
-				add(inv, Items.TOTEM_OF_UNDYING, 1);
-				add(inv, Items.GOLDEN_APPLE, 8);
-				add(inv, Items.COOKED_BEEF, 16);
-				add(inv, Items.OAK_LOG, 16);
-				if (pickaxe) {
-					inv.add(e.of(Items.DIAMOND_PICKAXE, Enchantments.EFFICIENCY, 5));
-					pickaxe = false;
-				}
-			}
-			case "bow" -> { // Bow duel
-				wear(bot, e, DIAMOND, Enchantments.PROJECTILE_PROTECTION, 4, true, false, false);
-				hands(bot, e.of(Items.IRON_SWORD, Enchantments.SHARPNESS, 1), ItemStack.EMPTY);
-				inv.add(e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.PUNCH, 1, Enchantments.INFINITY, 1, Enchantments.UNBREAKING, 3));
-				add(inv, Items.ARROW, 64);
-				add(inv, Items.GOLDEN_APPLE, 4);
-				add(inv, Items.COOKED_BEEF, 16);
-				potions(inv, Potions.STRONG_SWIFTNESS, 2);
-			}
-			case "classic" -> { // Classic duel: iron armor, iron sword, rod, bow and 5 arrows
-				wear(bot, e, IRON, null, 0, false, false, false);
+			case "classic" -> { // Hypixel Classic Duels
+				wear(bot, e, IRON, null, 0, false, 0, false, false);
 				hands(bot, new ItemStack(Items.IRON_SWORD), ItemStack.EMPTY);
 				inv.add(new ItemStack(Items.FISHING_ROD));
 				inv.add(new ItemStack(Items.BOW));
-				add(inv, Items.ARROW, 5);
+				add(inv, Items.ARROW, 8);
+				inv.add(new ItemStack(Items.FLINT_AND_STEEL));
 			}
-			case "trident" -> {
-				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, false, false);
-				hands(bot, e.of(Items.TRIDENT, Enchantments.LOYALTY, 3, Enchantments.CHANNELING, 1, Enchantments.UNBREAKING, 3), shield(e));
+			case "trident" -> { // no MCPVP/Hypixel kit: the usual loyalty + riptide trident loadout
+				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, 0, false, false);
+				hands(bot, e.of(Items.TRIDENT, Enchantments.LOYALTY, 3, Enchantments.CHANNELING, 1, Enchantments.IMPALING, 5,
+					Enchantments.UNBREAKING, 3), shield(e));
 				inv.add(e.of(Items.TRIDENT, Enchantments.RIPTIDE, 3, Enchantments.UNBREAKING, 3));
 				inv.add(e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
 				add(inv, Items.WATER_BUCKET, 1);
@@ -270,17 +316,12 @@ public final class Kits {
 				potions(inv, Potions.STRONG_SWIFTNESS, 1);
 				potions(inv, Potions.STRONG_STRENGTH, 1);
 			}
-			case "creeper" -> {
-				wear(bot, e, DIAMOND, Enchantments.PROTECTION, 4, true, true, false);
-				hands(bot, e.of(Items.DIAMOND_SWORD, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3), shield(e));
-				inv.add(e.of(Items.DIAMOND_AXE, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3));
-				add(inv, Items.CREEPER_SPAWN_EGG, 32);
-				inv.add(new ItemStack(Items.FLINT_AND_STEEL));
-				add(inv, Items.TOTEM_OF_UNDYING, 2);
-				add(inv, Items.ENDER_PEARL, 8);
-				add(inv, Items.GOLDEN_APPLE, 8);
-				potions(inv, Potions.STRONG_SWIFTNESS, 1);
-				potions(inv, Potions.FIRE_RESISTANCE, 1);
+			case "iron" -> { // no MCPVP/Hypixel kit: the usual iron practice loadout
+				wear(bot, e, IRON, Enchantments.PROTECTION, 2, false, 0, false, false);
+				hands(bot, e.of(Items.IRON_SWORD, Enchantments.SHARPNESS, 2, Enchantments.UNBREAKING, 3), shield(e));
+				inv.add(e.of(Items.IRON_AXE, Enchantments.SHARPNESS, 2));
+				add(inv, Items.GOLDEN_APPLE, 4);
+				add(inv, Items.COOKED_BEEF, 16);
 			}
 			default -> {
 				// "none": bare hands
@@ -354,15 +395,17 @@ public final class Kits {
 
 	/**
 	 * Armor set. type/lvl: the protection on every piece (Protection, or Projectile Protection for bow); Unbreaking III
-	 * on any enchanted piece; ff: Feather Falling IV boots; blastLegs: Blast Protection IV leggings instead (crystal,
-	 * cart, creeper); mending: Mending too. Only enchantment combinations vanilla allows.
+	 * on any enchanted piece; ff: Feather Falling IV boots; blast: Blast Protection IV instead on 1 = leggings,
+	 * 2 = leggings and boots; mending: Mending too; utility: SMP extras (Respiration III + Aqua Affinity helmet,
+	 * Swift Sneak III leggings, Depth Strider III boots). Only enchantment combinations vanilla allows.
 	 */
-	private static void wear(LivingEntity bot, E e, Item[] set, ResourceKey<Enchantment> type, int lvl, boolean ff, boolean blastLegs, boolean mending) {
+	private static void wear(LivingEntity bot, E e, Item[] set, ResourceKey<Enchantment> type, int lvl, boolean ff, int blast,
+							 boolean mending, boolean utility) {
 		EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 		for (int i = 0; i < 4; i++) {
 			ItemStack st = new ItemStack(set[i]);
 			boolean enchanted = false;
-			if (i == 2 && blastLegs) {
+			if ((i == 2 && blast >= 1) || (i == 3 && blast >= 2)) {
 				e.add(st, Enchantments.BLAST_PROTECTION, 4);
 				enchanted = true;
 			} else if (type != null && lvl > 0) {
@@ -373,18 +416,37 @@ public final class Kits {
 				e.add(st, Enchantments.FEATHER_FALLING, 4);
 				enchanted = true;
 			}
-			if (enchanted) e.add(st, Enchantments.UNBREAKING, 3);
+			if (utility) {
+				if (i == 0) {
+					e.add(st, Enchantments.RESPIRATION, 3);
+					e.add(st, Enchantments.AQUA_AFFINITY, 1);
+				} else if (i == 2) {
+					e.add(st, Enchantments.SWIFT_SNEAK, 3);
+				} else if (i == 3) {
+					e.add(st, Enchantments.DEPTH_STRIDER, 3);
+				}
+			}
+			if (enchanted && (lvl >= 4 || blast > 0 || mending)) e.add(st, Enchantments.UNBREAKING, 3);
 			if (mending) e.add(st, Enchantments.MENDING, 1);
 			bot.setItemSlot(slots[i], st);
 		}
 	}
 
-	/** SMP / crystal extras: Respiration III + Aqua Affinity helmet, Depth Strider III boots. */
-	private static void smpExtras(LivingEntity bot, E e) {
-		ItemStack helm = bot.getItemBySlot(EquipmentSlot.HEAD);
-		e.add(helm, Enchantments.RESPIRATION, 3);
-		e.add(helm, Enchantments.AQUA_AFFINITY, 1);
-		e.add(bot.getItemBySlot(EquipmentSlot.FEET), Enchantments.DEPTH_STRIDER, 3);
+	/** SMP / Diamond SMP hands: Sharp V + Fire Aspect II sword, a second one with Knockback I, an axe and a shield. */
+	private static void smpWeapons(LivingEntity bot, List<ItemStack> inv, E e, boolean netherite) {
+		Item sword = netherite ? Items.NETHERITE_SWORD : Items.DIAMOND_SWORD;
+		Item axe = netherite ? Items.NETHERITE_AXE : Items.DIAMOND_AXE;
+		hands(bot, e.of(sword, Enchantments.SHARPNESS, 5, Enchantments.FIRE_ASPECT, 2, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1),
+			shield(e));
+		inv.add(e.of(sword, Enchantments.SHARPNESS, 5, Enchantments.FIRE_ASPECT, 2, Enchantments.KNOCKBACK, 1, Enchantments.UNBREAKING, 3,
+			Enchantments.MENDING, 1));
+		inv.add(e.of(axe, Enchantments.SHARPNESS, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+	}
+
+	private static ItemStack tipped(Holder<net.minecraft.world.item.alchemy.Potion> potion, int count) {
+		ItemStack st = PotionContents.createItemStack(Items.TIPPED_ARROW, potion);
+		st.setCount(count);
+		return st;
 	}
 
 	private static ItemStack shield(E e) {

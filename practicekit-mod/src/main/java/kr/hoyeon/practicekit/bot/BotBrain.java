@@ -69,6 +69,14 @@ public final class BotBrain {
 	private boolean lastOffTotem;
 	private float aimYawOff, aimPitchOff, aimYawGoal, aimPitchGoal;
 	private int aimTimer;
+	// 1.6 human-like play: per-event reaction times and timing noise instead of fixed numbers
+	private boolean aimCorrecting;       // in a correction burst (outside the aim deadzone)
+	private int swingJitter;             // -1..+2 ticks on the next swing (or a panic spam)
+	private int critLead = 8;            // when to jump for the next crit (ticks before the swing is ready)
+	private boolean skipCrit;            // forgets the crit jump this time
+	private float strafeMag = 0.8F;      // irregular strafe speed, sometimes a pause
+	private int blockSeen;               // ticks the target has held its shield up
+	private int blockReact = 4;          // ticks before reacting to that shield
 	private KitTactics.Tactic tactic;
 	private int sTap;
 	private int lastHurtTime;
@@ -76,7 +84,13 @@ public final class BotBrain {
 	private int comboHits;
 	private String tacticKit;
 
+	private float prevYaw;
+	private boolean combatPrev;
+
 	public void tick(Mannequin self, BotSettings s) {
+		if (combatPrev) stats.yaw(Mth.wrapDegrees(self.getYRot() - prevYaw) * 20F);
+		prevYaw = self.getYRot();
+		combatPrev = false;
 		tickInner(self, s);
 		if (self.level() instanceof ServerLevel level && s.enabled && self.isAlive()) unstick(level, self, s);
 	}
@@ -132,7 +146,7 @@ public final class BotBrain {
 		Player found = findTarget(level, self, s);
 		if (found != target) {
 			target = found;
-			reactionLeft = s.reactionTicks;
+			reactionLeft = sampleReaction(s, self.getRandom());
 			walker.reset();
 			tactic.reset();
 			episode.reset();
@@ -160,6 +174,7 @@ public final class BotBrain {
 			return;
 		}
 		stats.markStart(level.getGameTime());
+		combatPrev = true;
 		if (s.learn) learnTick(self, s, target);
 		// mid elytra dive the tactic flies the bot; it lands (chestplate back on) before healing or anything else
 		if (tactic instanceof KitTactics.Mace m && m.gliding()) {
@@ -195,16 +210,86 @@ public final class BotBrain {
 		return best;
 	}
 
-	/** Turns head and body toward the target's chest, limited by turn speed, with level-based wobble. */
+	/**
+	 * Turns head and body toward the target's chest like a hand on a mouse: it aims where the target was a moment
+	 * ago (tracking lag), closes a fixed share of the remaining error each tick (capped by turn speed), overshoots
+	 * big flicks a little and has a small tremor. Higher levels: less lag, faster correction, less tremor.
+	 */
 	void aim(Mannequin self, BotSettings s, Entity t) {
+		RandomSource r = self.getRandom();
+		float skill = BotSettings.skill(s.level);
 		if (--aimTimer <= 0) {
-			aimTimer = 6 + self.getRandom().nextInt(10);
-			aimYawGoal = (self.getRandom().nextFloat() * 2 - 1) * s.aimError;
-			aimPitchGoal = (self.getRandom().nextFloat() * 2 - 1) * s.aimError * 0.5F;
+			aimTimer = 6 + r.nextInt(10);
+			aimYawGoal = (r.nextFloat() * 2 - 1) * s.aimError;
+			aimPitchGoal = (r.nextFloat() * 2 - 1) * s.aimError * 0.5F;
 		}
 		aimYawOff += (aimYawGoal - aimYawOff) * 0.25F;
 		aimPitchOff += (aimPitchGoal - aimPitchOff) * 0.25F;
-		lookAt(self, s, t.getEyePosition().subtract(0, 0.35, 0), aimYawOff, aimPitchOff);
+		double lag = 1.5 * (1 - skill);
+		Vec3 at = t.getEyePosition().subtract(0, 0.35, 0).subtract(t.getDeltaMovement().scale(lag));
+		Vec3 eye = self.getEyePosition();
+		double dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z;
+		double horiz = Math.sqrt(dx * dx + dz * dz);
+		float wantYaw = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90F + aimYawOff;
+		float wantPitch = (float) (-(Mth.atan2(dy, horiz) * Mth.RAD_TO_DEG)) + aimPitchOff;
+		float err = Mth.wrapDegrees(wantYaw - self.getYRot());
+		float perr = wantPitch - self.getXRot();
+		// Players don't track every tick: while the crosshair is on the body they leave the mouse alone and
+		// correct in bursts once it drifts off (1.6 video study: median turn speed ~5 deg/s, ~60% of fast turns
+		// are corrected back right after). Deadzone = part of the target's angular half-width.
+		double d = Math.max(0.8, self.distanceTo(t));
+		float half = (float) Math.toDegrees(Math.atan2(t.getBbWidth() * 0.5, d));
+		float dead = half * (0.3F + 0.35F * (1 - skill));
+		if (!aimCorrecting && (Math.abs(err) > dead || Math.abs(perr) > dead * 2.5F)) aimCorrecting = true;
+		else if (aimCorrecting && Math.abs(err) < dead * 0.3F && Math.abs(perr) < dead) aimCorrecting = false;
+		float gain = aimCorrecting ? 0.5F + 0.4F * skill : 0F;
+		float step = err * gain;
+		// a fast flick usually carries past the target, then gets pulled back (overshoot + correction)
+		if (aimCorrecting && Math.abs(err) > 15F && r.nextFloat() < 0.65F) {
+			step = err * (1.08F + 0.17F * r.nextFloat() * (1.2F - 0.4F * skill));
+			stats.inc("aim_overshoot");
+		}
+		float tremor = (float) r.nextGaussian() * (0.08F + 0.45F * (1 - skill));
+		float yaw = self.getYRot() + Mth.clamp(step, -s.turnSpeed, s.turnSpeed) + tremor;
+		self.setYRot(yaw);
+		self.setYHeadRot(yaw);
+		self.setYBodyRot(Mth.approachDegrees(self.yBodyRot, yaw, 45F));
+		float pitch = self.getXRot() + Mth.clamp(perr * gain, -s.turnSpeed, s.turnSpeed) + tremor * 0.6F;
+		self.setXRot(Mth.clamp(pitch, -90F, 90F));
+	}
+
+	/** True when the bot's crosshair is actually on the target (a little leeway for the hitbox edge). */
+	private static boolean onTarget(Mannequin self, Entity t, double reach) {
+		Vec3 eye = self.getEyePosition();
+		AABB box = t.getBoundingBox().inflate(0.2);
+		if (box.contains(eye)) return true;
+		return box.clip(eye, eye.add(self.getViewVector(1F).scale(reach + 1.0))).isPresent();
+	}
+
+	/** One reaction time in ticks: log-normal around the level's average, like human reaction times. */
+	static int sampleReaction(BotSettings s, RandomSource r) {
+		if (s.reactionTicks <= 0) return 0;
+		double v = s.reactionTicks * Math.exp(0.25 * r.nextGaussian());
+		int n = (int) Math.floor(v);
+		if (r.nextDouble() < v - n) n++;
+		return Mth.clamp(n, 1, s.reactionTicks * 3);
+	}
+
+	/** Timing noise for the next swing and crit jump: humans don't click on the exact tick every time. */
+	private void nextSwingNoise(Mannequin self, BotSettings s, int cooldown) {
+		RandomSource r = self.getRandom();
+		float skill = BotSettings.skill(s.level);
+		float x = r.nextFloat();
+		float wide = 1F - skill;                                       // 0.75 at level 0, 0 at level 100
+		swingJitter = x < 0.12F * wide + 0.03F ? -1 : x < 0.55F ? 0 : x < 0.85F ? 1 : 2;
+		// hurt and low level: panic clicking well before the sword is charged
+		if (self.getHealth() < self.getMaxHealth() * 0.4F && r.nextFloat() < 0.25F * (1F - s.utility)) {
+			swingJitter = -Math.round(cooldown * 0.45F);
+			stats.inc("panic_click");
+		}
+		float y = r.nextFloat();
+		critLead = y < 0.15F * wide + 0.05F ? 10 : y < 0.25F * wide + 0.12F ? 6 : 8;
+		skipCrit = r.nextFloat() < 0.05F + 0.2F * wide;
 	}
 
 	void lookAt(Mannequin self, BotSettings s, Vec3 at, float yawOff, float pitchOff) {
@@ -308,13 +393,20 @@ public final class BotBrain {
 	void melee(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist, boolean move) {
 		RandomSource random = self.getRandom();
 		int cooldown = cooldownTicks(self);
-		int needTicks = Math.max(1, Math.round(cooldown * s.swingTiming));
+		int needTicks = Math.max(1, Math.round(cooldown * s.swingTiming) + swingJitter);
 		boolean ready = ticksSinceAttack >= needTicks;
 		double reach = reachTo(self, t);
 		boolean los = self.hasLineOfSight(t);
 		boolean targetCharged = t.getAttackStrengthScale(0F) > 0.9F;
 		boolean targetAirborne = !t.onGround() && !t.isInWater();
 		boolean targetBlocking = t.isBlocking();
+		if (targetBlocking) {
+			blockSeen++;
+		} else {
+			if (blockSeen > 0) blockReact = sampleReaction(s, random);
+			blockSeen = 0;
+		}
+		boolean seesBlock = targetBlocking && blockSeen > blockReact; // noticed the shield after a reaction time
 		trackHits(self, t);
 
 		if (move) {
@@ -339,7 +431,7 @@ public final class BotBrain {
 				float side = 0F;
 				boolean special = true;
 				boolean noAxe = !s.axeSwap || findInHandsOrInv(self, s, st -> st.is(ItemTags.AXES)).isEmpty();
-				if (targetBlocking && noAxe && s.utility >= 0.5F) {
+				if (seesBlock && noAxe && s.utility >= 0.5F) {
 					// backstab: a shield only covers the front, so circle around to its back
 					side = strafeDir;
 					forward = reach > s.reach - 0.3 ? 0.6F : 0F;
@@ -356,9 +448,11 @@ public final class BotBrain {
 					if (s.strafe && dist < s.reach + 2.5) {
 						if (--strafeTimer <= 0) {
 							strafeDir = random.nextBoolean() ? 1F : -1F;
-							strafeTimer = 10 + random.nextInt(20);
+							strafeTimer = 8 + random.nextInt(28);
+							// uneven like a real player: speeds vary and now and then they just stand still
+							strafeMag = random.nextFloat() < 0.12F ? 0F : 0.5F + 0.5F * random.nextFloat();
 						}
-						side = strafeDir * 0.8F;
+						side = strafeDir * strafeMag;
 					}
 				}
 				// counter-strafe: flip direction just before the swing is ready so their aim slides off
@@ -394,7 +488,7 @@ public final class BotBrain {
 			}
 			// jump reset: jump the moment knockback lands to cancel most of it
 			if (s.jumpReset && self.hurtTime >= 8 && self.hurtTime != lastHurtTime && self.onGround()
-				&& self.getLastHurtByMob() == t && random.nextFloat() < 0.55F + 0.45F * s.utility) {
+				&& self.getLastHurtByMob() == t && random.nextFloat() < 0.45F + 0.40F * s.utility) {
 				stats.inc("jump_reset");
 				self.setJumping(true);
 				self.zza = 1F;
@@ -403,7 +497,8 @@ public final class BotBrain {
 			lastHurtTime = self.hurtTime;
 			// jump crits timed to land as the sword finishes recharging
 			// a jump peaks after ~6 ticks, so jump ~7 ticks early to be falling when the swing is ready
-			if (s.jumpCrits && reach < s.reach + 0.8 && self.onGround() && needTicks - ticksSinceAttack <= 8 && needTicks - ticksSinceAttack >= 6) {
+			int lead = needTicks - ticksSinceAttack;
+			if (s.jumpCrits && !skipCrit && reach < s.reach + 0.8 && self.onGround() && lead <= critLead && lead >= critLead - 2) {
 				self.setJumping(true);
 				self.setSprinting(false); // sprinting cancels crits
 			}
@@ -436,15 +531,25 @@ public final class BotBrain {
 		boolean punish = s.hitSelect && targetAirborne && t.getDeltaMovement().y > 0 && ticksSinceAttack >= cooldown * 0.8F;
 		if (!ready && !punish) return;
 		// shield up? swap to an axe for this one hit (attribute swap): it disables the shield for 5 seconds
-		if (s.axeSwap && targetBlocking && reach <= s.reach
+		if (s.axeSwap && seesBlock && reach <= s.reach
 			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
 			stats.inc("axe_swap");
 		}
-		if (targetBlocking && !self.getMainHandItem().is(ItemTags.AXES) && inFrontOf(t, self) && s.utility >= 0.5F) return;
+		if (seesBlock && !self.getMainHandItem().is(ItemTags.AXES) && inFrontOf(t, self) && s.utility >= 0.5F) return;
 		ItemStack weapon = self.getMainHandItem();
 		PiercingWeapon piercing = weapon.get(DataComponents.PIERCING_WEAPON);
 		double weaponReach = piercing != null ? self.getAttackRangeWith(weapon).effectiveMaxRange(self) : s.reach;
-		if (reach > (piercing != null ? weaponReach : s.reach)) return;
+		if (reach > (piercing != null ? weaponReach : s.reach)) {
+			// misjudged the distance: swings at a target just out of reach (wastes the charge, like players do)
+			if (piercing == null && ready && reach < s.reach + 0.7
+				&& random.nextFloat() < 0.006F + 0.03F * (1F - BotSettings.skill(s.level))) {
+				self.swing(InteractionHand.MAIN_HAND);
+				ticksSinceAttack = 0;
+				stats.inc("whiff");
+				nextSwingNoise(self, s, cooldown);
+			}
+			return;
+		}
 		boolean falling = self.fallDistance > 0 && !self.onGround() && !self.isInWater() && !self.onClimbable() && !self.isPassenger();
 		// still going up after a crit jump: wait for the fall (a rising hit is not a crit)
 		boolean rising = !self.onGround() && !self.isInWater() && self.getDeltaMovement().y > 0.0;
@@ -455,8 +560,12 @@ public final class BotBrain {
 		float charge = Mth.clamp((ticksSinceAttack + 0.5F) / cooldown, 0F, 1F);
 		ticksSinceAttack = 0;
 		stats.inc("swing");
+		nextSwingNoise(self, s, cooldown);
+		// the swing lands only if the crosshair is really on them (aim) and the click is clean (hit chance)
+		boolean aimed = onTarget(self, t, piercing != null ? weaponReach : s.reach);
+		if (!aimed) stats.inc("aim_miss");
 		if (piercing != null) {
-			if (random.nextFloat() < s.hitChance) {
+			if (aimed && random.nextFloat() < s.hitChance) {
 				piercing.attack(self, EquipmentSlot.MAINHAND);
 				stats.inc("spear_jab");
 			} else {
@@ -465,7 +574,7 @@ public final class BotBrain {
 			return;
 		}
 		self.swing(InteractionHand.MAIN_HAND);
-		if (random.nextFloat() < s.hitChance) {
+		if (aimed && random.nextFloat() < s.hitChance) {
 			boolean crit = falling && charge > 0.9F && !self.isSprinting();
 			stats.inc("hit");
 			stats.add("hit_dist", reach);
@@ -477,7 +586,7 @@ public final class BotBrain {
 		}
 		if (self.isSprinting()) {
 			// alternate W-tap (release sprint) and S-tap (step back) like real players
-			if (s.wTap && random.nextFloat() < 0.6F) {
+			if (s.wTap && random.nextFloat() < 0.45F + 0.35F * s.utility) {
 				sprintResetPending = true;
 				stats.inc("w_tap");
 			} else if (s.spacing) {
@@ -727,13 +836,12 @@ public final class BotBrain {
 	/** Getting comboed and losing: put a block between us (UHC-style "block off"). */
 	private boolean blockOff(ServerLevel level, Mannequin self, BotSettings s, Player t) {
 		if (!s.blockOff || comboHits < 3 || self.getHealth() > self.getMaxHealth() * 0.5F || actionCooldown > 0) return false;
-		ItemStack blocks = findInHandsOrInv(self, s, st -> st.is(Items.COBBLESTONE) || st.is(Items.OBSIDIAN));
+		ItemStack blocks = findInHandsOrInv(self, s, st -> st.is(Items.COBBLESTONE) || st.is(Items.OBSIDIAN) || st.is(Items.OAK_PLANKS));
 		if (blocks.isEmpty()) return false;
 		Vec3 dir = t.position().subtract(self.position());
 		dir = new Vec3(dir.x, 0, dir.z).normalize();
 		BlockPos front = BlockPos.containing(self.position().add(dir.scale(1.2)));
-		BlockState state = (blocks.is(Items.OBSIDIAN) ? net.minecraft.world.level.block.Blocks.OBSIDIAN
-			: net.minecraft.world.level.block.Blocks.COBBLESTONE).defaultBlockState();
+		BlockState state = ((net.minecraft.world.item.BlockItem) blocks.getItem()).getBlock().defaultBlockState();
 		boolean placed = false;
 		for (BlockPos p : new BlockPos[]{front, front.above()}) {
 			if (place(level, self, p, state)) {

@@ -828,7 +828,10 @@ final class KitTactics {
 			setDraw.accept(0);
 			ItemStack bow = self.getMainHandItem();
 			if (!bow.is(Items.BOW)) return false;
-			ItemStack arrow = BotInventory.takeOne(s.inventory, st -> st.is(Items.ARROW));
+			// Infinity: a plain arrow is shot without using it up (vanilla rule), so a 1-arrow Infinity kit keeps firing
+			boolean infinity = Kits.hasEnch(bow, net.minecraft.world.item.enchantment.Enchantments.INFINITY);
+			ItemStack arrow = infinity && BotInventory.has(s.inventory, Items.ARROW) ? new ItemStack(Items.ARROW)
+				: BotInventory.takeOne(s.inventory, st -> st.is(Items.ARROW));
 			if (arrow.isEmpty()) return false;
 			float power = BowItem.getPowerForTime(drawn);
 			AbstractArrow a = ProjectileUtil.getMobArrow(self, arrow, power, bow);

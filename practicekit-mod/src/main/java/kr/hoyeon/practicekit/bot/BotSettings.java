@@ -109,10 +109,10 @@ public final class BotSettings {
 		this.level = lv;
 		float t = skill(lv);
 		this.reach = round2(2.8F + 0.2F * t);
-		this.hitChance = round2(0.72F + 0.28F * t);
-		this.turnSpeed = round2(20F + 160F * t);
-		this.reactionTicks = Math.round(8 * (1 - t)); // 6 ticks (300 ms, about the human average) at 0, none at 100
-		this.aimError = round2(6F * (1 - t));
+		this.hitChance = round2(0.70F + 0.26F * t); // clean clicks; never 100% (1.6)
+		this.turnSpeed = round2(30F + 50F * t); // max deg/tick: 42 at 0 .. 80 (1600 deg/s, a hard human flick) at 100
+		this.reactionTicks = Math.round(6.93F - 3.73F * t); // average: 6 ticks (300 ms) at 0, 3 ticks (150 ms, a fast human) at 100
+		this.aimError = round2(0.7F + 5.3F * (1 - t)); // some wobble even at 100
 		this.swingTiming = round2(0.85F + 0.15F * t);
 		this.sprint = true;
 		// techniques by tier band (tier-test videos and guides): the basics from 0, jump resets from HT5,
@@ -192,7 +192,7 @@ public final class BotSettings {
 		if (lv < 0) lv = 20;
 		BotSettings s = forLevel(lv);
 		s.kit = i.getStringOr("Kit", "diamond").toLowerCase(Locale.ROOT);
-		s.style = Kits.exists(s.kit) ? s.kit : i.getStringOr("Style", "diamond").toLowerCase(Locale.ROOT);
+		s.style = Kits.exists(s.kit) ? Kits.styleOf(s.kit) : i.getStringOr("Style", "diamond").toLowerCase(Locale.ROOT);
 		s.learn = i.getBooleanOr("Learn", true);
 		s.enabled = i.getBooleanOr("Enabled", true);
 		s.reach = clamp(i.getFloatOr("Reach", s.reach), 0.5F, 6.0F);
