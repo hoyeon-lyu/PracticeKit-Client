@@ -48,7 +48,7 @@ public final class Kits {
 		DESCRIPTIONS.put("elytra_mace", "겉날개 메이스 [MCPVP Mace + 겉날개, 폭죽 없음]: 일반 메이스 구성 + 겉날개·돌풍구 64 더 (돌풍구로 떠서 활공 급강하)");
 		DESCRIPTIONS.put("firework_mace", "폭죽 메이스 [MCPVP Mace + 겉날개 + 폭죽]: 일반 메이스 구성 + 겉날개·폭죽 64 (폭죽으로 올라가 활공 급강하)");
 		DESCRIPTIONS.put("spear_mace", "스피어 메이스 [MCPVP Spear]: 검·돌진 III 창·밀도 메이스·도끼, 돌풍구 256, 진주 64, 토템 2, 왼손 방패");
-		DESCRIPTIONS.put("tnt_cart", "카트 [MCPVP Cart]: TNT 수레 128·레일 192, 무한 활·관통 석궁 + 화살 128, 거미줄·판자·부싯돌, 토템 2(왼손), 진주 48");
+		DESCRIPTIONS.put("tnt_cart", "카트 [MCPVP Cart]: TNT 수레 8(한 칸에 1개씩, 겹쳐지지 않음)·레일 192, 무한 활·관통 석궁 + 화살 128, 거미줄·판자·부싯돌, 토템 2(왼손), 진주 48");
 		DESCRIPTIONS.put("creeper", "크리퍼 [MCPVP Creeper]: 크리퍼 알 128·부싯돌 2, 검·도끼, 거미줄 128, 진주 48, 토템 2, 왼손 방패");
 		DESCRIPTIONS.put("bow", "활 [MCPVP Bow]: 발사체 보호 II 철 + 힘 V·밀치기 II 활 + 화살 64");
 		DESCRIPTIONS.put("early_game", "얼리 게임 [MCPVP Early Game]: 철 장비, 활·석궁, 물 2·용암 1, 블록, 왼손 방패");
@@ -268,7 +268,7 @@ public final class Kits {
 				l.put(LOW + 8, st(Items.TOTEM_OF_UNDYING));
 				l.off(shield(e));
 			}
-			case "tnt_cart" -> { // MCPVP Cart: totem in the offhand, rails 192, carts 128, pearls 48, arrows 128
+			case "tnt_cart" -> { // MCPVP Cart: totem in the offhand, rails 192, 8 single TNT carts, pearls 48, arrows 128
 				armor(l, e, NETHERITE, Enchantments.PROTECTION, 4, true, 2, true, false);
 				l.row(0, netheriteSword(e), e.of(Items.BOW, Enchantments.POWER, 5, Enchantments.FLAME, 1, Enchantments.PUNCH, 2,
 						Enchantments.INFINITY, 1, Enchantments.UNBREAKING, 3),
@@ -281,8 +281,9 @@ public final class Kits {
 				l.row(MID, pot(Potions.STRONG_STRENGTH), pot(Potions.STRONG_STRENGTH), pot(Potions.STRONG_STRENGTH),
 					st(Items.ENDER_PEARL, 16), st(Items.EXPERIENCE_BOTTLE, 64), st(Items.RAIL, 64), pot(Potions.STRONG_SWIFTNESS),
 					pot(Potions.STRONG_SWIFTNESS), pot(Potions.STRONG_SWIFTNESS));
+				// the carts don't stack: one per slot, the rest of the top row
 				l.row(TOP, pot(Potions.STRONG_STRENGTH), pot(Potions.STRONG_SWIFTNESS), pot(Potions.LONG_FIRE_RESISTANCE),
-					pot(Potions.LONG_FIRE_RESISTANCE), pot(Potions.LONG_FIRE_RESISTANCE));
+					carts(), carts(), carts(), carts(), carts(), carts());
 				l.off(st(Items.TOTEM_OF_UNDYING));
 			}
 			case "creeper" -> { // MCPVP Creeper: eggs 128, cobweb 128, pearls 48, gapple 128, xp 128
@@ -378,10 +379,9 @@ public final class Kits {
 	}
 
 	/** TNT minecarts don't stack in vanilla; MCPVP hands them out in 64s, so this stack allows 64. */
+	/** One TNT minecart: they don't stack (1.9; before, the kit made them stack to 64, which the game never does). */
 	private static ItemStack carts() {
-		ItemStack c = new ItemStack(Items.TNT_MINECART, 64);
-		c.set(DataComponents.MAX_STACK_SIZE, 64);
-		return c;
+		return new ItemStack(Items.TNT_MINECART);
 	}
 
 	private static ItemStack netheriteSword(E e) {

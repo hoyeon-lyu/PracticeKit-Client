@@ -22,7 +22,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * /battlefield new &lt;type&gt; &lt;bot | player&gt; &lt;name&gt; [rounds wins]  - makes an arena in a new dimension
+ * /battlefield new &lt;type&gt; &lt;bot | player&gt; &lt;name&gt; [rounds wins [customkit [bot level]]]  - makes an arena in a new dimension
  *                                  (1.9: a series of up to `rounds` rounds, first to `wins` takes it)
  * /battlefield join &lt;name&gt; [saved kit]  - 1.9: bring a kit saved with /kit save (when the arena allows it)
  * /battlefield modify &lt;name&gt; &lt;rounds&gt; &lt;wins&gt; | customkit &lt;true|false&gt; | level &lt;bot level&gt; | map &lt;theme&gt;
@@ -52,10 +52,19 @@ public final class BattlefieldCommands {
 						})
 						// optional series rule: up to <rounds> rounds, first to <wins> takes it
 						.then(Commands.argument("name", StringArgumentType.word())
-							.executes(ctx -> create(ctx, 1, 1))
+							.executes(ctx -> create(ctx, 1, 1, true, null))
 							.then(Commands.argument("rounds", IntegerArgumentType.integer(1, 99))
 								.then(Commands.argument("wins", IntegerArgumentType.integer(1, 99))
-									.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins")))))))))
+									.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"), true, null))
+									// whether players may bring a kit saved with /kit save (default true)
+									.then(Commands.argument("customkit", BoolArgumentType.bool())
+										.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
+											BoolArgumentType.getBool(ctx, "customkit"), null))
+										// the bot's level (bot battles): 0-100 or a tier name
+										.then(Commands.argument("botlevel", StringArgumentType.word())
+											.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
+											.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
+												BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel")))))))))))
 			.then(Commands.literal("modify")
 				.then(Commands.argument("name", StringArgumentType.word())
 					.suggests(BattlefieldCommands::suggestOwned)
@@ -71,7 +80,7 @@ public final class BattlefieldCommands {
 							.executes(ctx -> modify(ctx, "level", StringArgumentType.getString(ctx, "level")))))
 					.then(Commands.literal("map")
 						.then(Commands.argument("map", StringArgumentType.word())
-							.suggests((c, b) -> SharedSuggestionProvider.suggest(Arena.Theme.NAMES, b))
+							.suggests((c, b) -> SharedSuggestionProvider.suggest(Wilds.allNames(), b))
 							.executes(ctx -> modify(ctx, "map", StringArgumentType.getString(ctx, "map")))))))
 			.then(Commands.literal("join")
 				// gone from the command list (and refused) while the player has already joined an arena
@@ -116,7 +125,8 @@ public final class BattlefieldCommands {
 		return Commands.LEVEL_GAMEMASTERS.check(src.permissions());
 	}
 
-	private static int create(CommandContext<CommandSourceStack> ctx, int rounds, int wins) throws CommandSyntaxException {
+	private static int create(CommandContext<CommandSourceStack> ctx, int rounds, int wins, boolean customKits, String levelText)
+			throws CommandSyntaxException {
 		CommandSourceStack src = ctx.getSource();
 		ServerPlayer owner = src.getPlayerOrException();
 		String type = StringArgumentType.getString(ctx, "type").toLowerCase(Locale.ROOT);
@@ -139,6 +149,18 @@ public final class BattlefieldCommands {
 			return 0;
 		}
 		if (!checkRule(src, rounds, wins)) return 0;
+		int botLevel = 50;
+		if (levelText != null) {
+			if (!opp.equalsIgnoreCase("bot")) {
+				src.sendFailure(Component.translatable("battlefield.practicekit.not_bot"));
+				return 0;
+			}
+			botLevel = BotSettings.parseLevel(levelText);
+			if (botLevel < 0) {
+				src.sendFailure(Component.translatable("command.practicekit.unknown_level", levelText));
+				return 0;
+			}
+		}
 		ServerPlayer opponent = null;
 		if (!opp.equalsIgnoreCase("bot")) {
 			opponent = src.getServer().getPlayerList().getPlayerByName(opp);
@@ -151,7 +173,7 @@ public final class BattlefieldCommands {
 				return 0;
 			}
 		}
-		Battlefield bf = Battlefields.create(name, type, owner, opponent, 50, rounds, wins);
+		Battlefield bf = Battlefields.create(name, type, owner, opponent, botLevel, rounds, wins, customKits);
 		src.sendSuccess(() -> Component.translatable("battlefield.practicekit.created", bf.name, type, bf.opponentLabel(),
 			rules(bf), bf.map, bf.name), false);
 		if (opponent != null) {
@@ -213,13 +235,14 @@ public final class BattlefieldCommands {
 				bf.botLevel = lv;
 			}
 			case "map" -> {
-				Arena.Theme t = Arena.Theme.byName(value);
-				if (t == null) {
-					src.sendFailure(Component.translatable("battlefield.practicekit.unknown_map", value, String.join(", ", Arena.Theme.NAMES)));
+				String m = value.toLowerCase(Locale.ROOT);
+				if (!Wilds.allNames().contains(m)) {
+					src.sendFailure(Component.translatable("battlefield.practicekit.unknown_map", value, String.join(", ", Wilds.allNames())));
 					return 0;
 				}
-				bf.map = t.id();
-				Battlefields.rebuild(bf);
+				bf.map = m;
+				src.sendSuccess(() -> Component.translatable("battlefield.practicekit.generating", bf.name, m), false);
+				Battlefields.rebuild(bf); // a new world for the new map
 			}
 			default -> {
 				return 0;

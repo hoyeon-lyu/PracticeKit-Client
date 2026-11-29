@@ -82,5 +82,6 @@
 	"battlefield.practicekit.custom_on": "커스텀 키트 허용",
 	"battlefield.practicekit.custom_off": "커스텀 키트 금지",
 	"battlefield.practicekit.custom_disabled": "대결장 '%s'는 커스텀 키트를 쓸 수 없습니다. 기본 %s 키트로 들어가려면 키트 이름 없이 /battlefield join 하세요.",
-	"battlefield.practicekit.kit_chosen": "키트 '%s'로 참가합니다."
+	"battlefield.practicekit.kit_chosen": "키트 '%s'로 참가합니다.",
+	"battlefield.practicekit.generating": "대결장 '%s'의 새 맵(%s)을 만드는 중... (자연 지형 생성, 몇 초 걸릴 수 있음)"
 }

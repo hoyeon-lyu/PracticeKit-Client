@@ -54,6 +54,9 @@ record Arena(int half, int height, int depth, Theme theme) {
 		}
 	}
 
+	/** The built arenas still offered next to the natural maps (1.9): the man-made ones. */
+	static final List<String> BUILT = List.of("colosseum", "castle", "tiles");
+
 	/** The theme a new arena gets: one that suits the kit, picked by the arena's name when several do. */
 	static Theme defaultTheme(String type, String name) {
 		Theme[] pool = switch (type) {

@@ -1,5 +1,9 @@
 package kr.hoyeon.practicekit.battlefield;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.decoration.Mannequin;
 import org.jspecify.annotations.Nullable;
@@ -34,7 +38,13 @@ public final class Battlefield {
 	int rounds = 1, winsNeeded = 1;
 	boolean customKits = true;     // players may bring a kit saved with /kit save: /battlefield join <name> <kit>
 	final Map<UUID, String> kits = new HashMap<>(); // the kit each joined player brought (runtime only)
-	String map;                    // arena theme (Arena.Theme id)
+	String map;                    // a natural map (Wilds) or a built arena (Arena.BUILT)
+	// 1.9 natural maps: the world's seed, which dimension generation is current (a map change makes a new one),
+	// the layout version of the saved data and the two spawns found in that world
+	long seed;
+	int dimGen;
+	@Nullable BlockPos spawnA, spawnB;
+	boolean needsNewWorld;        // loaded from an older version: the old dimension is replaced on first use
 
 	// ---- runtime only
 	final Set<UUID> joined = new LinkedHashSet<>(); // players who ran /battlefield join and are waiting or fighting
@@ -43,7 +53,9 @@ public final class Battlefield {
 	@Nullable Mannequin bot;
 	@Nullable String result;      // shown when the match ends
 	int roundNo, ownerRounds, opponentRounds; // the series in progress
+	@Nullable ResolvableProfile botSkin; // kept for every round of a series
 	boolean seriesOver;           // the round that just ended also ended the series
+	Set<Long> forced = new java.util.HashSet<>(), spawnChunks = new java.util.HashSet<>(); // natural maps: chunks kept loaded
 	@Nullable Boolean seriesOwnerTakes; // who took the series that just ended (null = a draw)
 
 	Battlefield(String name, String type, UUID owner, String ownerName, @Nullable UUID opponent, String opponentName, int botLevel) {
@@ -54,9 +66,29 @@ public final class Battlefield {
 		this.opponent = opponent;
 		this.opponentName = opponentName;
 		this.botLevel = botLevel;
-		this.map = Arena.defaultTheme(type, name).id();
+		this.map = Wilds.defaultMap(type, name);
+		this.seed = new java.util.Random().nextLong();
 	}
 
+	boolean natural() {
+		return Wilds.isNatural(map);
+	}
+
+	/** Where player i (0 = owner, 1 = opponent or bot) starts. */
+	Vec3 spawn(int i) {
+		if (!natural()) return arena().spawn(i);
+		BlockPos p = i == 0 ? spawnA : spawnB;
+		return p == null ? Vec3.ZERO : Vec3.atBottomCenterOf(p);
+	}
+
+	/** Facing the other spawn. */
+	float spawnYaw(int i) {
+		if (!natural()) return arena().spawnYaw(i);
+		Vec3 from = spawn(i), to = spawn(1 - i);
+		return (float) (Mth.atan2(to.z - from.z, to.x - from.x) * Mth.RAD_TO_DEG) - 90F;
+	}
+
+	/** The built arena (only for the built maps). */
 	Arena arena() {
 		Arena.Theme t = Arena.Theme.byName(map);
 		return Arena.of(type, t != null ? t : Arena.defaultTheme(type, name));
@@ -104,6 +136,11 @@ public final class Battlefield {
 		t.putInt("WinsNeeded", winsNeeded);
 		t.putBoolean("CustomKits", customKits);
 		t.putString("Map", map);
+		t.putInt("Layout", 2);
+		t.putLong("Seed", seed);
+		t.putInt("DimGen", dimGen);
+		if (spawnA != null) t.putLong("SpawnA", spawnA.asLong());
+		if (spawnB != null) t.putLong("SpawnB", spawnB.asLong());
 		return t;
 	}
 
@@ -121,7 +158,26 @@ public final class Battlefield {
 			bf.winsNeeded = Math.max(1, Math.min(bf.rounds, t.getIntOr("WinsNeeded", 1)));
 			bf.customKits = t.getBooleanOr("CustomKits", true);
 			String map = t.getStringOr("Map", "");
-			if (Arena.Theme.byName(map) != null) bf.map = map; // arenas from 1.8 keep the theme picked for them
+			bf.seed = t.getLongOr("Seed", bf.seed);
+			bf.dimGen = t.getIntOr("DimGen", 0);
+			if (t.getIntOr("Layout", 1) < 2) {
+				// before the natural maps: the themed built arenas become real worlds of the same kind
+				String now = switch (map) {
+					case "colosseum", "castle", "tiles" -> map;
+					case "meadow" -> "meadow";
+					case "desert" -> "desert";
+					case "snow" -> "snowy";
+					case "nether" -> "nether";
+					case "end" -> "end";
+					default -> bf.map;
+				};
+				bf.map = now;
+				bf.needsNewWorld = bf.natural();
+			} else {
+				if (Wilds.isNatural(map) || Arena.BUILT.contains(map)) bf.map = map;
+				if (t.contains("SpawnA")) bf.spawnA = BlockPos.of(t.getLongOr("SpawnA", 0));
+				if (t.contains("SpawnB")) bf.spawnB = BlockPos.of(t.getLongOr("SpawnB", 0));
+			}
 			return bf;
 		} catch (IllegalArgumentException e) { // a broken UUID: skip this entry
 			return null;

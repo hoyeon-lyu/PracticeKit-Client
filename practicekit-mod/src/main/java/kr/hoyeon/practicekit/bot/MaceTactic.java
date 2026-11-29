@@ -62,6 +62,11 @@ final class MaceTactic implements Tactic {
 		rocket = null;
 	}
 
+	/** Up in the air on purpose (wind charge jump, pearl catch, elytra): no fall saves meanwhile. */
+	boolean inAir() {
+		return airborne || gliding();
+	}
+
 	boolean gliding() {
 		return glide > 0;
 	}
@@ -233,7 +238,7 @@ final class MaceTactic implements Tactic {
 		boolean vertical = horiz < 6.5;
 		if (vertical) {
 			for (int dy = 3; dy <= 9; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) return false;
-			if (level.getRandom().nextFloat() > 0.35F) {
+			if (level.getRandom().nextFloat() > 0.35F + 0.3F * s.utility) {
 				catchCooldown = 20;
 				return false;
 			}
@@ -250,7 +255,7 @@ final class MaceTactic implements Tactic {
 		Compat.swing(self, InteractionHand.MAIN_HAND);
 		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
 		pearlAge = 0;
-		catchCooldown = 100;
+		catchCooldown = Math.round(50 + 90 * (1 - s.utility)); // 1.9: more often from the middle levels up (about 3-4 s at 50)
 		return true;
 	}
 

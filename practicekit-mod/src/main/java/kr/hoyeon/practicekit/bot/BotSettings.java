@@ -130,13 +130,15 @@ public final class BotSettings {
 		this.wTap = true;
 		this.useShield = true;
 		this.jumpCrits = true;
+		// 1.9: unlocked earlier (a level 50 bot fought like a beginner with pearls and wind charges); the pearl,
+		// wind charge and cobweb techniques in Mobility unlock at 25-55, all of them by 55
 		this.jumpReset = lv >= 10;
-		this.axeSwap = lv >= 20;
-		this.dodge = lv >= 25;
-		this.spacing = lv >= 30;
-		this.usePearls = lv >= 35;
-		this.hitSelect = lv >= 40;
-		this.blockOff = lv >= 50;
+		this.axeSwap = lv >= 15;
+		this.dodge = lv >= 20;
+		this.usePearls = lv >= 20;
+		this.spacing = lv >= 25;
+		this.hitSelect = lv >= 35;
+		this.blockOff = lv >= 45;
 		this.eatBelow = round2(8F + 6F * t);
 		this.actionDelay = Math.max(2, Math.round(7 - 5 * t)); // 2 ticks = 10 actions/s, about the fastest humans click
 		this.utility = round2(0.4F + 0.6F * t);

@@ -82,5 +82,6 @@
 	"battlefield.practicekit.custom_on": "custom kits allowed",
 	"battlefield.practicekit.custom_off": "custom kits off",
 	"battlefield.practicekit.custom_disabled": "Battlefield '%s' doesn't allow custom kits. Join without a kit name to use the default %s kit.",
-	"battlefield.practicekit.kit_chosen": "Joining with kit '%s'."
+	"battlefield.practicekit.kit_chosen": "Joining with kit '%s'.",
+	"battlefield.practicekit.generating": "Making the new map for '%s' (%s)... (generating natural terrain, may take a few seconds)"
 }

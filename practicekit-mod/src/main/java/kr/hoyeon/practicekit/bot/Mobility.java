@@ -1,0 +1,265 @@
+package kr.hoyeon.practicekit.bot;
+
+import kr.hoyeon.practicekit.bot.nav.Nav;
+import kr.hoyeon.practicekit.compat.Compat;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.decoration.Mannequin;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Pearl, wind charge and cobweb techniques for every kit that carries those items (1.9). Collected from PvP
+ * technique guides (Minecraft Wiki PvP tutorial terms, mace and UHC guides, crystal guides) and checked against
+ * what the bot already did; these are the ones it lacked:
+ * <ul>
+ * <li>Wind charge knock-up: a wind charge at the enemy's feet throws them into the air while our hit recharges,
+ * so the next hit lands on a falling target (and they can't strafe meanwhile).</li>
+ * <li>Wind charge escape: low and being hit, a burst between us and the enemy throws us up and away to heal.</li>
+ * <li>Wind charge / pearl landing: falling far with no smash to land, a wind burst under the feet (or a pearl
+ * thrown straight down) cancels the fall damage, as it does for players.</li>
+ * <li>Pearl out after a pop ("pop, pearl out, rebuff, reset"): right after a totem pops, pearl away to heal.</li>
+ * <li>Pearl in / flank pearl: from 8 blocks (12 before), and at higher levels landing beside or behind the enemy
+ * instead of in front of them.</li>
+ * <li>Double-handing (crystal): about to die twice in a row, a second totem goes into the main hand.</li>
+ * <li>Basic web: an enemy sprinting in gets a cobweb on the floor in front of them (UHC, SMP, cart, creeper).</li>
+ * <li>Web bubbling: cobwebs between us and the enemy before eating or drinking.</li>
+ * </ul>
+ * Level gates and rates: everything is on by level 50; rates grow with the level's utility value.
+ */
+final class Mobility {
+	private int windCooldown, webCooldown, dHandTicks, fallSaveTicks;
+	private int hurtCount, hurtWindow, lastHurtTime;
+
+	/** Runs before the kit tactic. Returns true when it used the tick. */
+	boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		if (windCooldown > 0) windCooldown--;
+		if (webCooldown > 0) webCooldown--;
+		// hits taken in the last two seconds (being comboed)
+		if (self.hurtTime > lastHurtTime) {
+			hurtCount++;
+			hurtWindow = 40;
+		}
+		lastHurtTime = self.hurtTime;
+		if (hurtWindow > 0 && --hurtWindow == 0) hurtCount = 0;
+
+		// a wind burst under the feet cancels the fall (players get this from the game; the bot emulates it)
+		if (fallSaveTicks > 0) {
+			fallSaveTicks--;
+			if (self.getDeltaMovement().y > 0) {
+				self.resetFallDistance();
+				fallSaveTicks = 0;
+			}
+		}
+		if (fallSave(b, level, self, s, t)) return true;
+		if (dHand(b, self, s, t, dist)) return true;
+		if (pearlAfterPop(b, level, self, s, t, dist)) return true;
+		if (windEscape(b, level, self, s, t, dist)) return true;
+		if (windKnockup(b, level, self, s, t, dist)) return true;
+		if (basicWeb(b, level, self, s, t, dist)) return true;
+		return pearlIn(b, level, self, s, t, dist);
+	}
+
+	private boolean busyInAir(BotBrain b) {
+		return b.tactic() instanceof MaceTactic m && m.inAir();
+	}
+
+	// ------------------------------------------------------------------ falling
+
+	private boolean fallSave(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+		if (s.level < 25 || self.onGround() || self.isInWater() || self.fallDistance < 6 || self.getDeltaMovement().y > -0.5) return false;
+		// a mace drop onto the enemy is the point of falling: leave it alone
+		if (self.getMainHandItem().is(Items.MACE) && horiz(self, t) < 4) return false;
+		if (busyInAir(b) && horiz(self, t) < 6) return false;
+		// ground close below?
+		BlockPos ground = null;
+		for (int dy = 1; dy <= 4; dy++) {
+			BlockPos p = self.blockPosition().below(dy);
+			if (Nav.solid(level, p)) {
+				ground = p;
+				break;
+			}
+		}
+		if (ground == null) return false;
+		if (windCooldown <= 0 && BotInventory.has(s.inventory, Items.WIND_CHARGE)) {
+			burst(level, self, s, new Vec3(self.getX(), ground.getY() + 1.6, self.getZ()), new Vec3(0, -1, 0));
+			fallSaveTicks = 6;
+			windCooldown = 10;
+			b.stats.inc("wind_fall_save");
+			return true;
+		}
+		if (b.pearlCooldown <= 0 && BotInventory.has(s.inventory, Items.ENDER_PEARL)) {
+			// a pearl thrown straight down lands at once; the teleport resets the fall
+			ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
+			float op = self.getXRot();
+			self.setXRot(90F);
+			Projectile.spawnProjectileFromRotation(ThrownEnderpearl::new, level, one, self, 0F, 1.5F, 0F);
+			self.setXRot(op);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
+			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
+			b.pearlCooldown = 20;
+			b.stats.inc("pearl_clutch");
+			return true;
+		}
+		return false;
+	}
+
+	// ------------------------------------------------------------------ totems
+
+	/** Crystal: very low with crystals or anchors going off, a second totem in the main hand for a few ticks. */
+	private boolean dHand(BotBrain b, Mannequin self, BotSettings s, Player t, double dist) {
+		if (!"crystal".equals(s.style) || s.level < 55) return false;
+		if (dHandTicks > 0) {
+			dHandTicks--;
+			if (self.getMainHandItem().is(Items.TOTEM_OF_UNDYING)) return true;
+		}
+		float hp = self.getHealth() + self.getAbsorptionAmount();
+		boolean pressure = dist < 6 && b.popTicks() < 60; // a pop just now, and they're still on us
+		if (hp > 6F || !pressure || BotInventory.count(s.inventory, st -> st.is(Items.TOTEM_OF_UNDYING)) < 1) return false;
+		if (!self.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) return false; // the offhand one comes first
+		if (BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.TOTEM_OF_UNDYING))) {
+			dHandTicks = 12;
+			b.stats.inc("d_hand");
+			return true;
+		}
+		return false;
+	}
+
+	/** "Pop, pearl out, rebuff, reset": right after a totem pops with the enemy close, pearl away to heal. */
+	private boolean pearlAfterPop(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		if (s.level < 30 || b.popTicks() > 4 || dist > 6 || !s.usePearls) return false;
+		if (level.getRandom().nextFloat() > 0.3F + 0.6F * s.utility) return false;
+		if (b.pearlAway(level, self, s, t)) {
+			b.stats.inc("pearl_after_pop");
+			return true;
+		}
+		return false;
+	}
+
+	// ------------------------------------------------------------------ wind charges
+
+	/** Low or being comboed: a burst between us and the enemy throws us up and away. */
+	private boolean windEscape(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		if (s.level < 35 || windCooldown > 0 || dist > 4 || !self.onGround() || !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		boolean low = self.getHealth() <= self.getMaxHealth() * 0.4F;
+		boolean comboed = hurtCount >= 3 && self.getHealth() <= self.getMaxHealth() * 0.6F;
+		if (!low && !comboed) return false;
+		if (level.getRandom().nextFloat() > 0.2F + 0.6F * s.utility) {
+			windCooldown = 20;
+			return false;
+		}
+		Vec3 toward = t.position().subtract(self.position());
+		toward = new Vec3(toward.x, 0, toward.z).normalize();
+		// the burst goes off just in front of our feet, toward the enemy: it pushes us back and up
+		burst(level, self, s, self.position().add(toward.scale(0.7)).add(0, 0.6, 0), new Vec3(0, -1, 0));
+		fallSaveTicks = 30;
+		windCooldown = 80;
+		hurtCount = 0;
+		b.stats.inc("wind_escape");
+		return true;
+	}
+
+	/** Our hit is recharging and they stand close: a wind charge at their feet throws them up. */
+	private boolean windKnockup(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		if (s.level < 30 || windCooldown > 0 || dist < 2.0 || dist > 4.5 || !t.onGround() || busyInAir(b)) return false;
+		if (!BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		int cooldown = BotBrain.cooldownTicks(self);
+		if (b.ticksSinceAttack >= cooldown * 0.6F || !self.hasLineOfSight(t)) return false;
+		if (level.getRandom().nextFloat() > 0.04F + 0.1F * s.utility) return false;
+		burst(level, self, s, t.position().add(0, 0.5, 0), new Vec3(0, -1, 0));
+		windCooldown = 70 + level.getRandom().nextInt(40);
+		b.stats.inc("wind_knockup");
+		return true;
+	}
+
+	/** A thrown wind charge that bursts at `at` (spawned right above it, flying in `dir`). */
+	private static void burst(ServerLevel level, Mannequin self, BotSettings s, Vec3 at, Vec3 dir) {
+		if (BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) != 1) return;
+		WindCharge w = new WindCharge(level, at.x, at.y, at.z, dir.scale(0.6));
+		w.setOwner(self);
+		level.addFreshEntity(w);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
+		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_THROW, SoundSource.NEUTRAL, 0.5F, 0.6F);
+	}
+
+	// ------------------------------------------------------------------ cobwebs
+
+	/** The enemy sprints in on the ground: a cobweb on the floor in front of them sets up a crit trade we win. */
+	private boolean basicWeb(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		if (s.level < 40 || webCooldown > 0 || dist < 2.2 || dist > 4.5 || !t.onGround() || !t.isSprinting()) return false;
+		if (!BotInventory.has(s.inventory, Items.COBWEB)) return false;
+		Vec3 v = t.getDeltaMovement();
+		Vec3 toUs = self.position().subtract(t.position());
+		if (v.x * toUs.x + v.z * toUs.z <= 0) return false; // not coming at us
+		if (level.getRandom().nextFloat() > 0.05F + 0.15F * s.utility) return false;
+		Vec3 dir = new Vec3(toUs.x, 0, toUs.z).normalize();
+		BlockPos spot = BlockPos.containing(t.position().add(dir.scale(1.0)));
+		if (spot.closerThan(self.blockPosition(), 1.2) || !Nav.solid(level, spot.below())) return false;
+		if (BotBrain.place(level, self, spot, Blocks.COBWEB.defaultBlockState())) {
+			BotInventory.remove(s.inventory, Items.COBWEB, 1);
+			webCooldown = 160;
+			b.stats.inc("basic_web");
+			return true;
+		}
+		return false;
+	}
+
+	/** Before eating or drinking with the enemy close: cobwebs between us (web bubbling). */
+	boolean bubble(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+		if (s.level < 40 || t == null || self.distanceTo(t) > 4.5 || !BotInventory.has(s.inventory, Items.COBWEB)) return false;
+		Vec3 toward = t.position().subtract(self.position());
+		toward = new Vec3(toward.x, 0, toward.z).normalize();
+		Vec3 side = new Vec3(-toward.z, 0, toward.x);
+		boolean placed = false;
+		for (Vec3 off : new Vec3[]{toward, toward.add(side.scale(0.8)), toward.add(side.scale(-0.8))}) {
+			if (!BotInventory.has(s.inventory, Items.COBWEB)) break;
+			BlockPos spot = BlockPos.containing(self.position().add(off.scale(1.2)));
+			if (spot.equals(self.blockPosition()) || !Nav.solid(level, spot.below())) continue;
+			if (BotBrain.place(level, self, spot, Blocks.COBWEB.defaultBlockState())) {
+				BotInventory.remove(s.inventory, Items.COBWEB, 1);
+				placed = true;
+			}
+		}
+		if (placed) b.stats.inc("web_bubble");
+		return placed;
+	}
+
+	// ------------------------------------------------------------------ pearls
+
+	/** Pearl in from 8 blocks (12 before 1.9); from level 40 often beside or behind them rather than in front. */
+	private boolean pearlIn(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		double min = s.level >= 40 ? 8 : 12;
+		if (dist <= min || dist > 45 || !s.usePearls || !t.onGround()) return false;
+		Vec3 to = t.position();
+		if (s.level >= 40 && level.getRandom().nextFloat() < 0.5F) {
+			// beside or behind: they have to turn round before they can hit
+			Vec3 look = t.getLookAngle();
+			Vec3 back = new Vec3(-look.x, 0, -look.z).normalize();
+			Vec3 side = new Vec3(-back.z, 0, back.x).scale(level.getRandom().nextBoolean() ? 1 : -1);
+			Vec3 flank = to.add(back.scale(2.2)).add(side.scale(1.5));
+			BlockPos p = BlockPos.containing(flank);
+			if (Nav.solid(level, p.below()) && !Nav.solid(level, p) && !Nav.solid(level, p.above())) {
+				if (b.pearl(level, self, s, flank, dist)) {
+					b.stats.inc("pearl_flank");
+					return true;
+				}
+			}
+		}
+		return b.pearl(level, self, s, to, dist);
+	}
+
+	private static double horiz(Mannequin self, Player t) {
+		double dx = t.getX() - self.getX(), dz = t.getZ() - self.getZ();
+		return Math.sqrt(dx * dx + dz * dz);
+	}
+}

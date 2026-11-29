@@ -30,6 +30,15 @@ final class BowUse {
 		int drawn = drawCounter.getAsInt();
 		int need = 20 - Math.round(6 * s.utility);
 		if (drawn < need || !release) return true;
+		// 1.9 jump shot (UHC guides): jump with the bow drawn and let go at the top of the jump
+		if (s.level >= 40) {
+			if (self.onGround() && drawn == need && self.getRandom().nextFloat() < 0.25F + 0.4F * s.utility) {
+				self.setJumping(true);
+				b.stats.inc("jump_shot");
+				return true;
+			}
+			if (!self.onGround() && self.getDeltaMovement().y > 0.05 && drawn < need + 12) return true;
+		}
 		return release(b, level, self, s, at, drawn, setDraw);
 	}
 

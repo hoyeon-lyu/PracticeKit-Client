@@ -54,6 +54,7 @@ import java.util.function.Consumer;
 public final class BotBrain {
 	final Walker walker = new Walker();
 	public final BotStats stats = new BotStats();
+	final Mobility mobility = new Mobility(); // 1.9: pearl, wind charge and cobweb techniques for every kit
 	final Farming farming = new Farming();
 	private Player target;
 	private int reactionLeft;
@@ -192,7 +193,7 @@ public final class BotBrain {
 		if (heal(level, self, s, dist)) return;
 		if (escape(level, self, s, target, dist)) return;
 		if (buffs(level, self, s)) return;
-		if (dist > 12 && pearl(level, self, s, target.position(), dist)) return;
+		if (mobility.tick(this, level, self, s, target, dist)) return;
 		if (tactic.tick(this, level, self, s, target, dist)) return;
 		holdWeapon(self, s);
 		melee(level, self, s, target, dist, true);
@@ -419,6 +420,7 @@ public final class BotBrain {
 	/** Holds the kit's main weapon unless it already holds a weapon. */
 	void holdWeapon(Mannequin self, BotSettings s) {
 		ItemStack main = self.getMainHandItem();
+		if (main.is(Items.SHIELD) && self.isUsingItem()) return; // blocking with a main-hand shield right now
 		if (Kits.isPrimaryWeapon(s.weaponKit(), main)) return;
 		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> Kits.isPrimaryWeapon(s.weaponKit(), st))) {
 			// kit has no weapon: anything sword- or axe-like, else empty hand
@@ -563,22 +565,16 @@ public final class BotBrain {
 			}
 			sprintResetPending = false;
 			// shield: only up while they hold a charged hit and we can't hit yet; never against a charged axe
-			boolean hasShield = self.getOffhandItem().is(Items.SHIELD);
+			boolean hasShield = self.getOffhandItem().is(Items.SHIELD) || BotInventory.has(s.inventory, Items.SHIELD);
 			boolean axeThreat = t.getMainHandItem().is(ItemTags.AXES) && targetCharged && s.utility >= 0.7F;
 			boolean threat = targetCharged && reach < 4.0;
 			// a drawn bow at range: keep moving and put the shield up before the shot comes
 			boolean bowThreat = t.isUsingItem() && (t.getUseItem().is(Items.BOW) || t.getUseItem().is(Items.CROSSBOW))
 				&& dist > 4.5 && t.getTicksUsingItem() > 8 && self.hasLineOfSight(t);
 			if (s.useShield && hasShield && bowThreat) {
-				if (!self.isUsingItem()) {
-					self.startUsingItem(InteractionHand.OFF_HAND);
-					stats.inc("shield_vs_bow");
-				}
+				if (!self.isUsingItem() && raiseShield(self, s)) stats.inc("shield_vs_bow");
 			} else if (s.useShield && hasShield && !ready && threat && !axeThreat && needTicks - ticksSinceAttack > 2) {
-				if (!self.isUsingItem()) {
-					self.startUsingItem(InteractionHand.OFF_HAND);
-					stats.inc("shield");
-				}
+				if (!self.isUsingItem() && raiseShield(self, s)) stats.inc("shield");
 			} else {
 				stopShield(self);
 			}
@@ -1066,6 +1062,7 @@ public final class BotBrain {
 			return true;
 		}
 		if (self.getHealth() <= s.eatBelow && (BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE))) {
+			if (target != null) mobility.bubble(this, level, self, s, target); // cobwebs between us first
 			startEating(self, s);
 			retreat(self);
 			return true;
@@ -1082,6 +1079,12 @@ public final class BotBrain {
 		boolean canHeal = BotInventory.count(s.inventory, st -> st.is(Items.SPLASH_POTION)) > 0
 			|| BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE);
 		if (!canHeal) return false;
+		return pearlAway(level, self, s, t);
+	}
+
+	/** Throws a pearl 14 blocks away from the enemy onto standable ground (straight back, or angled off). */
+	boolean pearlAway(ServerLevel level, Mannequin self, BotSettings s, Player t) {
+		if (!s.usePearls || pearlCooldown > 0 || !BotInventory.has(s.inventory, Items.ENDER_PEARL)) return false;
 		Vec3 away = self.position().subtract(t.position());
 		away = new Vec3(away.x, 0, away.z).normalize();
 		for (double turn : new double[]{0, 0.6, -0.6, 1.1, -1.1}) {
@@ -1205,9 +1208,10 @@ public final class BotBrain {
 	}
 
 	/**
-	 * Offhand: totem or shield. Kits without a shield keep a totem in the offhand at all times. Kits with both
-	 * hold the shield while healthy and switch to a totem in danger (health + absorption at most 12, or within
-	 * 5 s of a pop), switching back once at 16 or more. Explosive styles always hold the totem. The swap takes
+	 * Offhand: totem or shield. Since 1.9 the totem is always in the offhand while the bot has totems (before,
+	 * kits with a shield held the shield and only switched to a totem in danger, so a burst of damage from above
+	 * 12 health killed the bot without a pop); the shield is raised from the main hand meanwhile, and moves to the
+	 * offhand once the last totem is gone. The swap takes
 	 * the 1.3 timing on the same skill curve: 5 ticks at level 0 down to 2 ticks from level 61.
 	 */
 	private void keepTotem(Mannequin self, BotSettings s) {
@@ -1222,11 +1226,10 @@ public final class BotBrain {
 		boolean spare = BotInventory.has(s.inventory, Items.TOTEM_OF_UNDYING);
 		boolean shieldSpare = BotInventory.has(s.inventory, Items.SHIELD);
 		boolean shieldKit = off.is(Items.SHIELD) || shieldSpare;
-		float hp = self.getHealth() + self.getAbsorptionAmount();
-		boolean danger = popTicks < 100 || hp <= (inHand ? 15.99F : 12F);
-		boolean wantTotem = !shieldKit || explosive(s.style) || danger;
+		// 1.9: a totem stays in the offhand as long as there are totems (the shield is used from the main hand
+		// meanwhile); only once they are all gone does the shield take the offhand
 		Item want;
-		if (wantTotem && (inHand || spare)) want = Items.TOTEM_OF_UNDYING;
+		if (inHand || spare) want = Items.TOTEM_OF_UNDYING;
 		else if (shieldKit) want = Items.SHIELD;
 		else want = null;
 		if (want == null || off.is(want)) {
@@ -1337,13 +1340,37 @@ public final class BotBrain {
 	}
 
 	static void stopShield(Mannequin self) {
-		if (self.isUsingItem() && self.getUsedItemHand() == InteractionHand.OFF_HAND && self.getOffhandItem().is(Items.SHIELD)) {
-			self.stopUsingItem();
+		if (self.isUsingItem() && self.getUseItem().is(Items.SHIELD)) self.stopUsingItem();
+	}
+
+	/**
+	 * Puts the shield up. With a totem in the offhand (1.9: the totem stays there as long as there are totems) the
+	 * shield comes from the hotbar into the main hand, like players who block with a main-hand shield; the weapon
+	 * goes back in as soon as the shield is lowered. Without totems the shield lives in the offhand as before.
+	 */
+	boolean raiseShield(Mannequin self, BotSettings s) {
+		if (self.getOffhandItem().is(Items.SHIELD)) {
+			self.startUsingItem(InteractionHand.OFF_HAND);
+			return true;
 		}
+		if (!self.getMainHandItem().is(Items.SHIELD)
+			&& !BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.SHIELD))) return false;
+		self.startUsingItem(InteractionHand.MAIN_HAND);
+		stats.inc("shield_main_hand");
+		return true;
 	}
 
 	public Player target() {
 		return target;
+	}
+
+	KitTactics.Tactic tactic() {
+		return tactic;
+	}
+
+	/** Ticks since the last totem pop (1000 = long ago). */
+	int popTicks() {
+		return popTicks;
 	}
 
 	/** Human-readable state for /practicebot list. */

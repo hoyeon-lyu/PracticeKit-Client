@@ -10,6 +10,8 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -97,12 +99,13 @@ public final class Battlefields {
 
 	// ------------------------------------------------------------------ lookup
 
-	static boolean isArenaDimension(Identifier id) {
+	public static boolean isArenaDimension(Identifier id) {
 		return id.getNamespace().equals(NAMESPACE) && id.getPath().startsWith(DIM_PREFIX);
 	}
 
-	static Identifier dimensionId(String name) {
-		return Identifier.fromNamespaceAndPath(NAMESPACE, DIM_PREFIX + name);
+	static Identifier dimensionId(Battlefield bf) {
+		// a map change makes a fresh world under a new id (1.9); the first one keeps the 1.8 id
+		return Identifier.fromNamespaceAndPath(NAMESPACE, DIM_PREFIX + bf.name + (bf.dimGen == 0 ? "" : "_" + bf.dimGen));
 	}
 
 	static @Nullable Battlefield get(String name) {
@@ -163,7 +166,11 @@ public final class Battlefields {
 				if (bf == null || ALL.containsKey(bf.name)) continue;
 				ALL.put(bf.name, bf);
 				// no match survives a restart; chunks force-loaded by a match cut short by a crash are let go
-				bf.arena().forceLoad(openLevel(bf), false);
+				// an arena from 1.8 becomes a natural world of the same kind on its first match (not here: generating
+				// a world takes seconds and would hold up opening the save)
+				if (bf.needsNewWorld) continue;
+				if (!bf.natural()) bf.arena().forceLoad(openLevel(bf), false);
+				else openLevel(bf);
 			}
 		} catch (IOException | RuntimeException e) {
 			s.sendSystemMessage(Component.literal("[PracticeKit] battlefields.dat could not be read: " + e));
@@ -187,12 +194,21 @@ public final class Battlefields {
 		}
 	}
 
-	/** Opens (or re-opens after a restart) the arena's own dimension: an empty void world, always noon, no mobs. */
+	/**
+	 * Opens (or re-opens after a restart) the battlefield's own dimension, always noon, no mob spawning: a natural
+	 * world (1.9) or an empty void world for the built arenas.
+	 */
 	private static ServerLevel openLevel(Battlefield bf) {
 		MinecraftServer s = java.util.Objects.requireNonNull(server);
-		RuntimeLevelConfig cfg = new RuntimeLevelConfig()
-			.setDimensionType(Fantasy.DEFAULT_OVERWORLD_DIM_TYPE)
-			.setGenerator(new VoidChunkGenerator(s))
+		RuntimeLevelConfig cfg = new RuntimeLevelConfig();
+		if (bf.natural()) {
+			// 1.9: a real world from Minecraft's own generator, seeded per battlefield
+			Wilds.Spec spec = Wilds.MAPS.get(bf.map);
+			cfg.setDimensionType(Wilds.dimensionType(spec)).setGenerator(Wilds.generator(s, spec)).setSeed(bf.seed);
+		} else {
+			cfg.setDimensionType(Fantasy.DEFAULT_OVERWORLD_DIM_TYPE).setGenerator(new VoidChunkGenerator(s));
+		}
+		cfg
 			.setClockTime(net.minecraft.world.clock.WorldClocks.OVERWORLD, 6000, true) // the clock this dimension type runs on: noon, stopped
 			.setShouldTickTime(false)
 			.setDifficulty(Difficulty.NORMAL)
@@ -203,38 +219,62 @@ public final class Battlefields {
 			.setGameRule(GameRules.SPAWN_PATROLS, false)
 			.setGameRule(GameRules.SPAWN_WANDERING_TRADERS, false)
 			.setGameRule(GameRules.SPAWN_WARDENS, false);
-		RuntimeLevelHandle h = Fantasy.get(s).getOrOpenPersistentLevel(dimensionId(bf.name), cfg);
+		RuntimeLevelHandle h = Fantasy.get(s).getOrOpenPersistentLevel(dimensionId(bf), cfg);
 		LEVELS.put(bf.name, h);
 		return h.asLevel();
 	}
 
 	static Battlefield create(String name, String type, ServerPlayer owner, @Nullable ServerPlayer opponent, int botLevel,
-							  int rounds, int winsNeeded) {
+							  int rounds, int winsNeeded, boolean customKits) {
 		Battlefield bf = new Battlefield(name, type, owner.getUUID(), owner.getName().getString(),
 			opponent == null ? null : opponent.getUUID(), opponent == null ? "bot" : opponent.getName().getString(), botLevel);
 		bf.rounds = rounds;
 		bf.winsNeeded = winsNeeded;
+		bf.customKits = customKits;
 		ServerLevel level = openLevel(bf);
-		bf.arena().build(level);
+		prepare(bf, level);
 		ALL.put(name, bf);
 		save();
 		return bf;
 	}
 
-	/** Rebuilds the arena after its theme changed (/battlefield modify ... map). */
+	/** After /battlefield modify ... map: the old dimension goes, a new one is made for the new map. */
 	static void rebuild(Battlefield bf) {
-		ServerLevel level = level(bf);
-		if (level != null) {
-			clearEntities(level);
-			bf.arena().build(level);
-		}
+		newWorld(bf);
 		save();
+	}
+
+	/** Deletes the battlefield's dimension and opens a fresh one (new seed) for its current map. */
+	private static void newWorld(Battlefield bf) {
+		RuntimeLevelHandle old = LEVELS.remove(bf.name);
+		if (old == null) {
+			openLevel(bf); // the old dimension of a battlefield from an older version: open it to delete it
+			old = LEVELS.remove(bf.name);
+		}
+		if (old != null) old.delete();
+		bf.dimGen++;
+		bf.seed = new java.util.Random().nextLong();
+		bf.spawnA = bf.spawnB = null;
+		bf.needsNewWorld = false;
+		prepare(bf, openLevel(bf));
+	}
+
+	/** Builds the built arena, or finds the centre, border and spawns in a natural world (generating that part). */
+	private static void prepare(Battlefield bf, ServerLevel level) {
+		long t0 = System.nanoTime();
+		if (bf.natural()) Wilds.prepare(level, bf);
+		else bf.arena().build(level);
+		PracticeKit.LOGGER.info("Battlefield {}: map {} ready in {} ms", bf.name, bf.map, (System.nanoTime() - t0) / 1_000_000);
 	}
 
 	/** Stops a match without a result (everyone goes back at once), then deletes the dimension and its files. */
 	static void delete(Battlefield bf) {
 		abort(bf);
 		RuntimeLevelHandle h = LEVELS.remove(bf.name);
+		if (h == null) { // never opened this session (an arena from 1.8 waiting for its new world): open it to delete it
+			openLevel(bf);
+			h = LEVELS.remove(bf.name);
+		}
 		ALL.remove(bf.name);
 		save();
 		if (h != null) h.delete(); // Fantasy also moves anybody still inside to the world spawn
@@ -280,6 +320,7 @@ public final class Battlefields {
 	}
 
 	private static void start(Battlefield bf) {
+		if (bf.needsNewWorld) newWorld(bf); // first match of an arena from 1.8: its natural world is made now
 		ServerLevel level = level(bf);
 		if (level == null) return;
 		List<ServerPlayer> players = new ArrayList<>();
@@ -306,6 +347,7 @@ public final class Battlefields {
 			}
 		}
 		bf.roundNo = 0;
+		bf.botSkin = null; // a new series picks a new skin
 		bf.ownerRounds = 0;
 		bf.opponentRounds = 0;
 		for (ServerPlayer p : players) refreshCommands(p);
@@ -326,19 +368,29 @@ public final class Battlefields {
 			players.add(p);
 		}
 		bf.roundNo++;
-		Arena arena = bf.arena();
-		arena.forceLoad(level, true); // the whole arena stays loaded: a bot far from the player must not unload
-		clearEntities(level);
 		long t0 = System.nanoTime();
-		int changed = arena.build(level);
-		PracticeKit.LOGGER.info("Battlefield {} round {}: arena rebuilt ({} blocks, {} ms)", bf.name, bf.roundNo, changed,
+		int changed;
+		if (bf.natural()) {
+			if (bf.spawnA == null || bf.spawnB == null) Wilds.prepare(level, bf);
+			// put back whatever the last round broke, placed or burnt, then keep recording
+			changed = ChangeLog.restore(level);
+			ChangeLog.start(level);
+			forceAround(bf, level, bf.spawn(0), bf.spawn(1));
+			clearEntities(level);
+		} else {
+			Arena arena = bf.arena();
+			arena.forceLoad(level, true); // the whole arena stays loaded: a bot far from the player must not unload
+			clearEntities(level);
+			changed = arena.build(level);
+		}
+		PracticeKit.LOGGER.info("Battlefield {} round {}: map reset ({} blocks, {} ms)", bf.name, bf.roundNo, changed,
 			(System.nanoTime() - t0) / 1_000_000);
 		for (int i = 0; i < players.size(); i++) {
 			ServerPlayer p = players.get(i);
-			Vec3 at = arena.spawn(i);
+			Vec3 at = bf.spawn(i);
 			p.stopUsingItem();
 			p.setGameMode(GameType.SURVIVAL);
-			p.teleportTo(level, at.x, at.y, at.z, Set.of(), arena.spawnYaw(i), 0F, true);
+			p.teleportTo(level, at.x, at.y, at.z, Set.of(), bf.spawnYaw(i), 0F, true);
 			resetBody(p);
 			p.setExperienceLevels(0); // the arena kit's own XP bottles only (the player's levels come back afterwards)
 			p.experienceProgress = 0F;
@@ -346,7 +398,7 @@ public final class Battlefields {
 			if (!giveKit(bf, level, p)) return;
 		}
 		if (bf.bot != null) bf.bot.discard();
-		bf.bot = bf.isBotBattle() ? spawnBot(bf, level, arena) : null;
+		bf.bot = bf.isBotBattle() ? spawnBot(bf, level) : null;
 		bf.phase = Battlefield.Phase.COUNTDOWN;
 		bf.timer = COUNTDOWN_TICKS;
 		bf.result = null;
@@ -392,13 +444,13 @@ public final class Battlefields {
 		p.getFoodData().setSaturation(5F);
 	}
 
-	private static Mannequin spawnBot(Battlefield bf, ServerLevel level, Arena arena) {
+	private static Mannequin spawnBot(Battlefield bf, ServerLevel level) {
 		Mannequin bot = EntityTypes.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
 		if (bot == null) return null;
-		Vec3 at = arena.spawn(1);
-		bot.snapTo(at.x, at.y, at.z, arena.spawnYaw(1), 0F);
-		bot.setYHeadRot(arena.spawnYaw(1));
-		bot.setYBodyRot(arena.spawnYaw(1));
+		Vec3 at = bf.spawn(1);
+		bot.snapTo(at.x, at.y, at.z, bf.spawnYaw(1), 0F);
+		bot.setYHeadRot(bf.spawnYaw(1));
+		bot.setYBodyRot(bf.spawnYaw(1));
 		BotSettings s = BotSettings.forLevel(bf.botLevel);
 		boolean custom = false;
 		String kit = kitOf(bf, bf.owner); // the bot fights with the same kit as the player
@@ -411,16 +463,41 @@ public final class Battlefields {
 			}
 		}
 		if (!custom) Kits.apply(level, bot, s, bf.type);
-		s.followRange = 128F;  // the whole arena is the fight: never wander off to farm a tracker
+		s.followRange = 4096F; // the whole battlefield is the fight: never wander off to farm a tracker
 		s.enabled = false;     // frozen until the countdown ends
 		((PracticeBotHolder) bot).practicekit$setSettings(s);
 		bot.setCustomName(Component.literal("PvP Bot [Lv" + bf.botLevel + " " + (kit != null ? kit : bf.type) + "]"));
 		bot.setCustomNameVisible(true);
 		bot.addTag(BOT_TAG);
 		level.addFreshEntity(bot);
-		MinecraftServer s0 = level.getServer();
-		Skins.apply(s0, s0.createCommandSourceStack().withSuppressedOutput(), List.of(bot), null);
+		if (bf.botSkin != null) {
+			Skins.set(bot, bf.botSkin); // 1.9: the same face for every round of the series
+		} else {
+			MinecraftServer s0 = level.getServer();
+			Skins.apply(s0, s0.createCommandSourceStack().withSuppressedOutput(), List.of(bot), null);
+			bf.botSkin = bot.get(net.minecraft.core.component.DataComponents.PROFILE);
+		}
 		return bot;
+	}
+
+	/** Force-loads the 5x5 chunks round each point (and lets go of the ones forced before that are no longer needed). */
+	private static void forceAround(Battlefield bf, ServerLevel level, Vec3... points) {
+		Set<Long> want = new java.util.HashSet<>();
+		for (Vec3 at : points) {
+			int cx = Mth.floor(at.x) >> 4, cz = Mth.floor(at.z) >> 4;
+			for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) want.add(ChunkPos.pack(cx + dx, cz + dz));
+		}
+		if (points.length == 1) want.addAll(bf.spawnChunks); // the spawns stay loaded for the whole match
+		else bf.spawnChunks = new java.util.HashSet<>(want);
+		for (long c : bf.forced) if (!want.contains(c)) level.setChunkForced(ChunkPos.unpack(c).x(), ChunkPos.unpack(c).z(), false);
+		for (long c : want) if (!bf.forced.contains(c)) level.setChunkForced(ChunkPos.unpack(c).x(), ChunkPos.unpack(c).z(), true);
+		bf.forced = want;
+	}
+
+	private static void unforce(Battlefield bf, ServerLevel level) {
+		for (long c : bf.forced) level.setChunkForced(ChunkPos.unpack(c).x(), ChunkPos.unpack(c).z(), false);
+		bf.forced = new java.util.HashSet<>();
+		bf.spawnChunks = new java.util.HashSet<>();
 	}
 
 	/** Items, arrows, crystals, carts, creepers, old bots... everything but players. */
@@ -484,7 +561,6 @@ public final class Battlefields {
 			bf.bot = null;
 		}
 		ServerLevel level = level(bf);
-		Arena arena = bf.arena();
 		int i = 0;
 		for (UUID id : bf.participants()) {
 			ServerPlayer p = online(id);
@@ -503,7 +579,7 @@ public final class Battlefields {
 			if (level != null && p.level() == level) {
 				p.stopUsingItem();
 				resetBody(p);
-				Vec3 at = arena.spawn(slot);
+				Vec3 at = bf.spawn(slot);
 				p.teleportTo(level, at.x, at.y + 1, at.z, Set.of(), p.getYRot(), p.getXRot(), false);
 				p.setGameMode(GameType.SPECTATOR);
 			}
@@ -541,7 +617,13 @@ public final class Battlefields {
 		ServerLevel level = level(bf);
 		if (level != null) {
 			clearEntities(level);
-			bf.arena().forceLoad(level, false);
+			if (bf.natural()) {
+				ChangeLog.restore(level); // the world as it was before the match
+				ChangeLog.stop(level);
+				unforce(bf, level);
+			} else {
+				bf.arena().forceLoad(level, false);
+			}
 		}
 		bf.phase = Battlefield.Phase.WAITING;
 		List<UUID> was = new ArrayList<>(bf.joined);
@@ -609,6 +691,10 @@ public final class Battlefields {
 				lose(bf, gone, online(gone) == null ? "battlefield.practicekit.reason.disconnect" : "battlefield.practicekit.reason.left", true);
 				continue;
 			}
+			if (bf.natural() && bf.bot != null && bf.bot.tickCount % 20 == 0) {
+				// a natural world is too big to keep loaded: the chunks round the bot (players load their own)
+				forceAround(bf, level, bf.bot.position());
+			}
 			if (bf.phase == Battlefield.Phase.COUNTDOWN) countdown(bf, level);
 			else if (bf.isBotBattle() && (bf.bot == null || bf.bot.isRemoved())) {
 				end(bf, bf.owner, Component.translatable("battlefield.practicekit.reason.bot_gone"), false);
@@ -617,12 +703,11 @@ public final class Battlefields {
 	}
 
 	private static void countdown(Battlefield bf, ServerLevel level) {
-		Arena arena = bf.arena();
 		List<UUID> ids = bf.participants();
 		for (int i = 0; i < ids.size(); i++) {
 			ServerPlayer p = online(ids.get(i));
 			if (p == null) continue;
-			Vec3 at = arena.spawn(i);
+			Vec3 at = bf.spawn(i);
 			// stay on the spawn until the fight starts (looking around is fine)
 			if (p.position().distanceToSqr(at) > 0.09) p.teleportTo(level, at.x, at.y, at.z, Set.of(), p.getYRot(), p.getXRot(), false);
 			if (bf.timer % 20 == 0) {
