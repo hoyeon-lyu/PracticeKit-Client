@@ -161,7 +161,7 @@ public final class Battlefields {
 				if (bf == null || ALL.containsKey(bf.name)) continue;
 				ALL.put(bf.name, bf);
 				// no match survives a restart; chunks force-loaded by a match cut short by a crash are let go
-				Arena.forType(bf.type).forceLoad(openLevel(bf), false);
+				bf.arena().forceLoad(openLevel(bf), false);
 			}
 		} catch (IOException | RuntimeException e) {
 			s.sendSystemMessage(Component.literal("[PracticeKit] battlefields.dat could not be read: " + e));
@@ -206,14 +206,27 @@ public final class Battlefields {
 		return h.asLevel();
 	}
 
-	static Battlefield create(String name, String type, ServerPlayer owner, @Nullable ServerPlayer opponent, int botLevel) {
+	static Battlefield create(String name, String type, ServerPlayer owner, @Nullable ServerPlayer opponent, int botLevel,
+							  int rounds, int winsNeeded) {
 		Battlefield bf = new Battlefield(name, type, owner.getUUID(), owner.getName().getString(),
 			opponent == null ? null : opponent.getUUID(), opponent == null ? "bot" : opponent.getName().getString(), botLevel);
+		bf.rounds = rounds;
+		bf.winsNeeded = winsNeeded;
 		ServerLevel level = openLevel(bf);
-		Arena.forType(type).build(level);
+		bf.arena().build(level);
 		ALL.put(name, bf);
 		save();
 		return bf;
+	}
+
+	/** Rebuilds the arena after its theme changed (/battlefield modify ... map). */
+	static void rebuild(Battlefield bf) {
+		ServerLevel level = level(bf);
+		if (level != null) {
+			clearEntities(level);
+			bf.arena().build(level);
+		}
+		save();
 	}
 
 	/** Stops a match without a result (everyone goes back at once), then deletes the dimension and its files. */
@@ -228,8 +241,11 @@ public final class Battlefields {
 	// ------------------------------------------------------------------ joining and the match
 
 	/** Marks the player ready; starts the match once every participant has joined. */
-	static void join(Battlefield bf, ServerPlayer p) {
+	/** kit: a kit saved with /kit save that this player brings, or null for the type's built-in kit. */
+	static void join(Battlefield bf, ServerPlayer p, @Nullable String kit) {
 		bf.joined.add(p.getUUID());
+		if (kit != null) bf.kits.put(p.getUUID(), kit);
+		else bf.kits.remove(p.getUUID());
 		refreshCommands(p);
 		List<UUID> need = bf.participants();
 		List<String> missing = new ArrayList<>();
@@ -253,10 +269,11 @@ public final class Battlefields {
 	static void leave(Battlefield bf, ServerPlayer p) {
 		if (!bf.inMatch()) {
 			bf.joined.remove(p.getUUID());
+			bf.kits.remove(p.getUUID());
 			refreshCommands(p);
 			p.sendSystemMessage(Component.translatable("battlefield.practicekit.left", bf.name));
 		} else if (bf.phase != Battlefield.Phase.ENDING) {
-			lose(bf, p.getUUID(), "battlefield.practicekit.reason.forfeit");
+			lose(bf, p.getUUID(), "battlefield.practicekit.reason.forfeit", true);
 		}
 	}
 
@@ -286,7 +303,28 @@ public final class Battlefields {
 				return;
 			}
 		}
-		Arena arena = Arena.forType(bf.type);
+		bf.roundNo = 0;
+		bf.ownerRounds = 0;
+		bf.opponentRounds = 0;
+		for (ServerPlayer p : players) refreshCommands(p);
+		startRound(bf);
+	}
+
+	/** One round: the arena put back, everyone on their spawn with a fresh kit, a 3 second countdown. */
+	private static void startRound(Battlefield bf) {
+		ServerLevel level = level(bf);
+		if (level == null) return;
+		List<ServerPlayer> players = new ArrayList<>();
+		for (UUID id : bf.participants()) {
+			ServerPlayer p = online(id);
+			if (p == null) {
+				abort(bf);
+				return;
+			}
+			players.add(p);
+		}
+		bf.roundNo++;
+		Arena arena = bf.arena();
 		arena.forceLoad(level, true); // the whole arena stays loaded: a bot far from the player must not unload
 		clearEntities(level);
 		arena.build(level);
@@ -300,15 +338,42 @@ public final class Battlefields {
 			p.setExperienceLevels(0); // the arena kit's own XP bottles only (the player's levels come back afterwards)
 			p.experienceProgress = 0F;
 			p.totalExperience = 0;
-			Kits.giveTo(level, p, bf.type);
+			if (!giveKit(bf, level, p)) return;
 		}
-		if (bf.isBotBattle()) bf.bot = spawnBot(bf, level, arena);
+		if (bf.bot != null) bf.bot.discard();
+		bf.bot = bf.isBotBattle() ? spawnBot(bf, level, arena) : null;
 		bf.phase = Battlefield.Phase.COUNTDOWN;
 		bf.timer = COUNTDOWN_TICKS;
 		bf.result = null;
+		Component round = Component.translatable("battlefield.practicekit.round", bf.roundNo, bf.ownerName, bf.ownerRounds,
+			bf.opponentRounds, bf.opponentLabel(), bf.rounds, bf.winsNeeded);
 		for (ServerPlayer p : players) {
 			p.connection.send(new ClientboundSetTitlesAnimationPacket(0, 25, 5));
-			refreshCommands(p);
+			if (bf.rounds > 1) p.sendSystemMessage(round);
+		}
+	}
+
+	/** The kit this player brought with /battlefield join (when custom kits are on), or the type's built-in kit. */
+	private static @Nullable String kitOf(Battlefield bf, UUID id) {
+		return bf.customKits ? bf.kits.get(id) : null;
+	}
+
+	private static boolean giveKit(Battlefield bf, ServerLevel level, ServerPlayer p) {
+		String kit = kitOf(bf, p.getUUID());
+		if (kit == null) {
+			Kits.giveTo(level, p, bf.type);
+			return true;
+		}
+		try {
+			kr.hoyeon.practicekit.kit.PlayerKits.load(p, kit);
+			return true;
+		} catch (IOException | RuntimeException e) {
+			for (UUID id : bf.participants()) {
+				ServerPlayer q = online(id);
+				if (q != null) q.sendSystemMessage(Component.translatable("battlefield.practicekit.kit_failed", kit, e.toString()));
+			}
+			abort(bf);
+			return false;
 		}
 	}
 
@@ -330,11 +395,21 @@ public final class Battlefields {
 		bot.setYHeadRot(arena.spawnYaw(1));
 		bot.setYBodyRot(arena.spawnYaw(1));
 		BotSettings s = BotSettings.forLevel(bf.botLevel);
-		Kits.apply(level, bot, s, bf.type);
+		boolean custom = false;
+		String kit = kitOf(bf, bf.owner); // the bot fights with the same kit as the player
+		if (kit != null) {
+			try {
+				kr.hoyeon.practicekit.kit.PlayerKits.applyToBot(level.getServer(), bot, s, kit);
+				custom = true;
+			} catch (IOException | RuntimeException e) {
+				// the player's copy of the kit failed to load too, and that already stopped the round
+			}
+		}
+		if (!custom) Kits.apply(level, bot, s, bf.type);
 		s.followRange = 128F;  // the whole arena is the fight: never wander off to farm a tracker
 		s.enabled = false;     // frozen until the countdown ends
 		((PracticeBotHolder) bot).practicekit$setSettings(s);
-		bot.setCustomName(Component.literal("PvP Bot [Lv" + bf.botLevel + " " + bf.type + "]"));
+		bot.setCustomName(Component.literal("PvP Bot [Lv" + bf.botLevel + " " + (kit != null ? kit : bf.type) + "]"));
 		bot.setCustomNameVisible(true);
 		bot.addTag(BOT_TAG);
 		level.addFreshEntity(bot);
@@ -350,31 +425,61 @@ public final class Battlefields {
 		gone.forEach(Entity::discard);
 	}
 
-	/** The player with this id lost (died, fell, left, logged out, gave up). */
-	private static void lose(Battlefield bf, UUID loser, String reasonKey) {
+	/**
+	 * The player with this id lost the round (went down, fell into the void) or, with series = true, the whole series
+	 * (gave up, logged out, left the arena).
+	 */
+	private static void lose(Battlefield bf, UUID loser, String reasonKey, boolean series) {
 		String loserName = loser.equals(bf.owner) ? bf.ownerName : bf.opponentName;
 		UUID winner;
 		if (bf.isBotBattle()) winner = loser.equals(bf.owner) ? null : bf.owner;
 		else winner = loser.equals(bf.owner) ? bf.opponent : bf.owner;
-		end(bf, winner, Component.translatable(reasonKey, loserName));
+		end(bf, winner, Component.translatable(reasonKey, loserName), series);
 	}
 
-	/** winner: a player's id, or null when the bot won. */
-	private static void end(Battlefield bf, @Nullable UUID winner, Component reason) {
+	/**
+	 * A round is over. winner: a player's id, or null when the bot won. The series goes on with the next round
+	 * three seconds later, unless somebody has the wins it takes, all rounds are played, or it was given up.
+	 */
+	private static void end(Battlefield bf, @Nullable UUID winner, Component reason, boolean forfeit) {
 		if (bf.phase == Battlefield.Phase.ENDING || bf.phase == Battlefield.Phase.WAITING) return;
 		bf.phase = Battlefield.Phase.ENDING;
 		bf.timer = ENDING_TICKS;
-		if (bf.owner.equals(winner)) bf.ownerWins++;
-		else bf.opponentWins++;
-		String winnerName = winner == null ? bf.opponentLabel() : winner.equals(bf.owner) ? bf.ownerName : bf.opponentName;
-		Component msg = Component.translatable("battlefield.practicekit.result", winnerName, reason,
-			bf.ownerName, bf.ownerWins, bf.opponentWins, bf.opponentLabel());
+		boolean ownerWon = bf.owner.equals(winner);
+		if (ownerWon) bf.ownerRounds++;
+		else bf.opponentRounds++;
+		boolean over = forfeit || bf.ownerRounds >= bf.winsNeeded || bf.opponentRounds >= bf.winsNeeded || bf.roundNo >= bf.rounds;
+		bf.seriesOver = over;
+		String winnerName = winner == null ? bf.opponentLabel() : ownerWon ? bf.ownerName : bf.opponentName;
+		Component msg;
+		Component title;
+		if (!over) {
+			msg = Component.translatable("battlefield.practicekit.round_result", bf.roundNo, winnerName, reason,
+				bf.ownerName, bf.ownerRounds, bf.opponentRounds, bf.opponentLabel());
+			title = Component.literal(bf.ownerRounds + " : " + bf.opponentRounds);
+		} else {
+			// the series: by forfeit, by reaching the wins, or (all rounds played) by more round wins; a tie is a draw
+			Boolean ownerTakes = forfeit ? Boolean.valueOf(ownerWon)
+				: bf.ownerRounds > bf.opponentRounds ? Boolean.TRUE : bf.opponentRounds > bf.ownerRounds ? Boolean.FALSE : null;
+			if (ownerTakes != null) {
+				if (ownerTakes) bf.ownerWins++;
+				else bf.opponentWins++;
+			}
+			String seriesWinner = ownerTakes == null ? null : ownerTakes ? bf.ownerName : bf.opponentLabel();
+			msg = seriesWinner == null
+				? Component.translatable("battlefield.practicekit.result_draw", reason, bf.ownerRounds, bf.opponentRounds,
+					bf.ownerName, bf.ownerWins, bf.opponentWins, bf.opponentLabel())
+				: Component.translatable("battlefield.practicekit.result", seriesWinner, reason, bf.ownerRounds, bf.opponentRounds,
+					bf.ownerName, bf.ownerWins, bf.opponentWins, bf.opponentLabel());
+			title = null;
+			bf.seriesOwnerTakes = ownerTakes;
+		}
 		if (bf.bot != null) {
 			bf.bot.discard();
 			bf.bot = null;
 		}
 		ServerLevel level = level(bf);
-		Arena arena = Arena.forType(bf.type);
+		Arena arena = bf.arena();
 		int i = 0;
 		for (UUID id : bf.participants()) {
 			ServerPlayer p = online(id);
@@ -382,8 +487,13 @@ public final class Battlefields {
 			if (p == null) continue;
 			p.sendSystemMessage(msg);
 			p.connection.send(new ClientboundSetTitlesAnimationPacket(0, 40, 10));
-			p.connection.send(new ClientboundSetTitleTextPacket(Component.translatable(
-				winner != null && winner.equals(id) ? "battlefield.practicekit.title.win" : "battlefield.practicekit.title.lose")));
+			Component t = title;
+			if (t == null) {
+				boolean mine = bf.seriesOwnerTakes != null && bf.seriesOwnerTakes == id.equals(bf.owner);
+				t = Component.translatable(bf.seriesOwnerTakes == null ? "battlefield.practicekit.title.draw"
+					: mine ? "battlefield.practicekit.title.win" : "battlefield.practicekit.title.lose");
+			}
+			p.connection.send(new ClientboundSetTitleTextPacket(t));
 			// a few seconds to read the result: nobody can be hurt or keep falling into the void meanwhile
 			if (level != null && p.level() == level) {
 				p.stopUsingItem();
@@ -426,11 +536,12 @@ public final class Battlefields {
 		ServerLevel level = level(bf);
 		if (level != null) {
 			clearEntities(level);
-			Arena.forType(bf.type).forceLoad(level, false);
+			bf.arena().forceLoad(level, false);
 		}
 		bf.phase = Battlefield.Phase.WAITING;
 		List<UUID> was = new ArrayList<>(bf.joined);
 		bf.joined.clear();
+		bf.kits.clear();
 		for (UUID id : was) refreshCommands(online(id));
 	}
 
@@ -445,6 +556,7 @@ public final class Battlefields {
 		} else {
 			List<UUID> was = new ArrayList<>(bf.joined);
 			bf.joined.clear();
+			bf.kits.clear();
 			for (UUID id : was) refreshCommands(online(id));
 		}
 	}
@@ -473,7 +585,10 @@ public final class Battlefields {
 				continue;
 			}
 			if (bf.phase == Battlefield.Phase.ENDING) {
-				if (--bf.timer <= 0) finish(bf);
+				if (--bf.timer <= 0) {
+					if (bf.seriesOver) finish(bf);
+					else startRound(bf);
+				}
 				continue;
 			}
 			// somebody gone (logged out, /tp, nether portal...) loses
@@ -486,18 +601,18 @@ public final class Battlefields {
 				}
 			}
 			if (gone != null) {
-				lose(bf, gone, online(gone) == null ? "battlefield.practicekit.reason.disconnect" : "battlefield.practicekit.reason.left");
+				lose(bf, gone, online(gone) == null ? "battlefield.practicekit.reason.disconnect" : "battlefield.practicekit.reason.left", true);
 				continue;
 			}
 			if (bf.phase == Battlefield.Phase.COUNTDOWN) countdown(bf, level);
 			else if (bf.isBotBattle() && (bf.bot == null || bf.bot.isRemoved())) {
-				end(bf, bf.owner, Component.translatable("battlefield.practicekit.reason.bot_gone"));
+				end(bf, bf.owner, Component.translatable("battlefield.practicekit.reason.bot_gone"), false);
 			}
 		}
 	}
 
 	private static void countdown(Battlefield bf, ServerLevel level) {
-		Arena arena = Arena.forType(bf.type);
+		Arena arena = bf.arena();
 		List<UUID> ids = bf.participants();
 		for (int i = 0; i < ids.size(); i++) {
 			ServerPlayer p = online(ids.get(i));
@@ -546,7 +661,7 @@ public final class Battlefields {
 		p.setHealth(p.getMaxHealth());
 		if (bf.phase != Battlefield.Phase.ENDING) {
 			lose(bf, p.getUUID(), source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
-				? "battlefield.practicekit.reason.void" : "battlefield.practicekit.reason.killed");
+				? "battlefield.practicekit.reason.void" : "battlefield.practicekit.reason.killed", false);
 		}
 		return false;
 	}
@@ -556,7 +671,7 @@ public final class Battlefields {
 		for (Battlefield bf : ALL.values()) {
 			if (bf.bot == m && bf.inMatch()) {
 				bf.bot = null;
-				end(bf, bf.owner, Component.translatable("battlefield.practicekit.reason.bot_killed"));
+				end(bf, bf.owner, Component.translatable("battlefield.practicekit.reason.bot_killed"), false);
 			}
 		}
 	}
@@ -564,8 +679,27 @@ public final class Battlefields {
 	private static void onLogout(ServerPlayer p) {
 		Battlefield bf = joinedBy(p.getUUID());
 		if (bf == null) return;
-		if (!bf.inMatch()) bf.joined.remove(p.getUUID());
-		else if (bf.phase != Battlefield.Phase.ENDING) lose(bf, p.getUUID(), "battlefield.practicekit.reason.disconnect");
+		if (!bf.inMatch()) {
+			bf.joined.remove(p.getUUID());
+			bf.kits.remove(p.getUUID());
+		}
+		else if (bf.phase != Battlefield.Phase.ENDING) lose(bf, p.getUUID(), "battlefield.practicekit.reason.disconnect", true);
+		else if (!bf.seriesOver) {
+			// gone between two rounds: the series is lost, the others go back when the break ends
+			bf.seriesOver = true;
+			boolean ownerLeft = p.getUUID().equals(bf.owner);
+			if (ownerLeft) bf.opponentWins++;
+			else bf.ownerWins++;
+			Component msg = Component.translatable("battlefield.practicekit.result",
+				ownerLeft ? bf.opponentLabel() : bf.ownerName,
+				Component.translatable("battlefield.practicekit.reason.disconnect", p.getName().getString()),
+				bf.ownerRounds, bf.opponentRounds, bf.ownerName, bf.ownerWins, bf.opponentWins, bf.opponentLabel());
+			for (UUID id : bf.participants()) {
+				ServerPlayer q = online(id);
+				if (q != null && q != p) q.sendSystemMessage(msg);
+			}
+			save();
+		}
 		// the snapshot stays on disk until the next login
 	}
 }

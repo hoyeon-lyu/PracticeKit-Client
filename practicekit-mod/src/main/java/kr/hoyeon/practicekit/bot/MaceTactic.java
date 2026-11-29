@@ -46,6 +46,10 @@ final class MaceTactic implements Tactic {
 	private int glideCooldown = 20;
 	private int rockets;
 	private net.minecraft.world.entity.projectile.FireworkRocketEntity rocket;
+	// no rockets in the kit (elytra_mace): a wind charge at the feet gets it up, the elytra opens at the top, more
+	// wind charges in flight keep the height (1.9)
+	private boolean windGlide;
+	private int windBoosts;
 
 	MaceTactic(boolean spear) {
 		this.spear = spear;
@@ -144,7 +148,7 @@ final class MaceTactic implements Tactic {
 			}
 		}
 
-		// elytra mace (mace kit only): rocket up, glide in, dive, swap the chestplate back and smash
+		// elytra mace (mace kits only): up on a rocket or a wind charge, glide in, dive, swap the chestplate back and smash
 		if (!spear && startElytra(b, level, self, s, t, horiz)) return true;
 
 		// pearl catch: throw a pearl up toward the target, burst it with a wind charge at the top, arrive high
@@ -180,7 +184,7 @@ final class MaceTactic implements Tactic {
 		// breach swap on the ground against heavy armor
 		int cooldown = BotBrain.cooldownTicks(self);
 		if (!spear && s.utility >= 0.6F && t.getArmorValue() >= 15 && b.ticksSinceAttack >= cooldown
-			&& BotBrain.reachTo(self, t) <= s.reach && self.hasLineOfSight(t) && !t.isBlocking()
+			&& BotBrain.reachTo(self, t) <= s.reach && BotBrain.canSeeTarget(self, t) && !t.isBlocking()
 			&& Kits.isPrimaryWeapon(s.weaponKit(), self.getMainHandItem())
 			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isBreachMace)) {
 			b.melee(level, self, s, t, dist, true);
@@ -252,7 +256,10 @@ final class MaceTactic implements Tactic {
 
 	private boolean startElytra(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
 		if (glideCooldown > 0 || s.utility < 0.6F || !self.onGround() || self.isInWater() || horiz > 30) return false;
-		if (!BotInventory.has(s.inventory, Items.ELYTRA) || !BotInventory.has(s.inventory, Items.FIREWORK_ROCKET)) return false;
+		if (!BotInventory.has(s.inventory, Items.ELYTRA)) return false;
+		boolean hasRockets = BotInventory.has(s.inventory, Items.FIREWORK_ROCKET);
+		// without rockets the glide starts from a wind-charge jump (~7 blocks): only from mid range, with charges to spare
+		if (!hasRockets && (horiz < 5 || horiz > 18 || BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) < 3)) return false;
 		if (BotInventory.count(s.inventory, KitTactics::isDensityMace) == 0 && !isDensityMace(self.getMainHandItem())) return false;
 		if (self.getHealth() + self.getAbsorptionAmount() < 14F) return false;
 		BlockPos head = self.blockPosition();
@@ -263,7 +270,14 @@ final class MaceTactic implements Tactic {
 		}
 		BotBrain.stopShield(self);
 		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(Items.ELYTRA))) return false;
-		self.setJumping(true);
+		windGlide = !hasRockets;
+		windBoosts = 0;
+		if (windGlide) {
+			throwWindDown(b, level, self, s);
+			b.stats.inc("elytra_wind_takeoff");
+		} else {
+			self.setJumping(true);
+		}
 		b.stats.inc("elytra_takeoff");
 		glide = 1;
 		glideTicks = 0;
@@ -277,6 +291,18 @@ final class MaceTactic implements Tactic {
 		PracticeBotHolder h = (PracticeBotHolder) self;
 		float yaw = Walker.yawTo(self.position(), t.position());
 		double above = self.getY() - t.getY();
+		if (glide == 1 && windGlide) {
+			// launched by the wind charge: open the elytra at the top of the jump and glide toward them
+			if (!self.onGround() && glideTicks >= 3 && self.getDeltaMovement().y < 0.15) {
+				h.practicekit$setGliding(true);
+				self.setYRot(yaw);
+				self.setXRot(10F);
+				glide = 2;
+			} else if (glideTicks > 30 || (self.onGround() && glideTicks > 4)) {
+				endGlide(self, s, false); // the launch failed (blocked, no burst): back to the ground game
+			}
+			return;
+		}
 		if (glide == 1) {
 			// jump, then open the elytra once off the ground and light the first rocket climbing toward them
 			if (!self.onGround() && glideTicks >= 2) {
@@ -300,6 +326,29 @@ final class MaceTactic implements Tactic {
 		Vec3 eye = t.getEyePosition();
 		Vec3 me = self.getEyePosition();
 		double dh = Math.sqrt(Mth.square(eye.x - me.x) + Mth.square(eye.z - me.z));
+		if (glide == 2 && windGlide) {
+			// lower than a rocket climb: dive from a shallower angle, and a wind charge burst at the feet lifts it
+			// again when it sinks too low before getting over them
+			if (above >= 4 && dh <= above * 1.6) {
+				glide = 3;
+				b.stats.inc("elytra_dive");
+			} else {
+				self.setYRot(yaw);
+				self.setXRot(12F); // a slight dive keeps the glide fast
+				if (above < 3 && windBoosts < 2 && BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) == 1) {
+					Vec3 v = self.getDeltaMovement();
+					self.setDeltaMovement(v.x, Math.max(v.y, 0) + 1.05, v.z); // the burst's upward push
+					Compat.markVelocityChanged(self);
+					level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);
+					Compat.swing(self, InteractionHand.MAIN_HAND);
+					windBoosts++;
+					b.stats.inc("elytra_wind_boost");
+				} else if (above < 1.5) {
+					endGlide(self, s, false);
+				}
+				return;
+			}
+		}
 		if (glide == 2) {
 			// steep enough above them (about 40 degrees or more): dive
 			if (above >= 9 && dh <= above * 1.2) {
@@ -327,6 +376,22 @@ final class MaceTactic implements Tactic {
 			endGlide(self, s, true);
 			b.stats.inc("elytra_swap");
 		}
+	}
+
+	/** A wind charge thrown straight down at its own feet: the burst throws it ~7 blocks up. */
+	private void throwWindDown(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
+		ItemStack wc = BotInventory.takeOne(s.inventory, st -> st.is(Items.WIND_CHARGE));
+		if (wc.isEmpty()) return;
+		float op = self.getXRot();
+		self.setXRot(90F);
+		Projectile.spawnProjectileFromRotation((lvl, shooter, st) -> {
+			WindCharge w = new WindCharge(lvl, shooter.getX(), shooter.getEyeY(), shooter.getZ(), Vec3.ZERO);
+			w.setOwner(shooter);
+			return w;
+		}, level, wc, self, 0F, 1.5F, 0F);
+		self.setXRot(op);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
+		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_THROW, SoundSource.NEUTRAL, 0.5F, 0.6F);
 	}
 
 	private void fireRocket(ServerLevel level, Mannequin self, BotSettings s) {

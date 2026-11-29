@@ -41,7 +41,7 @@ final class CreeperTactic implements Tactic {
 				self.setSprinting(true);
 				if (self.horizontalCollision && self.onGround()) self.setJumping(true);
 				// hit the target into it if it is in reach on the way out
-				if (dist < s.reach && b.ticksSinceAttack >= BotBrain.cooldownTicks(self) && self.hasLineOfSight(t)) b.melee(level, self, s, t, dist, false);
+				if (dist < s.reach && b.ticksSinceAttack >= BotBrain.cooldownTicks(self) && BotBrain.canSeeTarget(self, t)) b.melee(level, self, s, t, dist, false);
 				return true;
 			}
 		}

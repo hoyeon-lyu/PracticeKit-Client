@@ -1,6 +1,8 @@
 package kr.hoyeon.practicekit.battlefield;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -20,7 +22,10 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * /battlefield new &lt;type&gt; &lt;bot | player&gt; &lt;name&gt; [bot level]  - makes an arena in a new dimension
+ * /battlefield new &lt;type&gt; &lt;bot | player&gt; &lt;name&gt; [rounds wins]  - makes an arena in a new dimension
+ *                                  (1.9: a series of up to `rounds` rounds, first to `wins` takes it)
+ * /battlefield join &lt;name&gt; [saved kit]  - 1.9: bring a kit saved with /kit save (when the arena allows it)
+ * /battlefield modify &lt;name&gt; &lt;rounds&gt; &lt;wins&gt; | customkit &lt;true|false&gt; | level &lt;bot level&gt; | map &lt;theme&gt;
  * /battlefield join &lt;name&gt;    - get ready; a player battle starts once both players have joined
  *                                  (hidden and refused while you have already joined one)
  * /battlefield leave           - stop waiting, or give up the running match
@@ -45,11 +50,29 @@ public final class BattlefieldCommands {
 							}
 							return SharedSuggestionProvider.suggest(names, b);
 						})
+						// optional series rule: up to <rounds> rounds, first to <wins> takes it
 						.then(Commands.argument("name", StringArgumentType.word())
-							.executes(ctx -> create(ctx, null))
-							.then(Commands.argument("level", StringArgumentType.word())
-								.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
-								.executes(ctx -> create(ctx, StringArgumentType.getString(ctx, "level"))))))))
+							.executes(ctx -> create(ctx, 1, 1))
+							.then(Commands.argument("rounds", IntegerArgumentType.integer(1, 99))
+								.then(Commands.argument("wins", IntegerArgumentType.integer(1, 99))
+									.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins")))))))))
+			.then(Commands.literal("modify")
+				.then(Commands.argument("name", StringArgumentType.word())
+					.suggests(BattlefieldCommands::suggestOwned)
+					.then(Commands.argument("rounds", IntegerArgumentType.integer(1, 99))
+						.then(Commands.argument("wins", IntegerArgumentType.integer(1, 99))
+							.executes(ctx -> modify(ctx, "rounds", null))))
+					.then(Commands.literal("customkit")
+						.then(Commands.argument("allow", BoolArgumentType.bool())
+							.executes(ctx -> modify(ctx, "customkit", null))))
+					.then(Commands.literal("level")
+						.then(Commands.argument("level", StringArgumentType.word())
+							.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
+							.executes(ctx -> modify(ctx, "level", StringArgumentType.getString(ctx, "level")))))
+					.then(Commands.literal("map")
+						.then(Commands.argument("map", StringArgumentType.word())
+							.suggests((c, b) -> SharedSuggestionProvider.suggest(Arena.Theme.NAMES, b))
+							.executes(ctx -> modify(ctx, "map", StringArgumentType.getString(ctx, "map")))))))
 			.then(Commands.literal("join")
 				// gone from the command list (and refused) while the player has already joined an arena
 				.requires(src -> !(src.getEntity() instanceof ServerPlayer p) || !Battlefields.isJoined(p))
@@ -61,26 +84,39 @@ public final class BattlefieldCommands {
 						}
 						return SharedSuggestionProvider.suggest(names, b);
 					})
-					.executes(BattlefieldCommands::join)))
+					.executes(ctx -> join(ctx, null))
+					// a kit saved with /kit save, instead of the type's built-in kit
+					.then(Commands.argument("kit", StringArgumentType.word())
+						.suggests(BattlefieldCommands::suggestKits)
+						.executes(ctx -> join(ctx, StringArgumentType.getString(ctx, "kit"))))))
 			.then(Commands.literal("leave").executes(BattlefieldCommands::leave))
 			.then(Commands.literal("del")
 				.then(Commands.argument("name", StringArgumentType.word())
-					.suggests((c, b) -> {
-						List<String> names = new ArrayList<>();
-						boolean admin = isAdmin(c.getSource());
-						UUID me = c.getSource().getEntity() instanceof ServerPlayer p ? p.getUUID() : null;
-						for (Battlefield bf : Battlefields.all()) if (admin || bf.owner.equals(me)) names.add(bf.name);
-						return SharedSuggestionProvider.suggest(names, b);
-					})
+					.suggests(BattlefieldCommands::suggestOwned)
 					.executes(BattlefieldCommands::delete)))
 			.then(Commands.literal("list").executes(BattlefieldCommands::list)));
+	}
+
+	private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestKits(
+			CommandContext<CommandSourceStack> c, com.mojang.brigadier.suggestion.SuggestionsBuilder b) {
+		return SharedSuggestionProvider.suggest(kr.hoyeon.practicekit.kit.PlayerKits.list(c.getSource().getServer()), b);
+	}
+
+	/** Arenas the sender may change or delete: their own, or all of them for an operator. */
+	private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestOwned(
+			CommandContext<CommandSourceStack> c, com.mojang.brigadier.suggestion.SuggestionsBuilder b) {
+		List<String> names = new ArrayList<>();
+		boolean admin = isAdmin(c.getSource());
+		UUID me = c.getSource().getEntity() instanceof ServerPlayer p ? p.getUUID() : null;
+		for (Battlefield bf : Battlefields.all()) if (admin || bf.owner.equals(me)) names.add(bf.name);
+		return SharedSuggestionProvider.suggest(names, b);
 	}
 
 	private static boolean isAdmin(CommandSourceStack src) {
 		return Commands.LEVEL_GAMEMASTERS.check(src.permissions());
 	}
 
-	private static int create(CommandContext<CommandSourceStack> ctx, String levelText) throws CommandSyntaxException {
+	private static int create(CommandContext<CommandSourceStack> ctx, int rounds, int wins) throws CommandSyntaxException {
 		CommandSourceStack src = ctx.getSource();
 		ServerPlayer owner = src.getPlayerOrException();
 		String type = StringArgumentType.getString(ctx, "type").toLowerCase(Locale.ROOT);
@@ -102,17 +138,9 @@ public final class BattlefieldCommands {
 			src.sendFailure(Component.translatable("battlefield.practicekit.limit", Battlefields.MAX_PER_OWNER, Battlefields.MAX_TOTAL));
 			return 0;
 		}
+		if (!checkRule(src, rounds, wins)) return 0;
 		ServerPlayer opponent = null;
-		int level = 50;
-		if (opp.equalsIgnoreCase("bot")) {
-			if (levelText != null) {
-				level = BotSettings.parseLevel(levelText);
-				if (level < 0) {
-					src.sendFailure(Component.translatable("command.practicekit.unknown_level", levelText));
-					return 0;
-				}
-			}
-		} else {
+		if (!opp.equalsIgnoreCase("bot")) {
 			opponent = src.getServer().getPlayerList().getPlayerByName(opp);
 			if (opponent == null) {
 				src.sendFailure(Component.translatable("battlefield.practicekit.no_player", opp));
@@ -123,16 +151,92 @@ public final class BattlefieldCommands {
 				return 0;
 			}
 		}
-		Battlefield bf = Battlefields.create(name, type, owner, opponent, level);
-		String vs = opponent == null ? "Bot Lv" + level : opponent.getName().getString();
-		src.sendSuccess(() -> Component.translatable("battlefield.practicekit.created", bf.name, type, vs, bf.name), false);
+		Battlefield bf = Battlefields.create(name, type, owner, opponent, 50, rounds, wins);
+		src.sendSuccess(() -> Component.translatable("battlefield.practicekit.created", bf.name, type, bf.opponentLabel(),
+			rules(bf), bf.map, bf.name), false);
 		if (opponent != null) {
-			opponent.sendSystemMessage(Component.translatable("battlefield.practicekit.invite", owner.getName(), bf.name, type, bf.name));
+			opponent.sendSystemMessage(Component.translatable("battlefield.practicekit.invite", owner.getName(), bf.name, type, rules(bf), bf.name));
 		}
 		return 1;
 	}
 
-	private static int join(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+	/** "3판 2선승, 커스텀 키트 허용"-style line for messages. */
+	static Component rules(Battlefield bf) {
+		return Component.translatable("battlefield.practicekit.rules", bf.rounds, bf.winsNeeded,
+			Component.translatable(bf.customKits ? "battlefield.practicekit.custom_on" : "battlefield.practicekit.custom_off"));
+	}
+
+	private static boolean checkRule(CommandSourceStack src, int rounds, int wins) {
+		if (wins > rounds) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.bad_rounds", rounds, wins));
+			return false;
+		}
+		return true;
+	}
+
+	/** /battlefield modify <name> <rounds> <wins> | customkit <true|false> | level <level> | map <theme> */
+	private static int modify(CommandContext<CommandSourceStack> ctx, String what, String value) {
+		CommandSourceStack src = ctx.getSource();
+		String name = StringArgumentType.getString(ctx, "name").toLowerCase(Locale.ROOT);
+		Battlefield bf = Battlefields.get(name);
+		if (bf == null) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.unknown", name));
+			return 0;
+		}
+		boolean owner = src.getEntity() instanceof ServerPlayer p && bf.owner.equals(p.getUUID());
+		if (!owner && !isAdmin(src)) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.not_owner_modify", bf.ownerName));
+			return 0;
+		}
+		if (bf.inMatch()) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.busy"));
+			return 0;
+		}
+		switch (what) {
+			case "rounds" -> {
+				int rounds = IntegerArgumentType.getInteger(ctx, "rounds"), wins = IntegerArgumentType.getInteger(ctx, "wins");
+				if (!checkRule(src, rounds, wins)) return 0;
+				bf.rounds = rounds;
+				bf.winsNeeded = wins;
+			}
+			case "customkit" -> bf.customKits = BoolArgumentType.getBool(ctx, "allow");
+			case "level" -> {
+				if (!bf.isBotBattle()) {
+					src.sendFailure(Component.translatable("battlefield.practicekit.not_bot"));
+					return 0;
+				}
+				int lv = BotSettings.parseLevel(value);
+				if (lv < 0) {
+					src.sendFailure(Component.translatable("command.practicekit.unknown_level", value));
+					return 0;
+				}
+				bf.botLevel = lv;
+			}
+			case "map" -> {
+				Arena.Theme t = Arena.Theme.byName(value);
+				if (t == null) {
+					src.sendFailure(Component.translatable("battlefield.practicekit.unknown_map", value, String.join(", ", Arena.Theme.NAMES)));
+					return 0;
+				}
+				bf.map = t.id();
+				Battlefields.rebuild(bf);
+			}
+			default -> {
+				return 0;
+			}
+		}
+		Battlefields.save();
+		Component msg = Component.translatable("battlefield.practicekit.modified", bf.name, rules(bf), bf.opponentLabel(), bf.map);
+		src.sendSuccess(() -> msg, false);
+		// the other player should know the rules changed
+		if (!bf.isBotBattle()) {
+			ServerPlayer other = src.getServer().getPlayerList().getPlayer(owner ? bf.opponent : bf.owner);
+			if (other != null && other != src.getEntity()) other.sendSystemMessage(msg);
+		}
+		return 1;
+	}
+
+	private static int join(CommandContext<CommandSourceStack> ctx, String kit) throws CommandSyntaxException {
 		CommandSourceStack src = ctx.getSource();
 		ServerPlayer p = src.getPlayerOrException();
 		String name = StringArgumentType.getString(ctx, "name").toLowerCase(Locale.ROOT);
@@ -153,7 +257,19 @@ public final class BattlefieldCommands {
 			src.sendFailure(Component.translatable("battlefield.practicekit.busy"));
 			return 0;
 		}
-		Battlefields.join(bf, p);
+		if (kit != null) {
+			kit = kit.toLowerCase(Locale.ROOT);
+			if (!bf.customKits) {
+				src.sendFailure(Component.translatable("battlefield.practicekit.custom_disabled", bf.name, bf.type));
+				return 0;
+			}
+			if (!kr.hoyeon.practicekit.kit.PlayerKits.exists(src.getServer(), kit)) {
+				src.sendFailure(Component.translatable("battlefield.practicekit.kit_missing", kit));
+				return 0;
+			}
+			p.sendSystemMessage(Component.translatable("battlefield.practicekit.kit_chosen", kit));
+		}
+		Battlefields.join(bf, p, kit);
 		return 1;
 	}
 
@@ -193,7 +309,7 @@ public final class BattlefieldCommands {
 			msg.append(Component.literal("\n - "));
 			msg.append(Component.translatable("battlefield.practicekit.list_entry", bf.name, bf.type, bf.ownerName, vs,
 				Component.translatable(bf.inMatch() ? "battlefield.practicekit.state.match" : "battlefield.practicekit.state.waiting"),
-				bf.ownerWins, bf.opponentWins));
+				bf.ownerWins, bf.opponentWins, rules(bf), bf.map));
 		}
 		ctx.getSource().sendSuccess(() -> msg, false);
 		return Battlefields.all().size();

@@ -15,13 +15,13 @@ for p,(s1,s5,n) in info.items():
         url='https://github.com/Wurst-Imperium-MCX/WI-Zoom/releases/download/v1.7/WI-Zoom-1.7-MC26.2.jar'
     else: raise SystemExit('no url '+fn)
     files.append({'path':'mods/'+fn,'hashes':{'sha1':s1,'sha512':s5},'env':{'client':'required','server':'unsupported'},'downloads':[url],'fileSize':n})
-idx={'formatVersion':1,'game':'minecraft','versionId':'1.8.0','name':'PracticeKit 26.2',
+idx={'formatVersion':1,'game':'minecraft','versionId':'1.9.0','name':'PracticeKit 26.2',
  'summary':'Fabric 26.2 + Sodium 최적화, VT_26.2/NoHUD 리소스팩, PracticeKit(조준선 토글·PvP 연습 봇)',
  'files':files,'dependencies':{'minecraft':'26.2','fabric-loader':'0.19.3'}}
 out='build/PracticeKit-26.2.mrpack'
 with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
     z.writestr('modrinth.index.json',json.dumps(idx,ensure_ascii=False,indent=1))
-    z.write('/home/claude/modsrc/build/libs/practicekit-1.8.0.jar','overrides/mods/practicekit-1.8.0.jar')
+    z.write('/home/claude/modsrc/build/libs/practicekit-1.9.0.jar','overrides/mods/practicekit-1.9.0.jar')
     z.write('/home/claude/out/VT_26.2.zip','overrides/resourcepacks/VT_26.2.zip')
     z.write('/home/claude/work/NoHUD_by_1qmik_fixed.zip','overrides/resourcepacks/NoHUD_by_1qmik_fixed.zip')
     z.writestr('overrides/options.txt','resourcePacks:["vanilla","fabric","file/VT_26.2.zip","file/NoHUD_by_1qmik_fixed.zip"]\nincompatibleResourcePacks:[]\nlang:ko_kr\n')

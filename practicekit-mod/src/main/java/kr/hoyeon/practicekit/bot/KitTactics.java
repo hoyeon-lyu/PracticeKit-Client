@@ -31,7 +31,8 @@ final class KitTactics {
 
 	static Tactic forKit(String kit) {
 		return switch (kit) {
-			case "mace", "elytra_mace" -> new MaceTactic(false); // the elytra dive only runs when the kit carries an elytra
+			// the elytra dive only runs when the kit carries an elytra; rockets or wind charges decide how it takes off
+			case "mace", "elytra_mace", "firework_mace" -> new MaceTactic(false);
 			case "spear_mace" -> new MaceTactic(true);
 			case "crystal" -> new CrystalTactic();
 			case "tnt_cart" -> new CartTactic();

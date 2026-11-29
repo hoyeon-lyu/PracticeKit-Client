@@ -45,7 +45,8 @@ public final class Kits {
 		DESCRIPTIONS.put("diamond", "다이아 SMP [MCPVP Diamond SMP]: 검·도끼·진주·사과, 거미줄·조약돌 128, 물 2·용암 1, 힘·신속 각 9, 토템 1, 왼손 방패");
 		DESCRIPTIONS.put("crystal", "크리스탈 [MCPVP Crystal]: 흑요석 128, 크리스탈 192, 발광석·앵커 128, 경험치병 192, 토템 17, 진주 32, 석궁·섬세한 손길 곡괭이");
 		DESCRIPTIONS.put("mace", "일반 메이스 [MCPVP Mace, 겉날개 없음]: 검·도끼·밀도/관통 메이스, 돌풍구 128, 진주 64, 토템 2, 왼손 방패");
-		DESCRIPTIONS.put("elytra_mace", "폭죽 메이스 [MCPVP Mace + 겉날개]: 일반 메이스 구성 + 겉날개·폭죽 64 (활공 급강하 스매시)");
+		DESCRIPTIONS.put("elytra_mace", "겉날개 메이스 [MCPVP Mace + 겉날개, 폭죽 없음]: 일반 메이스 구성 + 겉날개·돌풍구 64 더 (돌풍구로 떠서 활공 급강하)");
+		DESCRIPTIONS.put("firework_mace", "폭죽 메이스 [MCPVP Mace + 겉날개 + 폭죽]: 일반 메이스 구성 + 겉날개·폭죽 64 (폭죽으로 올라가 활공 급강하)");
 		DESCRIPTIONS.put("spear_mace", "스피어 메이스 [MCPVP Spear]: 검·돌진 III 창·밀도 메이스·도끼, 돌풍구 256, 진주 64, 토템 2, 왼손 방패");
 		DESCRIPTIONS.put("tnt_cart", "카트 [MCPVP Cart]: TNT 수레 128·레일 192, 무한 활·관통 석궁 + 화살 128, 거미줄·판자·부싯돌, 토템 2(왼손), 진주 48");
 		DESCRIPTIONS.put("creeper", "크리퍼 [MCPVP Creeper]: 크리퍼 알 128·부싯돌 2, 검·도끼, 거미줄 128, 진주 48, 토템 2, 왼손 방패");
@@ -236,14 +237,17 @@ public final class Kits {
 					st(Items.TOTEM_OF_UNDYING));
 				l.off(st(Items.TOTEM_OF_UNDYING));
 			}
-			case "mace", "elytra_mace" -> { // MCPVP Mace; the regular mace kit leaves out the elytra
-				boolean elytra = kit.equals("elytra_mace");
+			case "mace", "elytra_mace", "firework_mace" -> { // MCPVP Mace; the regular mace kit leaves out the elytra
+				boolean elytra = !kit.equals("mace");
+				boolean rockets = kit.equals("firework_mace");
 				armor(l, e, NETHERITE, Enchantments.PROTECTION, 4, true, 0, true, false);
 				ItemStack breach = e.of(Items.MACE, Enchantments.BREACH, 4, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1);
 				l.row(0, netheriteSword(e), netheriteAxe(e), densityMace(e), st(Items.WIND_CHARGE, 64), st(Items.GOLDEN_APPLE, 64),
 					st(Items.ENDER_PEARL, 16));
 				if (elytra) {
-					l.row(6, st(Items.FIREWORK_ROCKET, 64), e.of(Items.ELYTRA, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
+					// no rockets: a second stack of wind charges in their place (they are what gets it into the air)
+					l.row(6, st(rockets ? Items.FIREWORK_ROCKET : Items.WIND_CHARGE, 64),
+						e.of(Items.ELYTRA, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1));
 					l.put(LOW, breach);
 				} else {
 					l.put(6, breach);
@@ -472,7 +476,7 @@ public final class Kits {
 		if (has.test(Items.TRIDENT)) return "trident";
 		if (has.test(Items.MACE)) {
 			if (has.test(Items.NETHERITE_SPEAR) || has.test(Items.DIAMOND_SPEAR)) return "spear_mace";
-			return has.test(Items.ELYTRA) ? "elytra_mace" : "mace";
+			return !has.test(Items.ELYTRA) ? "mace" : has.test(Items.FIREWORK_ROCKET) ? "firework_mace" : "elytra_mace";
 		}
 		if (has.test(Items.LAVA_BUCKET) || has.test(Items.COBWEB) || has.test(ModItems.GOLDEN_HEAD)) return "uhc";
 		if (heals >= 8) return "netherite_pot";

@@ -32,6 +32,11 @@ public final class BotSettings {
 		Map.entry("ht3", 50), Map.entry("lt2", 60), Map.entry("ht2", 70), Map.entry("lt1", 80), Map.entry("ht1", 95));
 
 	/** Skill fraction for a level: 0.25 at level 0 (the old 1-20 scale's level 5.75), 1.0 at level 100. */
+	/** 0 below level 80, rising to 1 at level 100: the extra edge of the top band (1.9). */
+	public static float elite(int lv) {
+		return Math.max(0F, Math.min(1F, (lv - 80) / 20F));
+	}
+
 	public static float skill(int lv) {
 		return 0.25F + 0.75F * Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv)) / 100F;
 	}
@@ -108,11 +113,15 @@ public final class BotSettings {
 		lv = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv));
 		this.level = lv;
 		float t = skill(lv);
+		// 1.9: the top band (80-100) gets an extra push toward the tier-1 players of the 2026 video study
+		// (yaw p99 ~355 deg/s, ~20 flicks/min, ~3 direction changes/s), which Lv100 fell short of
+		float e = elite(lv);
 		this.reach = round2(2.8F + 0.2F * t);
-		this.hitChance = round2(0.70F + 0.26F * t); // clean clicks; never 100% (1.6)
-		this.turnSpeed = round2(30F + 50F * t); // max deg/tick: 42 at 0 .. 80 (1600 deg/s, a hard human flick) at 100
-		this.reactionTicks = Math.round(6.93F - 3.73F * t); // average: 6 ticks (300 ms) at 0, 3 ticks (150 ms, a fast human) at 100
-		this.aimError = round2(0.7F + 5.3F * (1 - t)); // some wobble even at 100
+		this.hitChance = round2(0.70F + 0.26F * t + 0.025F * e); // clean clicks; never 100% (1.6): 98.5% at 100
+		this.turnSpeed = round2(30F + 50F * t + 15F * e); // max deg/tick: 42 at 0 .. 95 (1900 deg/s) at 100
+		// average reaction: 6 ticks (300 ms) at 0, 3 ticks (150 ms) at 80, 2 ticks (100 ms) at 100
+		this.reactionTicks = Math.max(2, Math.round(6.93F - 3.73F * t - 1.0F * e));
+		this.aimError = round2(0.7F + 5.3F * (1 - t) - 0.35F * e); // some wobble even at 100 (0.35 deg)
 		this.swingTiming = round2(0.85F + 0.15F * t);
 		this.sprint = true;
 		// techniques by tier band (tier-test videos and guides): the basics from 0, jump resets from HT5,

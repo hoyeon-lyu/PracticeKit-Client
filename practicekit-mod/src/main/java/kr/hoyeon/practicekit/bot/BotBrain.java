@@ -86,12 +86,16 @@ public final class BotBrain {
 	private int comboHits;
 	private String tacticKit;
 
-	private float prevYaw;
+	private float prevYaw, prevPitch;
 	private boolean combatPrev;
 
 	public void tick(Mannequin self, BotSettings s) {
-		if (combatPrev) stats.yaw(Mth.wrapDegrees(self.getYRot() - prevYaw) * 20F);
+		if (combatPrev) {
+			stats.yaw(Mth.wrapDegrees(self.getYRot() - prevYaw) * 20F);
+			stats.pitch((self.getXRot() - prevPitch) * 20F);
+		}
 		prevYaw = self.getYRot();
+		prevPitch = self.getXRot();
 		combatPrev = false;
 		tickInner(self, s);
 		if (self.level() instanceof ServerLevel level && s.enabled && self.isAlive()) unstick(level, self, s);
@@ -230,7 +234,7 @@ public final class BotBrain {
 		aimYawOff += (aimYawGoal - aimYawOff) * 0.25F;
 		aimPitchOff += (aimPitchGoal - aimPitchOff) * 0.25F;
 		double lag = 1.5 * (1 - skill);
-		Vec3 at = t.getEyePosition().subtract(0, 0.35, 0).subtract(t.getDeltaMovement().scale(lag));
+		Vec3 at = aimPoint(self, t).subtract(t.getDeltaMovement().scale(lag));
 		Vec3 eye = self.getEyePosition();
 		double dx = at.x - eye.x, dy = at.y - eye.y, dz = at.z - eye.z;
 		double horiz = Math.sqrt(dx * dx + dz * dz);
@@ -258,16 +262,63 @@ public final class BotBrain {
 		self.setYRot(yaw);
 		self.setYHeadRot(yaw);
 		self.setYBodyRot(Mth.approachDegrees(self.yBodyRot, yaw, 45F));
-		float pitch = self.getXRot() + Mth.clamp(perr * gain, -s.turnSpeed, s.turnSpeed) + tremor * 0.6F;
+		// players correct height more lazily than direction (2026 study: tier-1 pitch p90 ~100 deg/s, ~50 pitch
+		// flicks/min, about half of what a full-gain pitch gave the bot)
+		float pitch = self.getXRot() + Mth.clamp(perr * gain * 0.65F, -s.turnSpeed, s.turnSpeed) + tremor * 0.4F;
 		self.setXRot(Mth.clamp(pitch, -90F, 90F));
 	}
 
 	/** True when the bot's crosshair is actually on the target (a little leeway for the hitbox edge). */
+	/**
+	 * Did the crosshair land on them? Like vanilla picking: the view ray has to reach their hitbox before it
+	 * reaches a block, so a target behind a block edge (in a hole, below a ledge) is only hit where it shows.
+	 */
 	private static boolean onTarget(Mannequin self, Entity t, double reach) {
 		Vec3 eye = self.getEyePosition();
 		AABB box = t.getBoundingBox().inflate(0.2);
 		if (box.contains(eye)) return true;
-		return box.clip(eye, eye.add(self.getViewVector(1F).scale(reach + 1.0))).isPresent();
+		Vec3 end = eye.add(self.getViewVector(1F).scale(reach + 1.0));
+		var hit = box.clip(eye, end);
+		if (hit.isEmpty()) return false;
+		var block = self.level().clip(new net.minecraft.world.level.ClipContext(eye, hit.get(),
+			net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
+		return block.getType() == net.minecraft.world.phys.HitResult.Type.MISS;
+	}
+
+	/** True when nothing solid lies between the bot's eyes and the point. */
+	private static boolean clear(Mannequin self, Vec3 point) {
+		var hit = self.level().clip(new net.minecraft.world.level.ClipContext(self.getEyePosition(), point,
+			net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
+		return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS;
+	}
+
+	/**
+	 * Where to put the crosshair: the chest, as players do, unless a block hides it. A target down in a hole or
+	 * just below a ledge often shows only its head (or only its legs from below): then aim at the part that shows.
+	 * Vanilla's line of sight (eye to eye) calls such a target hidden, which made bots stop attacking enemies
+	 * below them (1.9).
+	 */
+	static Vec3 aimPoint(Mannequin self, Entity t) {
+		AABB b = t.getBoundingBox();
+		double cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+		Vec3 chest = t.getEyePosition().subtract(0, 0.35, 0);
+		if (clear(self, chest)) return chest;
+		Vec3[] parts = {
+			t.getEyePosition(),
+			new Vec3(cx, b.maxY - 0.12, cz),          // top of the head
+			new Vec3(cx, b.minY + 0.5, cz),           // legs
+		};
+		for (Vec3 p : parts) if (clear(self, p)) return p;
+		return chest;
+	}
+
+	/** Some part of the target can be seen (chest, eyes, top of the head or legs). */
+	static boolean canSeeTarget(Mannequin self, Entity t) {
+		if (self.hasLineOfSight(t)) return true;
+		AABB b = t.getBoundingBox();
+		double cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
+		return clear(self, t.getEyePosition().subtract(0, 0.35, 0)) || clear(self, new Vec3(cx, b.maxY - 0.12, cz))
+			|| clear(self, new Vec3(cx, b.minY + 0.5, cz));
 	}
 
 	/** One reaction time in ticks: log-normal around the level's average, like human reaction times. */
@@ -285,7 +336,9 @@ public final class BotBrain {
 		float skill = BotSettings.skill(s.level);
 		float x = r.nextFloat();
 		float wide = 1F - skill;                                       // 0.75 at level 0, 0 at level 100
-		swingJitter = x < 0.12F * wide + 0.03F ? -1 : x < 0.55F ? 0 : x < 0.85F ? 1 : 2;
+		// the top band clicks on time far more often: the late +1/+2 tick swings shrink toward level 100 (1.9)
+		float late = 1F - 0.5F * BotSettings.elite(s.level);
+		swingJitter = x < 0.12F * wide + 0.03F ? -1 : x < 1F - 0.45F * late ? 0 : x < 1F - 0.15F * late ? 1 : 2;
 		// hurt and low level: panic clicking well before the sword is charged
 		if (self.getHealth() < self.getMaxHealth() * 0.4F && r.nextFloat() < 0.25F * (1F - s.utility)) {
 			swingJitter = -Math.round(cooldown * 0.45F);
@@ -293,7 +346,7 @@ public final class BotBrain {
 		}
 		float y = r.nextFloat();
 		critLead = y < 0.15F * wide + 0.05F ? 10 : y < 0.25F * wide + 0.12F ? 6 : 8;
-		skipCrit = r.nextFloat() < 0.05F + 0.2F * wide;
+		skipCrit = r.nextFloat() < 0.05F + 0.2F * wide - 0.03F * BotSettings.elite(s.level);
 	}
 
 	void lookAt(Mannequin self, BotSettings s, Vec3 at, float yawOff, float pitchOff) {
@@ -400,7 +453,7 @@ public final class BotBrain {
 		int needTicks = Math.max(1, Math.round(cooldown * s.swingTiming) + swingJitter);
 		boolean ready = ticksSinceAttack >= needTicks;
 		double reach = reachTo(self, t);
-		boolean los = self.hasLineOfSight(t);
+		boolean los = canSeeTarget(self, t);
 		boolean targetCharged = t.getAttackStrengthScale(0F) > 0.9F;
 		boolean targetAirborne = !t.onGround() && !t.isInWater();
 		boolean targetBlocking = t.isBlocking();
@@ -452,7 +505,9 @@ public final class BotBrain {
 					if (s.strafe && dist < s.reach + 2.5) {
 						if (--strafeTimer <= 0) {
 							strafeDir = random.nextBoolean() ? 1F : -1F;
-							strafeTimer = 8 + random.nextInt(28);
+							// top players change direction about 3 times a second (2026 study): shorter runs up top
+							int span = Math.max(8, Math.round(28 - 18 * BotSettings.elite(s.level)));
+							strafeTimer = 6 + random.nextInt(span);
 							// uneven like a real player: speeds vary and now and then they just stand still
 							strafeMag = random.nextFloat() < 0.12F ? 0F : 0.5F + 0.5F * random.nextFloat();
 						}

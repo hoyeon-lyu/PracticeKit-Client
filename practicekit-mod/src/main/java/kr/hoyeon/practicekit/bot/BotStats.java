@@ -15,6 +15,14 @@ public final class BotStats {
 	private final float[] yaw = new float[6000];
 	private int yawN;
 
+	/** Camera pitch speed per combat tick (deg/s), for the 1.9 study's vertical metrics. */
+	private final float[] pitch = new float[6000];
+	private int pitchN;
+
+	void pitch(float degPerSec) {
+		if (pitchN < pitch.length) pitch[pitchN++] = degPerSec;
+	}
+
 	void yaw(float degPerSec) {
 		if (yawN < yaw.length) yaw[yawN++] = degPerSec;
 	}
@@ -39,6 +47,7 @@ public final class BotStats {
 		values.clear();
 		startTick = -1;
 		yawN = 0;
+		pitchN = 0;
 	}
 
 	/** Seconds of fighting since the first combat tick. */
@@ -107,8 +116,21 @@ public final class BotStats {
 			last = sg;
 		}
 		double secs = yawN / 20.0;
-		return String.format(Locale.ROOT, "회전 p50 %.1f p90 %.1f p99 %.1f°/s, 플릭 %.1f/분, 되돌림 %.2f, 떨림 %.1f, 방향전환 %.2f/s",
+		String turn = String.format(Locale.ROOT, "회전 p50 %.1f p90 %.1f p99 %.1f°/s, 플릭 %.1f/분, 되돌림 %.2f, 떨림 %.1f, 방향전환 %.2f/s",
 			a[yawN / 2], a[(int) (yawN * 0.9)], a[Math.min(yawN - 1, (int) (yawN * 0.99))], flicks / secs * 60,
 			flicks > 0 ? (double) overs / flicks : 0.0, tremor, changes / secs);
+		if (pitchN < 100) return turn;
+		// vertical: pitch speed p90 and pitch flicks (>150 deg/s) per minute, the same rules as the 1.9 analyzer
+		float[] p = new float[pitchN];
+		for (int i = 0; i < pitchN; i++) p[i] = Math.abs(pitch[i]);
+		int pflicks = 0;
+		for (int i = 1; i < pitchN; i++) {
+			if (p[i] > 150 && p[i - 1] <= 150) {
+				pflicks++;
+				i += 3;
+			}
+		}
+		java.util.Arrays.sort(p);
+		return turn + String.format(Locale.ROOT, ", 세로 p90 %.1f°/s, 세로 플릭 %.1f/분", p[(int) (pitchN * 0.9)], pflicks / (pitchN / 20.0) * 60);
 	}
 }

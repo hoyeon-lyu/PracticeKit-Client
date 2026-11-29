@@ -4,6 +4,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.decoration.Mannequin;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Map;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -26,8 +28,13 @@ public final class Battlefield {
 	String ownerName;
 	final @Nullable UUID opponent; // null = bot battle
 	String opponentName;          // "bot" for a bot battle
-	final int botLevel;
-	int ownerWins, opponentWins;
+	int botLevel;
+	int ownerWins, opponentWins;   // series won (the record shown by /battlefield list)
+	// 1.9: a match is a series: up to `rounds` rounds, the first to `winsNeeded` round wins takes it
+	int rounds = 1, winsNeeded = 1;
+	boolean customKits = true;     // players may bring a kit saved with /kit save: /battlefield join <name> <kit>
+	final Map<UUID, String> kits = new HashMap<>(); // the kit each joined player brought (runtime only)
+	String map;                    // arena theme (Arena.Theme id)
 
 	// ---- runtime only
 	final Set<UUID> joined = new LinkedHashSet<>(); // players who ran /battlefield join and are waiting or fighting
@@ -35,6 +42,9 @@ public final class Battlefield {
 	int timer;                    // countdown / ending ticks left
 	@Nullable Mannequin bot;
 	@Nullable String result;      // shown when the match ends
+	int roundNo, ownerRounds, opponentRounds; // the series in progress
+	boolean seriesOver;           // the round that just ended also ended the series
+	@Nullable Boolean seriesOwnerTakes; // who took the series that just ended (null = a draw)
 
 	Battlefield(String name, String type, UUID owner, String ownerName, @Nullable UUID opponent, String opponentName, int botLevel) {
 		this.name = name;
@@ -44,6 +54,17 @@ public final class Battlefield {
 		this.opponent = opponent;
 		this.opponentName = opponentName;
 		this.botLevel = botLevel;
+		this.map = Arena.defaultTheme(type, name).id();
+	}
+
+	Arena arena() {
+		Arena.Theme t = Arena.Theme.byName(map);
+		return Arena.of(type, t != null ? t : Arena.defaultTheme(type, name));
+	}
+
+	/** "3판 2선승"-style summary of the series rule. */
+	String ruleText() {
+		return rounds == 1 ? "1" : rounds + "/" + winsNeeded;
 	}
 
 	/** "Bot Lv50" or the opponent's player name. */
@@ -79,6 +100,10 @@ public final class Battlefield {
 		t.putInt("BotLevel", botLevel);
 		t.putInt("OwnerWins", ownerWins);
 		t.putInt("OpponentWins", opponentWins);
+		t.putInt("Rounds", rounds);
+		t.putInt("WinsNeeded", winsNeeded);
+		t.putBoolean("CustomKits", customKits);
+		t.putString("Map", map);
 		return t;
 	}
 
@@ -92,6 +117,11 @@ public final class Battlefield {
 				opp.isEmpty() ? null : UUID.fromString(opp), t.getStringOr("OpponentName", "bot"), t.getIntOr("BotLevel", 50));
 			bf.ownerWins = t.getIntOr("OwnerWins", 0);
 			bf.opponentWins = t.getIntOr("OpponentWins", 0);
+			bf.rounds = Math.max(1, t.getIntOr("Rounds", 1));
+			bf.winsNeeded = Math.max(1, Math.min(bf.rounds, t.getIntOr("WinsNeeded", 1)));
+			bf.customKits = t.getBooleanOr("CustomKits", true);
+			String map = t.getStringOr("Map", "");
+			if (Arena.Theme.byName(map) != null) bf.map = map; // arenas from 1.8 keep the theme picked for them
 			return bf;
 		} catch (IllegalArgumentException e) { // a broken UUID: skip this entry
 			return null;
