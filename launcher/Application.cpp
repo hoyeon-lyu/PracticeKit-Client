@@ -755,6 +755,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("PinnedJavaPaths", "{}");
         m_settings->registerSetting("JvmArgs", PracticeKitDefaults::defaultJvmArgs());
         m_settings->registerSetting("PracticeKitFirstRunDone", false);
+        m_settings->registerSetting("PracticeKit263Added", false);
         m_settings->registerSetting("IgnoreJavaCompatibility", false);
         m_settings->registerSetting("IgnoreJavaWizard", false);
         auto defaultEnableAutoJava = m_settings->get("JavaPath").toString().isEmpty();

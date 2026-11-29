@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import kr.hoyeon.practicekit.compat.Compat;
 import kr.hoyeon.practicekit.bot.nav.Walker;
 import kr.hoyeon.practicekit.item.ModItems;
 import kr.hoyeon.practicekit.item.PlayerTrackerItem;
@@ -64,6 +65,7 @@ public final class BotBrain {
 	int actionCooldown;
 	int pearlCooldown;
 	int potionCooldown;
+	private int goldenHeadCooldown;
 	private int totemDelay;
 	private int popTicks = 1000;
 	private boolean lastOffTotem;
@@ -101,6 +103,7 @@ public final class BotBrain {
 		if (actionCooldown > 0) actionCooldown--;
 		if (pearlCooldown > 0) pearlCooldown--;
 		if (potionCooldown > 0) potionCooldown--;
+		if (goldenHeadCooldown > 0) goldenHeadCooldown--;
 		self.xxa = 0F;
 		self.zza = 0F;
 		self.setJumping(false);
@@ -543,7 +546,7 @@ public final class BotBrain {
 			// misjudged the distance: swings at a target just out of reach (wastes the charge, like players do)
 			if (piercing == null && ready && reach < s.reach + 0.7
 				&& random.nextFloat() < 0.006F + 0.03F * (1F - BotSettings.skill(s.level))) {
-				self.swing(InteractionHand.MAIN_HAND);
+				Compat.swing(self, InteractionHand.MAIN_HAND);
 				ticksSinceAttack = 0;
 				stats.inc("whiff");
 				nextSwingNoise(self, s, cooldown);
@@ -569,11 +572,11 @@ public final class BotBrain {
 				piercing.attack(self, EquipmentSlot.MAINHAND);
 				stats.inc("spear_jab");
 			} else {
-				self.swing(InteractionHand.MAIN_HAND);
+				Compat.swing(self, InteractionHand.MAIN_HAND);
 			}
 			return;
 		}
-		self.swing(InteractionHand.MAIN_HAND);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
 		if (aimed && random.nextFloat() < s.hitChance) {
 			boolean crit = falling && charge > 0.9F && !self.isSprinting();
 			stats.inc("hit");
@@ -687,7 +690,7 @@ public final class BotBrain {
 		if (web != null) {
 			holdWeapon(self, s);
 			boolean sword = self.getMainHandItem().is(ItemTags.SWORDS);
-			self.swing(InteractionHand.MAIN_HAND);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
 			if (++webTicks >= (sword ? 2 : 12) + s.actionDelay) {
 				level.destroyBlock(web, false, self);
 				webTicks = 0;
@@ -703,7 +706,7 @@ public final class BotBrain {
 				BlockState st = level.getBlockState(p);
 				if (!st.isAir() && st.getDestroySpeed(level, p) >= 0 && !st.is(net.minecraft.world.level.block.Blocks.BEDROCK)) {
 					level.destroyBlock(p, true, self);
-					self.swing(InteractionHand.MAIN_HAND);
+					Compat.swing(self, InteractionHand.MAIN_HAND);
 					break;
 				}
 			}
@@ -747,7 +750,7 @@ public final class BotBrain {
 		int cooldown = cooldownTicks(self);
 		if (ticksSinceAttack >= cooldown && Math.sqrt(mob.getBoundingBox().distanceToSqr(self.getEyePosition())) <= s.reach
 			&& yawError(self, mob) < 30F && self.hasLineOfSight(mob)) {
-			self.swing(InteractionHand.MAIN_HAND);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
 			hit(level, self, mob, self.getMainHandItem(), 1F, self.fallDistance > 0 && !self.onGround());
 			ticksSinceAttack = 0;
 		}
@@ -802,7 +805,7 @@ public final class BotBrain {
 				float hard = st.getDestroySpeed(level, p);
 				if (!st.isAir() && hard >= 0 && hard < 20 && Farming.mayMine(level, s)) {
 					level.destroyBlock(p, true, self);
-					self.swing(InteractionHand.MAIN_HAND);
+					Compat.swing(self, InteractionHand.MAIN_HAND);
 				}
 			}
 		}
@@ -930,6 +933,15 @@ public final class BotBrain {
 			retreat(self);
 			return true;
 		}
+		// UHC golden head: eaten instantly, so it comes before a golden apple (10 s cooldown like the player's)
+		if (self.getHealth() <= s.eatBelow && goldenHeadCooldown <= 0 && BotInventory.has(s.inventory, ModItems.GOLDEN_HEAD)) {
+			BotInventory.remove(s.inventory, ModItems.GOLDEN_HEAD, 1);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
+			kr.hoyeon.practicekit.item.GoldenHeadItem.applyTo(self);
+			goldenHeadCooldown = kr.hoyeon.practicekit.item.GoldenHeadItem.COOLDOWN_TICKS;
+			stats.inc("golden_head");
+			return true;
+		}
 		if (self.getHealth() <= s.eatBelow && (BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE))) {
 			startEating(self, s);
 			retreat(self);
@@ -1003,7 +1015,7 @@ public final class BotBrain {
 		self.setXRot(88F);
 		Projectile.spawnProjectileFromRotation(ThrownSplashPotion::new, level, potion, self, -20F, 0.5F, 1.0F);
 		self.setXRot(oldPitch);
-		self.swing(InteractionHand.MAIN_HAND);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
 		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.SPLASH_POTION_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
 		stats.inc("potion");
 		return true;
@@ -1031,7 +1043,7 @@ public final class BotBrain {
 		Projectile.spawnProjectileFromRotation(ThrownEnderpearl::new, level, one, self, 0F, 1.5F, 1.0F);
 		self.setYRot(oy);
 		self.setXRot(op);
-		self.swing(InteractionHand.MAIN_HAND);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
 		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
 		pearlCooldown = 60 + self.getRandom().nextInt(60);
 		stats.inc("pearl");
@@ -1162,7 +1174,7 @@ public final class BotBrain {
 		level.setBlockAndUpdate(pos, state);
 		var sound = state.getSoundType();
 		level.playSound(null, pos, sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1F) / 2F, sound.getPitch() * 0.8F);
-		self.swing(InteractionHand.MAIN_HAND);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
 		return true;
 	}
 

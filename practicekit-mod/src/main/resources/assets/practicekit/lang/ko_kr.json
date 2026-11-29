@@ -29,5 +29,6 @@
 	"command.practicekit.skin.invalid": "플레이어 이름이 아닙니다: %s (저장된 스킨 중 하나를 적용)",
 	"command.practicekit.skin.list": "저장된 스킨(랜덤 적용, 이름으로 지정 가능): %s",
 	"command.practicekit.stats.header": "봇 행동 통계 (%s개):",
-	"command.practicekit.stats.reset": "봇 %s개의 통계를 초기화했습니다."
+	"command.practicekit.stats.reset": "봇 %s개의 통계를 초기화했습니다.",
+	"item.practicekit.golden_head": "황금 머리"
 }

@@ -32,13 +32,29 @@ QString bundleDir()
     return {};
 }
 
-QString bundledModpack()
+QString bundledModpack(const QString& mcVersion)
 {
     const QString dir = bundleDir();
     if (dir.isEmpty())
         return {};
-    const QString path = FS::PathCombine(dir, "PracticeKit-26.2.mrpack");
+    const QString path = FS::PathCombine(dir, QString("PracticeKit-%1.mrpack").arg(mcVersion));
     return QFileInfo::exists(path) ? path : QString();
+}
+
+QString bundledModJar(const QString& mcVersion)
+{
+    const QString dir = bundleDir();
+    if (dir.isEmpty())
+        return {};
+    // 26.2 builds are named practicekit-<v>.jar, other Minecraft versions practicekit-<v>+<mc>.jar.
+    QDir bundledMods(FS::PathCombine(dir, "mods"));
+    QStringList matches;
+    for (const auto& name : bundledMods.entryList({ "practicekit-*.jar" }, QDir::Files)) {
+        const bool tagged = name.contains('+');
+        if ((mcVersion == "26.2" && !tagged) || (tagged && name.endsWith("+" + mcVersion + ".jar")))
+            matches << name;
+    }
+    return matches.size() == 1 ? bundledMods.filePath(matches.first()) : QString();
 }
 
 QString defaultJvmArgs()
@@ -60,20 +76,18 @@ void applyToInstance(MinecraftInstance* instance)
     auto profile = instance->getPackProfile();
     auto mc = profile ? profile->getComponent("net.minecraft") : nullptr;
     QDateTime released = mc ? mc->getReleaseDateTime() : QDateTime();
-    // Keep the built-in mod current: an instance that already has PracticeKit for the same Minecraft version
-    // gets the bundled jar in place of an older one (only replaces practicekit-*.jar, nothing else).
+    // Keep the built-in mod current: an instance that already has PracticeKit gets the bundled jar built for its
+    // Minecraft version in place of an older one (only replaces practicekit-*.jar, nothing else).
     if (mc) {
-        const QString mcVersion = mc->getVersion();
-        QDir bundledMods(FS::PathCombine(dir, "mods"));
-        const QStringList bundled = bundledMods.entryList({ "practicekit-*.jar" }, QDir::Files);
+        const QString src = bundledModJar(mc->getVersion());
         QDir modsDir(instance->modsRoot());
         const QStringList installed = modsDir.exists() ? modsDir.entryList({ "practicekit-*.jar" }, QDir::Files) : QStringList();
-        if (mcVersion == "26.2" && bundled.size() == 1 && !installed.isEmpty() && !installed.contains(bundled.first())) {
-            const QString src = bundledMods.filePath(bundled.first());
-            if (QFile::copy(src, modsDir.filePath(bundled.first()))) {
+        const QString name = QFileInfo(src).fileName();
+        if (!src.isEmpty() && !installed.isEmpty() && !installed.contains(name)) {
+            if (QFile::copy(src, modsDir.filePath(name))) {
                 for (const auto& old : installed)
                     QFile::remove(modsDir.filePath(old));
-                qInfo() << "PracticeKit: updated built-in mod to" << bundled.first();
+                qInfo() << "PracticeKit: updated built-in mod to" << name;
             }
         }
     }

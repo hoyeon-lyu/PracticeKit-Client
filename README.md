@@ -14,18 +14,20 @@ Prism Launcher의 모든 기능(모든 릴리스·스냅샷·만우절 버전 �
 |---|---|
 | 이름·아이콘 | PracticeKit Client, Claude가 LibreSprite로 그린 32×32 픽셀아트 아이콘 |
 | 데이터 폴더 | `~/Library/Application Support/PracticeKitClient` (Prism과 따로 저장) |
-| 첫 실행 | 내장된 `PracticeKit-26.2.mrpack`으로 26.2 Fabric 인스턴스를 자동 생성 |
+| 첫 실행 | 내장된 `PracticeKit-26.2.mrpack`·`PracticeKit-26.3.mrpack`으로 26.2·26.3 Fabric 인스턴스를 자동 생성 (이전 버전 사용자는 26.3 인스턴스가 없을 때 한 번만 추가) |
+| 내장 모드 갱신 | PracticeKit이 들어 있는 인스턴스는 실행할 때 그 마인크래프트 버전용 최신 PracticeKit jar로 바꿔 줌 (26.2·26.3) |
 | 리소스팩 | 모든 인스턴스(1.6 이상)에 `VT_26.2.zip`, `NoHUD_by_1qmik_fixed.zip`을 넣고, options.txt가 없으면 NoHUD > VT_26.2 순서로 켬 |
 | JVM 기본 인수 | Java 8~25 모두에서 동작하는 G1 튜닝 인수 |
 | 자동 업데이트 | 꺼짐 (Prism 업데이트로 덮어쓰이지 않도록) |
 | Microsoft 로그인 | 기본 Client ID 없음 — 설정 → API에 직접 등록한 Client ID를 넣어야 함 |
 
-## 26.2 모드팩 구성
+## 26.2 / 26.3 모드팩 구성
 
 - 사용자의 기존 26.2 모드 14개 (Sodium, Sodium Extra, Lithium, Entity Culling, Fabric API, Carpet, Flashback, WorldEdit, Mod Menu, Cloth Config, Gamma Utils, WI Zoom, BetterCommandBlockUI, Placeholder API)
 - 최적화: FerriteCore, ImmediatelyFast, ModernFix, Dynamic FPS, Krypton, BadOptimizations
 - CIT Resewn (Hypixel 아이템 텍스처)
-- **PracticeKit 1.6** (Claude 제작): F7 조준선 토글, 싱글플레이 PvP 연습 봇 `/practicebot` (레벨 0~100, 최대 100마리, MCPVP 기준 키트 19종, 사람다운 조준·반응(YouTube 500편 프레임 측정 기반), 키트별 실전 기술·겉날개 메이스·정박기·학습·유튜버 스킨, /kit·/ping, 멀리 가면 파밍해서 추적 나침반을 만들어 쫓아옴), 봇 속성은 `/data`로 변경
+- **PracticeKit 1.7** (Claude 제작): F7 조준선 토글, 싱글플레이 PvP 연습 봇 `/practicebot` (레벨 0~100, 최대 100마리, MCPVP 기준 키트 20종 — 영상 약 590장면을 보고 정한 칸별 인벤토리 배치, 메이스는 일반·폭죽·스피어로 구분, 하이픽셀 모양 황금 머리, 사람다운 조준·반응(YouTube 500편 프레임 측정 기반), 키트별 실전 기술·정박기·학습·유튜버 스킨, /kit·/ping, 멀리 가면 파밍해서 추적 나침반을 만들어 쫓아옴), 봇 속성은 `/data`로 변경
+- 26.3 모드팩: 위와 같은 모드의 26.3 버전. 26.3 버전이 없는 ModernFix와 Modrinth에 없는 WI Zoom은 빠졌습니다.
 
 ## 빌드
 

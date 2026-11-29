@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot.nav;
 
+import kr.hoyeon.practicekit.compat.Compat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
@@ -222,7 +223,7 @@ public final class Walker {
 		float speed = tool.isEmpty() ? 1F : tool.getDestroySpeed(state);
 		boolean correct = !state.requiresCorrectToolForDrops() || (!tool.isEmpty() && tool.isCorrectToolForDrops(state));
 		progress += hardness == 0 ? 1F : speed / hardness / (correct ? 30F : 100F);
-		if (level.getGameTime() % 4 == 0) self.swing(InteractionHand.MAIN_HAND);
+		if (level.getGameTime() % 4 == 0) Compat.swing(self, InteractionHand.MAIN_HAND);
 		level.destroyBlockProgress(self.getId(), p, Math.min(9, (int) (progress * 10)));
 		if (progress >= 1F) {
 			level.destroyBlockProgress(self.getId(), p, -1);

@@ -29,5 +29,6 @@
 	"command.practicekit.skin.invalid": "Not a player name: %s (applied a bundled skin)",
 	"command.practicekit.skin.list": "Bundled skins (random by default, or pick by name): %s",
 	"command.practicekit.stats.header": "Bot behaviour stats (%s):",
-	"command.practicekit.stats.reset": "Reset stats of %s bots."
+	"command.practicekit.stats.reset": "Reset stats of %s bots.",
+	"item.practicekit.golden_head": "Golden Head"
 }

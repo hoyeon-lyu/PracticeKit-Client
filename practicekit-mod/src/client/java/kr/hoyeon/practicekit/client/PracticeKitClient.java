@@ -63,7 +63,7 @@ public final class PracticeKitClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		load();
 		toggleCrosshair = KeyMappingHelper.registerKeyMapping(
-			new KeyMapping("key.practicekit.toggle_crosshair", InputConstants.Type.KEYSYM, InputConstants.KEY_F7, CATEGORY));
+			new KeyMapping("key.practicekit.toggle_crosshair", InputConstants.KEY_F7, CATEGORY));
 
 		// Wrap the vanilla crosshair element: it is only drawn while the toggle is on.
 		HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, original -> (graphics, deltaTracker) -> {

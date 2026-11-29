@@ -1,8 +1,8 @@
-# PracticeKit (Fabric mod, Minecraft 26.2)
+# PracticeKit (Fabric mod, Minecraft 26.2 / 26.3)
 
 > **이 모드는 Claude(Anthropic의 AI)가 만들었습니다.** — Made by Claude (Anthropic) for hoyeon-lyu.
 
-PracticeKit Client에 내장되는 모드입니다.
+PracticeKit Client에 내장되는 모드입니다. 1.7부터 26.2용과 26.3용을 같은 소스에서 함께 빌드하며 기능은 같습니다.
 
 ## 기능
 
@@ -11,30 +11,32 @@ PracticeKit Client에 내장되는 모드입니다.
   - `/practicebot spawn [개수 1-100] [레벨 0-100 | easy(0)·normal(20)·hard(50)·veryhard(80)·max(100) | lt5(0)·ht5(10)·lt4(20)·ht4(30)·lt3(40)·ht3(50)·lt2(60)·ht2(70)·lt1(80)·ht1(95)] [키트 또는 저장한 키트 이름] [스킨]`
     (여러 마리는 앞쪽에 10마리씩 줄지어 소환. 100마리가 동시에 싸워도 틱당 평균 13.7ms로 20TPS 유지를 확인)
   - `/practicebot kits` 키트 목록, `/practicebot list` 상태(전투·파밍·추적), `/practicebot clear`
-  - 키트(19종): none, sword, axe, diamond_pot, netherite_pot, netherite, diamond, crystal, mace, spear_mace, tnt_cart, creeper, bow, early_game, late_game, uhc, classic, trident, iron
-    (1.6) 키트 출처 우선순위: **MCPVP.CLUB** → onlysword.xyz → 하이픽셀 → 가장 흔한 구성. MCPVP 키트 내용은 게임 안에서만 보여서, MCPVP 키트 미리보기를 그대로 옮긴
-    공개 듀얼 설정(DuelCore, github.com/Faboit1/DuelCore)과 MCTiers/PvPTiers 테스트 키트를 기준으로 했습니다. onlysword.xyz는 접속이 막혀 확인하지 못했습니다.
+  - 키트(20종): none, sword, axe, diamond_pot, netherite_pot, netherite, diamond, crystal, mace, elytra_mace, spear_mace, tnt_cart, creeper, bow, early_game, late_game, uhc, classic, trident, iron
+    키트 출처 우선순위: **MCPVP.CLUB** → 하이픽셀 → 가장 흔한 구성 (1.6).
+    (1.7) **인벤토리 칸 배치**: 36칸(핫바 9 + 인벤토리 27)과 왼손·갑옷의 어느 칸에 무엇이 오는지를 키트마다 정했습니다. 근거는 아래 "1.7 키트 배치 연구".
+    공통 규칙: 핫바 1번은 주무기, 토템이 있는 키트는 핫바 마지막 칸에 토템, 보충용 묶음은 채워 줄 핫바 칸 바로 위 열(핫바 바로 윗줄부터)에 둡니다.
     | 키트 | 출처 | 핵심 |
     |---|---|---|
     | sword | MCPVP Sword | 보호 I 다이아 + 날카 I 다이아 검 |
-    | axe | MCPVP Shield | 인챈트 없는 다이아 + 도끼·검·방패·활·석궁·화살 6 |
-    | diamond_pot | MCPVP Pot | 보호 IV 다이아, 날카 V 검, 치유 II 26, 신속·힘·재생 각 3, 스테이크 5 (토템 없음) |
-    | netherite_pot | MCPVP Netherite Pot | 보호 IV 네더, 날카 V·화염 II 검, 치유 II 21, 힘·신속·화염저항 각 3, 토템 3, 황금사과 64, 경험치 병 128 |
-    | netherite | MCPVP SMP | 네더(호흡·친수성/신속한 잠행/물갈퀴), 날카 V·화염 II 검 2(하나 밀치기 I), 도끼, 방패, 토템 1, 황금사과 128, 진주 32, 힘·신속 각 12, 화염저항 3 |
-    | diamond | MCPVP Diamond SMP | SMP 구성(다이아) + 거미줄 128, 물 2·용암 1, 조약돌 128, 힘·신속 각 9 |
-    | crystal | MCPVP Crystal | 크리스탈·흑요석 128, 앵커·발광석 64, 토템 14, 진주 112, 섬세한 손길 곡괭이, 석궁+느린 낙하 화살 64, 밀도 메이스 |
-    | mace | MCPVP Mace | 밀도 V·바람 폭발 III / 관통 IV 메이스, 겉날개+폭죽 3, 돌풍구 128, 진주 64, 토템 2, 황금사과 128 (포션 없음) |
-    | spear_mace | MCPVP Spear | 돌진 III 창, 밀도·바람 폭발 메이스, 검·도끼·방패, 돌풍구 256, 진주 64, 토템 2 |
-    | tnt_cart | MCPVP Cart | TNT 수레 128(64개 묶음), 레일 192, 힘 V·화염·밀치기·무한 활(+화살 1), 관통 IV 석궁, 판자·거미줄·부싯돌, 토템 2, 진주 48 |
-    | creeper | MCPVP Creeper | 크리퍼 알 128, 부싯돌 2, 검·도끼·방패, 거미줄 128, 토템 2, 진주 48 |
-    | bow | MCPVP Bow | 발사체 보호 II 철 갑옷 + 힘 V·밀치기 II 활 + 화살 64, 그 외 없음 |
-    | early_game (1.6 신규) | MCPVP Early Game | 보호 II 철, 날카 I 철 검, 철 도끼·곡괭이·삽, 방패, 활·석궁·화살 16, 물 2·용암 1, 블록 |
-    | late_game (1.6 신규) | MCPVP Late Game | 보호 II 다이아, 날카 III 검, 힘 III 활, 관통 석궁, 방패, 물 4·용암 2, 거미줄 8 (진주·토템 없음) |
-    | uhc | 하이픽셀 UHC Duels | 보호 II 다이아(흉갑은 발사체 보호 II), 날카 III 검, 힘 II 활+화살 16, 낚싯대, 황금사과 6 + 황금 머리 3, 물·용암 2, 판자 128 |
-    | classic | 하이픽셀 Classic Duels | 철 갑옷, 철 검, 활+화살 8, 낚싯대, 부싯돌 |
-    | trident | 흔한 구성 | 충성·집전·꿰뚫기 삼지창 + 급류 삼지창, 물 양동이 2, 다이아 검, 방패 |
-    | iron | 흔한 구성 | 보호 II 철 갑옷, 날카 II 철 검·도끼, 방패, 황금사과 4 |
-    새 키트 early_game·late_game은 UHC식 전술(활·용암·물·거미줄·블록 오프)로 싸웁니다. 황금 머리는 바닐라에 없어 이름 붙인 황금사과로 넣었습니다.
+    | axe | MCPVP Shield | 인챈트 없음. 핫바 도끼·검·석궁·활·화살 6, 왼손 방패 |
+    | diamond_pot | MCPVP Pot | 날카 V 검, 신속·힘·재생, 치유 II 26, 왼손 스테이크 |
+    | netherite_pot | MCPVP Netherite Pot | 날카 V·화염 II 검, 치유 II 21, 힘·신속·화염저항, 토템 3, 왼손 황금사과 64 |
+    | netherite | MCPVP SMP | 검 2(하나 밀치기 I)·도끼·사과 128·진주 32·경험치 64, 힘·신속 각 12·화염저항 3, 토템 1, 왼손 방패 (실제 SMP 인벤토리 화면을 칸 그대로 옮김) |
+    | diamond | MCPVP Diamond SMP | 검·도끼·진주·사과, 거미줄·조약돌 128, 물 2·용암 1, 힘·신속 각 9, 토템 1, 왼손 방패 |
+    | crystal | MCPVP Crystal | 흑요석 128, 크리스탈 192, 발광석·앵커 128, 경험치병 192, 토템 17(왼손 포함), 진주 32, 석궁+느린 낙하 화살 64, 섬세한 손길 곡괭이. 메이스 없음, 빈칸 없음 |
+    | mace (일반 메이스) | MCPVP Mace | 검·도끼·밀도 V/관통 IV 메이스, 돌풍구 128, 진주 64, 토템 2, 왼손 방패. 겉날개 없음 |
+    | elytra_mace (폭죽 메이스, 1.7 신규) | MCPVP Mace + 겉날개 | 일반 메이스 구성 + 겉날개·폭죽 64 (활공 급강하 스매시) |
+    | spear_mace (스피어 메이스) | MCPVP Spear | 검·돌진 III 창·밀도 메이스·도끼, 돌풍구 256, 진주 64, 토템 2, 왼손 방패 |
+    | tnt_cart | MCPVP Cart | TNT 수레 128·레일 192, 무한 활·관통 IV 석궁 + 화살 128(석궁용), 거미줄·판자·부싯돌, 토템 2(왼손), 진주 48 |
+    | creeper | MCPVP Creeper | 크리퍼 알 128·부싯돌 2, 검·도끼, 거미줄 128, 진주 48, 토템 2, 왼손 방패 |
+    | bow | MCPVP Bow | 발사체 보호 II 철 + 힘 V·밀치기 II 활 + 화살 64 |
+    | early_game | MCPVP Early Game | 철 장비, 활·석궁, 물 2·용암 1, 블록, 왼손 방패 |
+    | late_game | MCPVP Late Game | 다이아 장비, 날카 III 검, 힘 III 활, 물 4·용암 2, 거미줄 8, 왼손 방패 |
+    | uhc | 하이픽셀 UHC Duels | 날카 III 검·낚싯대·힘 II 활, 황금사과 6 + **황금 머리 3**, 물·용암 2, 판자 128 |
+    | classic | 하이픽셀 Classic Duels | 철 갑옷, 철 검·낚싯대·활·화살 8·부싯돌 |
+    | trident | 흔한 구성 | 충성·급류 삼지창, 다이아 검, 물 양동이 2, 왼손 방패 |
+    | iron | 흔한 구성 | 보호 II 철, 날카 II 철 검·도끼, 사과 4, 왼손 방패 |
+    `/practicebot kits`와 `/kit load default <키트>`로 같은 설명과 배치를 볼 수 있습니다. 1.6 이전에 저장한 mace 키트(겉날개 포함)는 아이템을 보고 elytra_mace로 인식합니다.
   - **스킨**: 인자를 안 주면 저장된 유명 유튜버 스킨 29종 중 랜덤(오프라인에서도 보임). 플레이어 이름을 주면 인터넷이 되면 Mojang에서 그 사람의 현재 스킨을 가져오고, 오프라인이거나 없는 이름이면 저장본/랜덤으로 대체합니다. `/practicebot skins`로 목록 확인.
     저장 스킨(2026-11-28, Mojang 공식 API로 이름 확인 후 다운로드): Technoblade, Dream, GeorgeNotFound, Sapnap, TommyInnit, Tubbo, Ph1LzA, Quackity, Skeppy, BadBoyHalo, Grian, MumboJumbo, Marlowww, fruitberries, Purpled, xNestorio, Ranboo, TapL, Fundy, Punz, CaptainSparklez, Xisuma, Etho, LDShadowLady, Smallishbeans, Huahwi, Couriway, Antfrost, awesamdude
   - (1.6) **사람다운 조작**: 반응 시간은 레벨 평균(0: 6틱=300ms, 100: 3틱=150ms) 주변에서 매번 로그정규분포로 뽑고, 상대 방패 인지에도 반응 시간이 걸립니다.
@@ -54,8 +56,8 @@ PracticeKit Client에 내장되는 모드입니다.
 - **키트별 기술** (상위 레벨일수록 자주·빠르게)
   - 토템·방패(1.5): 방패가 없는 키트는 항상 왼손에 토템. 방패와 토템이 둘 다 있으면 평소엔 방패, 체력+흡수 12 이하이거나 토템이 터진 뒤 5초 동안은 토템, 16 이상으로 회복하면 다시 방패. 크리스탈·카트는 항상 토템. 토템이 터지면 사과를 먹는 중에도 바로 다음 토템을 듭니다.
   - 근접 공통: 백스탭(방패 든 상대의 등 뒤로 돌기), 카운터 스트레이프(휘두르기 직전 방향 전환), 활을 당기는 상대에게 방패 올리기, 콤보 맞을 때 블록 오프, 체력이 낮고 회복이 막히면 진주로 빠져서 포션/사과
-  - mace: 윈드차지 점프 스매시, 진주 캐치(진주를 던지고 꼭대기에서 윈드차지로 터뜨려 높이 이동; 가까우면 거의 수직으로 던지는 로우 그래플), 스턴 슬램(같은 틱에 도끼로 방패 해제 + 메이스), 브리치 스왑(공격 속성 유지한 채 브리치 메이스로 타격),
-    **겉날개 메이스(1.5)**: 흉갑을 겉날개로 바꿔 입고 폭죽으로 상승 → 상대 위로 활공 → 급강하(낙하 거리 유지) → 닿기 직전 겉날개를 접고 흉갑으로 되바꿔 입은 뒤 스매시. 땅에 닿거나 체력이 낮아지거나 상대를 놓치면 즉시 흉갑으로 복귀
+  - mace·elytra_mace: 윈드차지 점프 스매시, 진주 캐치(진주를 던지고 꼭대기에서 윈드차지로 터뜨려 높이 이동; 가까우면 거의 수직으로 던지는 로우 그래플), 스턴 슬램(같은 틱에 도끼로 방패 해제 + 메이스), 브리치 스왑(공격 속성 유지한 채 브리치 메이스로 타격),
+    **겉날개 메이스(1.5, 1.7부터 elytra_mace 키트만)**: 흉갑을 겉날개로 바꿔 입고 폭죽으로 상승 → 상대 위로 활공 → 급강하(낙하 거리 유지) → 닿기 직전 겉날개를 접고 흉갑으로 되바꿔 입은 뒤 스매시. 땅에 닿거나 체력이 낮아지거나 상대를 놓치면 즉시 흉갑으로 복귀
   - spear_mace: 위 기술(겉날개 제외) + 엔더 진주(원거리 추격·진주 캐치) + 런지 찌르기로 거리 좁히기, 중거리 돌진 차지
   - crystal: 흑요석 설치 → 크리스탈 → 폭파, D-탭, **정박기(리스폰 앵커)**: 설치 → 발광석 충전 → (세이프 앵커: 발광석 벽) → 폭파.
     설치 자리는 바닐라 폭발 공식(거리·노출도)에 방어구·폭발 보호까지 계산한 실제 피해로 고릅니다: 구덩이 속이나 막힌 흑요석, 자기가 더 다치는 자리는 쓰지 않음. 토템을 믿고 공격을 이어가며, 사과는 흡수가 다 빠지고 체력이 낮을 때만 자리를 지키며 먹습니다.
@@ -75,11 +77,16 @@ PracticeKit Client에 내장되는 모드입니다.
   상태(거리·내 체력·상대 체력·상대 공격 충전·방패) × 자세(MECH·PRESS·SPACE·CIRCLE·BAIT), 0.5초마다 '준 피해 − 받은 피해'로 보상. 스타일별로 월드 폴더/practicekit/learning.txt에 저장되어 계속 쌓입니다.
   `/practicebot learning stats`, `/practicebot learning reset [스타일]`. 봇 NBT `Learn:0b`로 끌 수 있고, 낮은 레벨일수록 탐색(무작위)이 많습니다.
 - **예외 상황**: 벽 속 끼임(블록을 캐고 나옴), 울타리·구덩이에 갇힘(점프·옆걸음 → 앞을 캐기 → 진주; 텔레포트·블록 통과는 하지 않음), 몹에게 맞으면 플레이어가 가깝지 않을 때 먼저 처리, 거미줄은 검으로 자르기, 용암은 화염 저항 포션 + 가장 가까운 땅으로, 물에서는 떠오르기, 높은 곳에서 떨어지면 물 양동이 착지.
+- **황금 머리(Golden Head)** (1.7): `practicekit:golden_head`. 하이픽셀 UHC와 같은 플레이어 머리 모양(하이픽셀이 쓰는 PhantomTupac 스킨 텍스처를 모드에 넣어 오프라인에서도 보임).
+  우클릭하면 바로 재생 III 5초 + 흡수 II 2분, 재사용 대기 10초(MCTiers UHC 규칙과 같은 값). 크리에이티브 탭 '음식과 음료'에 있고, UHC 키트와 봇이 씁니다(봇은 체력이 낮을 때 황금사과보다 먼저).
 - **플레이어 추적 나침반** 아이템: 나침반 + 레드스톤 2개로 제작. 가장 가까운 다른 플레이어(없으면 연습 봇)를 가리킵니다.
 
 ## 빌드
 
-JDK 25에서 `./gradlew build` → `build/libs/practicekit-1.6.0.jar`
+JDK 25에서
+- 26.2: `./gradlew build` → `build/libs/practicekit-1.7.0.jar`
+- 26.3: `./build263.sh` → `build263/build/libs/practicekit-1.7.0+26.3.jar`
+  (같은 소스를 복사해 `versions/26.3/Compat.java`로 바꿔 끼우고 Fabric API 0.167.0+26.3으로 빌드. 26.3에서 바뀐 API — 팔 휘두르기 `swing`, 속도 동기화 `hurtMarked`→`needsSync` — 는 `compat/Compat.java` 한 곳에만 있습니다)
 
 ## 참고한 기술 자료
 
@@ -107,3 +114,10 @@ PvPTiers 백서(티어별 인원 비율), 반응 시간 연구(사람 평균 약
   키트별: 크리스탈 플릭 24.8/분·p99 376, 팟 16/분·되돌림 69%, 메이스 17/분, 검 4.5/분·p99 183, 활 4.8/분·되돌림 25%.
 - 봇(1.6, Lv50 sword, 움직이는 상대 40초): 플릭 14.1/분, 되돌림 60%, 방향 전환 1.94/s — 사람 범위 안. (1.6 수정 전 되돌림 0%: 게인이 1보다 작아 목표를 지나치지 못했음)
   남은 차이: 크리스탈 봇은 설치·폭파 때 시선을 아래위로 계속 바꿔 플릭이 사람보다 많습니다(성능을 유지하려고 그대로 둠).
+
+### 1.7 키트 배치 연구
+
+키트마다 칸 배치를 정하려고 YouTube 영상 약 590장면(키트별 핫바·단축키 가이드 영상은 4장면, 실전 영상은 1장면)을 yt-dlp로 한 프레임씩만 받아
+핫바 부분을 잘라 모은 시트로 약 330개 핫바를 직접 읽었고, MCPVP 키트 미리보기와 실제 SMP 인벤토리 화면 하나를 칸 그대로 옮겼습니다.
+열린 인벤토리 화면을 자동으로 고르는 OpenCV 검출기도 만들었지만 상자·엔더 상자·크리에이티브 화면과 구분하지 못해(상자 0.43 > 실제 인벤토리 0.27) 쓰지 않았습니다.
+도구와 목록: `tools/kit-study/`. 황금 머리 수치는 MCTiers 호환 플러그인들(rGoldenHeads 등), 모양은 하이픽셀 UHC 레시피(`SkullOwner: PhantomTupac`)를 따랐습니다.

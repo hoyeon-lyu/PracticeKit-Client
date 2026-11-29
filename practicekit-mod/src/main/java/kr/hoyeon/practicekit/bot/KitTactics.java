@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import kr.hoyeon.practicekit.compat.Compat;
 import kr.hoyeon.practicekit.bot.nav.Nav;
 import kr.hoyeon.practicekit.bot.nav.Walker;
 import net.minecraft.core.BlockPos;
@@ -54,7 +55,7 @@ final class KitTactics {
 
 	static Tactic forKit(String kit) {
 		return switch (kit) {
-			case "mace" -> new Mace(false);
+			case "mace", "elytra_mace" -> new Mace(false); // the elytra dive only runs when the kit carries an elytra
 			case "spear_mace" -> new Mace(true);
 			case "crystal" -> new Crystal();
 			case "tnt_cart" -> new TntCart();
@@ -148,7 +149,7 @@ final class KitTactics {
 						&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
 						b.stats.inc("stun_slam");
 						// stun slam: the axe disables the shield, the mace lands in the same tick
-						self.swing(InteractionHand.MAIN_HAND);
+						Compat.swing(self, InteractionHand.MAIN_HAND);
 						b.hit(level, self, t, self.getMainHandItem(), 1F, false);
 						holdMace(self, s);
 					}
@@ -230,7 +231,7 @@ final class KitTactics {
 					return w;
 				}, level, wc, self, 0F, 1.5F, 0F);
 				self.setXRot(op);
-				self.swing(InteractionHand.MAIN_HAND);
+				Compat.swing(self, InteractionHand.MAIN_HAND);
 				level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_THROW, SoundSource.NEUTRAL, 0.5F, 0.6F);
 				holdMace(self, s);
 				b.stats.inc("wind_charge_launch");
@@ -306,7 +307,7 @@ final class KitTactics {
 				level, one, self, 0F, vertical ? 0.75F : (float) Math.min(1.5, 0.6 + horiz * 0.06), 0.5F);
 			self.setYRot(oy);
 			self.setXRot(op);
-			self.swing(InteractionHand.MAIN_HAND);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
 			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
 			pearlAge = 0;
 			catchCooldown = 100;
@@ -397,7 +398,7 @@ final class KitTactics {
 			if (one.isEmpty()) return;
 			rocket = new net.minecraft.world.entity.projectile.FireworkRocketEntity(level, one, self);
 			level.addFreshEntity(rocket);
-			self.swing(InteractionHand.OFF_HAND);
+			Compat.swing(self, InteractionHand.OFF_HAND);
 			rockets++;
 		}
 
@@ -468,7 +469,7 @@ final class KitTactics {
 				float tD = effectiveBlast(level, c.position(), 6F, t), sD = effectiveBlast(level, c.position(), 6F, self);
 				if (tD < 1F || (sD > tD && !self.getOffhandItem().is(Items.TOTEM_OF_UNDYING))) continue;
 				b.lookAt(self, s, c.position().add(0, 0.5, 0), 0F, 0F);
-				self.swing(InteractionHand.MAIN_HAND);
+				Compat.swing(self, InteractionHand.MAIN_HAND);
 				BlockPos base = c.blockPosition().below();
 				c.hurtServer(level, self.damageSources().mobAttack(self), 1F);
 				b.stats.inc("crystal_break");
@@ -546,7 +547,7 @@ final class KitTactics {
 			EndCrystal crystal = new EndCrystal(level, top.getX() + 0.5, top.getY(), top.getZ() + 0.5);
 			crystal.setShowBottom(false);
 			level.addFreshEntity(crystal);
-			self.swing(InteractionHand.MAIN_HAND);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
 			return true;
 		}
 
@@ -580,7 +581,7 @@ final class KitTactics {
 			if (!BotBrain.place(level, self, best, Blocks.RESPAWN_ANCHOR.defaultBlockState())) return false;
 			BotInventory.remove(s.inventory, Items.RESPAWN_ANCHOR, 1);
 			b.stats.inc("anchor_place");
-			self.swing(InteractionHand.MAIN_HAND);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
 			b.lookAt(self, s, Vec3.atCenterOf(best), 0F, 0F);
 			anchor = best;
 			shielded = false;
@@ -598,7 +599,7 @@ final class KitTactics {
 				return false;
 			}
 			b.lookAt(self, s, Vec3.atCenterOf(anchor), 0F, 0F);
-			self.swing(InteractionHand.MAIN_HAND);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
 			if (st.getValue(RespawnAnchorBlock.CHARGE) == 0) {
 				if (BotInventory.remove(s.inventory, Items.GLOWSTONE, 1) != 1) {
 					anchor = null;
@@ -997,9 +998,9 @@ final class KitTactics {
 			if (reel >= 0 && --reel < 0) {
 				Vec3 pull = self.position().subtract(t.position()).scale(0.1);
 				t.push(pull.x, pull.y, pull.z);
-				t.hurtMarked = true;
+				Compat.markVelocityChanged(t);
 				level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.FISHING_BOBBER_RETRIEVE, SoundSource.NEUTRAL, 1F, 0.8F);
-				self.swing(InteractionHand.MAIN_HAND);
+				Compat.swing(self, InteractionHand.MAIN_HAND);
 			}
 			boolean hasRod = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.FISHING_ROD)).getCount() > 0;
 			// rod an opponent who is running in (to break the sprint before the trade) - not every second
@@ -1010,7 +1011,7 @@ final class KitTactics {
 				&& level.getRandom().nextFloat() < 0.1F + 0.2F * s.utility) {
 				BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.FISHING_ROD));
 				BotBrain.stopShield(self);
-				self.swing(InteractionHand.MAIN_HAND);
+				Compat.swing(self, InteractionHand.MAIN_HAND);
 				level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.FISHING_BOBBER_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
 				flight = (int) Math.ceil(dist / 1.4);
 				b.stats.inc("rod_cast");
@@ -1248,7 +1249,7 @@ final class KitTactics {
 			thrownStack = stack.copy();
 			thrownAge = 0;
 			throwCooldown = 30;
-			self.swing(InteractionHand.MAIN_HAND);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
 			level.playSound(null, thrown, SoundEvents.TRIDENT_THROW.value(), SoundSource.NEUTRAL, 1F, 1F);
 			b.stats.inc("trident_throw");
 			b.holdWeapon(self, s);
@@ -1354,7 +1355,7 @@ final class KitTactics {
 				BotInventory.remove(s.inventory, Items.CREEPER_SPAWN_EGG, 1);
 				level.addFreshEntity(creeper);
 				b.lookAt(self, s, top, 0F, 0F);
-				self.swing(InteractionHand.MAIN_HAND);
+				Compat.swing(self, InteractionHand.MAIN_HAND);
 				b.stats.inc("creeper_spawn");
 				if (light) {
 					creeper.ignite();

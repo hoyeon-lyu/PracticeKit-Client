@@ -435,15 +435,37 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
     retranslateUi();
 
-    // PracticeKit Client: on the very first start, set up the bundled 26.2 modpack instance.
+    // PracticeKit Client: on the very first start, set up the bundled 26.2 modpack instance; the 26.3 instance is
+    // added once (also for players who installed an older version), unless they already have a 26.3 instance.
+    QStringList packs;
     if (!APPLICATION->settings()->get("PracticeKitFirstRunDone").toBool()) {
         APPLICATION->settings()->set("PracticeKitFirstRunDone", true);
-        const QString pack = PracticeKitDefaults::bundledModpack();
-        if (!pack.isEmpty() && APPLICATION->instances()->count() <= 0) {
-            QTimer::singleShot(0, this, [this, pack] {
-                instanceFromInstanceTask(new InstanceImportTask(QUrl::fromLocalFile(pack), true, this));
-            });
+        const QString pack = PracticeKitDefaults::bundledModpack("26.2");
+        if (!pack.isEmpty() && APPLICATION->instances()->count() <= 0)
+            packs << pack;
+    }
+    if (!APPLICATION->settings()->get("PracticeKit263Added").toBool()) {
+        APPLICATION->settings()->set("PracticeKit263Added", true);
+        bool has263 = false;
+        for (int i = 0; i < APPLICATION->instances()->count() && !has263; i++) {
+            MinecraftInstance* mcInst = APPLICATION->instances()->at(i);
+            if (!mcInst)
+                continue;
+            auto profile = mcInst->getPackProfile();
+            QString mcVersion = profile->getComponentVersion("net.minecraft");
+            if (mcVersion.isEmpty() && profile->reload(Net::Mode::Offline))  // components load lazily
+                mcVersion = profile->getComponentVersion("net.minecraft");
+            has263 = mcVersion == "26.3";
         }
+        const QString pack = PracticeKitDefaults::bundledModpack("26.3");
+        if (!pack.isEmpty() && !has263)
+            packs << pack;
+    }
+    if (!packs.isEmpty()) {
+        QTimer::singleShot(0, this, [this, packs] {
+            for (const auto& pack : packs)  // runModalTask blocks, so the imports run one after another
+                instanceFromInstanceTask(new InstanceImportTask(QUrl::fromLocalFile(pack), true, this));
+        });
     }
 }
 
