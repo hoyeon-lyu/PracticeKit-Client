@@ -34,8 +34,12 @@ public final class Walker {
 	private float progress;
 	public String debug = "";
 	private BlockPos tunnelStep;
+	/** How far (blocks) the best walking path ends from the goal: big when the goal is up a cliff it can't climb. */
+	public double pathGap;
+	public long pathGapAt = -1000;
 
 	public void reset() {
+		pathGap = 0;
 		path = List.of();
 		index = 0;
 		plannedGoal = null;
@@ -105,6 +109,9 @@ public final class Walker {
 			BlockPos clamped = clampGoal(feet, goalBlock, 40);
 			path = Nav.find(level, feet, clamped, 1.5);
 			index = path.size() > 1 ? 1 : 0;
+			BlockPos end = path.isEmpty() ? feet : path.get(path.size() - 1);
+			pathGap = Math.sqrt(end.distSqr(clamped));
+			pathGapAt = now;
 			plannedGoal = goalBlock;
 			plannedAt = now;
 			if (path.size() <= 1 && allowDig && distGoal > 2.5) {

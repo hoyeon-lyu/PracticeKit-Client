@@ -79,10 +79,12 @@
 	"battlefield.practicekit.not_bot": "Not a bot battlefield, so there is no bot level.",
 	"battlefield.practicekit.unknown_map": "Unknown map: %s (%s)",
 	"battlefield.practicekit.modified": "Battlefield '%s' settings: %s, opponent %s, map %s",
+	"battlefield.practicekit.out_of_bounds": "You can't leave the map",
 	"battlefield.practicekit.custom_on": "custom kits allowed",
 	"battlefield.practicekit.custom_off": "custom kits off",
 	"battlefield.practicekit.custom_disabled": "Battlefield '%s' doesn't allow custom kits. Join without a kit name to use the default %s kit.",
 	"battlefield.practicekit.kit_chosen": "Joining with kit '%s'.",
 	"battlefield.practicekit.generating": "Making the new map for '%s' (%s)... (generating natural terrain, may take a few seconds)",
-	"command.practicekit.unknown_persona": "Unknown character: %s (%s)"
+	"command.practicekit.unknown_persona": "Unknown character: %s (%s)",
+	"battlefield.practicekit.map_seed": "%s (seed %s)"
 }

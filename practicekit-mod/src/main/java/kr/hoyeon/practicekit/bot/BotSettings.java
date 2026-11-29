@@ -36,9 +36,12 @@ public final class BotSettings {
 		return Math.max(0F, Math.min(1F, (lv - 320) / 80F));
 	}
 
-	/** Skill fraction for a level: 0.25 at level 0 (the old 1-20 scale's level 5.75), 1.0 at level 400. */
+	/**
+	 * Skill fraction for a level: 0.05 at level 0, 1.0 at level 400. (1.9: was 0.25 at 0 - the bottom is much easier
+	 * now, so level 0 and level 400 are far apart: a real beginner against the players of the video study.)
+	 */
 	public static float skill(int lv) {
-		return 0.25F + 0.75F * Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv)) / (float) MAX_LEVEL;
+		return 0.05F + 0.95F * Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv)) / (float) MAX_LEVEL;
 	}
 
 	/** Level as a 0..1 fraction of the scale. */
@@ -49,7 +52,7 @@ public final class BotSettings {
 	/** A level saved on the 1-20 scale (1.2-1.4) mapped to the same skill on 0-400. */
 	public static int fromOldLevel(int old) {
 		float t = (Math.max(1, Math.min(20, old)) - 1) / 19F;
-		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.round((t - 0.25F) / 0.75F * MAX_LEVEL)));
+		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.round((t - 0.05F) / 0.95F * MAX_LEVEL)));
 	}
 
 	/** A level saved on the 0-100 scale (1.5 - 1.9 before the re-division) mapped to the same skill on 0-400. */
@@ -82,6 +85,8 @@ public final class BotSettings {
 	public float utility;        // 0..1, how readily it uses kit tricks (lava, cobwebs, wind charges)
 	// 1.9 video study (KitProfile): per-kit camera, hand speed, healing and totem timing
 	public int totemTicks = 2;   // ticks to re-equip a totem after a pop
+	/** 0..1, how cleanly it pulls off moves that can go wrong: pearl throws, water/wind landings, climbing pearls. */
+	public float precision = 0.8F;
 	public float flickBack = 0.65F; // share of big turns that overshoot and get pulled back
 	/** Camera targets at this level: yaw p90 (deg/s), direction changes/s, pitch p90 (AimTuner), flicks/min (BotBrain#aim); null = off. */
 	public float[] aimTargets;
@@ -93,6 +98,16 @@ public final class BotSettings {
 	public int farmTimeout = 2400;    // ticks of fruitless gathering before it improvises a tracker (0 = never)
 
 	public final List<ItemStack> inventory = new ArrayList<>();
+
+	/**
+	 * 1.9: techniques are tried a little more readily than the raw chances say (x1.2, at every level), so the bot
+	 * shows its moves more often; the level still decides which moves it knows and how cleanly it does them.
+	 */
+	public static final float TECH_BOOST = 1.2F;
+
+	public static boolean tech(net.minecraft.util.RandomSource r, float chance) {
+		return r.nextFloat() < Math.min(1F, chance * TECH_BOOST);
+	}
 
 	/** Kit id for weapon choice ("custom" for saved kits). */
 	public String weaponKit() {
@@ -160,13 +175,15 @@ public final class BotSettings {
 		// 1.9: the top band (320-400) gets an extra push toward the tier-1 players of the 2026 video study
 		// (yaw p99 ~355 deg/s, ~20 flicks/min, ~3 direction changes/s), which Lv100 fell short of
 		float e = elite(lv);
-		this.reach = round2(2.8F + 0.2F * t);
-		this.hitChance = round2(0.70F + 0.26F * t + 0.025F * e); // clean clicks; never 100% (1.6): 98.5% at 100
+		// 1.9: the low end goes well below the old one (level 0: 2.6 reach, 62% clean clicks, 400 ms reactions,
+		// 7.6 degrees of wobble, early swings, few tricks); level 400 is unchanged
+		this.reach = round2(2.6F + 0.4F * t);
+		this.hitChance = round2(0.60F + 0.36F * t + 0.025F * e); // clean clicks; never 100% (1.6): 98.5% at 400
 		this.turnSpeed = round2(30F + 50F * t + 15F * e); // max deg/tick: 42 at 0 .. 95 (1900 deg/s) at 400
-		// average reaction: 6 ticks (300 ms) at 0, 3 ticks (150 ms) at 320, 2 ticks (100 ms) at 400
-		this.reactionTicks = Math.max(2, Math.round(6.93F - 3.73F * t - 1.0F * e));
-		this.aimError = round2(0.7F + 5.3F * (1 - t) - 0.35F * e); // some wobble even at 400 (0.35 deg)
-		this.swingTiming = round2(0.85F + 0.15F * t);
+		// average reaction: 8 ticks (400 ms) at 0, 4 ticks (200 ms) at 320, 2 ticks (100 ms) at 400
+		this.reactionTicks = Math.max(2, Math.round(8.5F - 5.5F * t - 1.0F * e));
+		this.aimError = round2(0.7F + 7.3F * (1 - t) - 0.35F * e); // some wobble even at 400 (0.35 deg)
+		this.swingTiming = round2(0.80F + 0.20F * t);
 		this.sprint = true;
 		// techniques by tier band (tier-test videos and guides): the basics from 0, jump resets from HT5,
 		// attribute swaps from LT4, then dodging, spacing, pearls, hit selecting and blocking off holes
@@ -177,16 +194,19 @@ public final class BotSettings {
 		this.jumpCrits = true;
 		// 1.9: unlocked earlier (a level 200 bot fought like a beginner with pearls and wind charges); the pearl,
 		// wind charge and cobweb techniques in Mobility unlock at 100-220, all of them by 220
-		this.jumpReset = lv >= 40;
-		this.axeSwap = lv >= 60;
-		this.dodge = lv >= 80;
-		this.usePearls = lv >= 80;
-		this.spacing = lv >= 100;
-		this.hitSelect = lv >= 140;
-		this.blockOff = lv >= 180;
-		this.eatBelow = round2(8F + 6F * t);
+		// (1.9 later: each one 20 levels sooner again, so they show up a little more)
+		this.jumpReset = lv >= 30;
+		this.axeSwap = lv >= 50;
+		this.dodge = lv >= 70;
+		this.usePearls = lv >= 70;
+		this.spacing = lv >= 80;
+		this.hitSelect = lv >= 120;
+		this.blockOff = lv >= 160;
+		this.eatBelow = round2(6F + 8F * t);
 		this.actionDelay = Math.max(2, Math.round(7 - 5 * t)); // 2 ticks = 10 actions/s, about the fastest humans click
-		this.utility = round2(0.4F + 0.6F * t);
+		this.utility = round2(0.25F + 0.75F * t);
+		// mistakes happen at every level, less often the higher it is: 40% clean at 0, 98% at 400
+		this.precision = round2(0.4F + 0.58F * frac(lv));
 		KitProfile.apply(this);
 		Persona.apply(this);
 	}
@@ -227,6 +247,7 @@ public final class BotSettings {
 		if (actionDelay != p.actionDelay) o.putInt("ActionDelay", actionDelay);
 		if (utility != p.utility) o.putFloat("Utility", utility);
 		if (totemTicks != p.totemTicks) o.putInt("TotemTicks", totemTicks);
+		if (precision != p.precision) o.putFloat("Precision", precision);
 		if (followRange != p.followRange) o.putFloat("FollowRange", followRange);
 		if (targetCreative != p.targetCreative) o.putBoolean("TargetCreative", targetCreative);
 		if (canMine != p.canMine) o.putBoolean("CanMine", canMine);
@@ -279,6 +300,7 @@ public final class BotSettings {
 		s.actionDelay = Math.max(1, i.getIntOr("ActionDelay", s.actionDelay));
 		s.utility = clamp(i.getFloatOr("Utility", s.utility), 0F, 1F);
 		s.totemTicks = Math.max(1, i.getIntOr("TotemTicks", s.totemTicks));
+		s.precision = clamp(i.getFloatOr("Precision", s.precision), 0F, 1F);
 		s.followRange = clamp(i.getFloatOr("FollowRange", s.followRange), 2F, 128F);
 		s.targetCreative = i.getBooleanOr("TargetCreative", s.targetCreative);
 		s.canMine = i.getBooleanOr("CanMine", s.canMine);

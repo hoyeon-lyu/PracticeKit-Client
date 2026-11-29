@@ -40,10 +40,15 @@ public final class Battlefield {
 	int rounds = 1, winsNeeded = 1;
 	boolean customKits = true;     // players may bring a kit saved with /kit save: /battlefield join <name> <kit>
 	final Map<UUID, String> kits = new HashMap<>(); // the kit each joined player brought (runtime only)
+	/** Last spot inside the map of each fighter (bot included), where it is put back when it gets out (runtime only). */
+	final Map<UUID, Vec3> lastInside = new HashMap<>();
 	String map;                    // a natural map (Wilds) or a built arena (Arena.BUILT)
 	// 1.9 natural maps: the world's seed, which dimension generation is current (a map change makes a new one),
 	// the layout version of the saved data and the two spawns found in that world
 	long seed;
+	/** World border of a natural map (centre and width), kept so it comes back when the world is opened again. */
+	double borderX, borderZ;
+	int borderSize;
 	int dimGen;
 	@Nullable BlockPos spawnA, spawnB;
 	boolean needsNewWorld;        // loaded from an older version: the old dimension is replaced on first use
@@ -93,7 +98,7 @@ public final class Battlefield {
 	/** The built arena (only for the built maps). */
 	Arena arena() {
 		Arena.Theme t = Arena.Theme.byName(map);
-		return Arena.of(type, t != null ? t : Arena.defaultTheme(type, name));
+		return Arena.of(type, t != null ? t : Arena.defaultTheme(type, name), seed);
 	}
 
 	/** "3판 2선승"-style summary of the series rule. */
@@ -146,6 +151,11 @@ public final class Battlefield {
 		t.putString("Map", map);
 		t.putInt("Layout", 2);
 		t.putLong("Seed", seed);
+		if (borderSize > 0) {
+			t.putDouble("BorderX", borderX);
+			t.putDouble("BorderZ", borderZ);
+			t.putInt("BorderSize", borderSize);
+		}
 		t.putInt("DimGen", dimGen);
 		if (spawnA != null) t.putLong("SpawnA", spawnA.asLong());
 		if (spawnB != null) t.putLong("SpawnB", spawnB.asLong());
@@ -171,6 +181,9 @@ public final class Battlefield {
 			bf.customKits = t.getBooleanOr("CustomKits", true);
 			String map = t.getStringOr("Map", "");
 			bf.seed = t.getLongOr("Seed", bf.seed);
+			bf.borderX = t.getDoubleOr("BorderX", 0);
+			bf.borderZ = t.getDoubleOr("BorderZ", 0);
+			bf.borderSize = t.getIntOr("BorderSize", 0);
 			bf.dimGen = t.getIntOr("DimGen", 0);
 			if (t.getIntOr("Layout", 1) < 2) {
 				// before the natural maps: the themed built arenas become real worlds of the same kind

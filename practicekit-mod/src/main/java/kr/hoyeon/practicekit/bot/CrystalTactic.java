@@ -134,7 +134,7 @@ final class CrystalTactic implements Tactic {
 			}
 		}
 		// crystals are the main damage; an anchor only mixes in now and then, or when no crystal spot is good
-		if (anchors && level.getRandom().nextFloat() < 0.12F * s.utility && startAnchor(b, level, self, s, t)) return true;
+		if (anchors && BotSettings.tech(level.getRandom(), 0.12F * s.utility) && startAnchor(b, level, self, s, t)) return true;
 		if (base != null) {
 			b.lookAt(self, s, Vec3.atCenterOf(base.above()), 0F, 0F);
 			if (placeCrystal(level, self, s, base)) {

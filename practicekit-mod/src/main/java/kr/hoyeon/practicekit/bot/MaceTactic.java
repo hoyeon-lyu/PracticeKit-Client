@@ -165,7 +165,7 @@ final class MaceTactic implements Tactic {
 		boolean canLaunch = launchCooldown <= 0 && self.onGround() && horiz > 1.2 && horiz < 5.5
 			&& BotInventory.has(s.inventory, Items.WIND_CHARGE) && hasMace
 			&& !Nav.solid(level, self.blockPosition().above(2)) && !Nav.solid(level, self.blockPosition().above(3));
-		if (canLaunch && level.getRandom().nextFloat() < 0.3F + 0.6F * s.utility) {
+		if (canLaunch && BotSettings.tech(level.getRandom(), 0.3F + 0.6F * s.utility)) {
 			BotBrain.stopShield(self);
 			ItemStack wc = BotInventory.takeOne(s.inventory, st -> st.is(Items.WIND_CHARGE));
 			float op = self.getXRot();
@@ -256,7 +256,7 @@ final class MaceTactic implements Tactic {
 		boolean vertical = horiz < 6.5;
 		if (vertical && !boosted) {
 			for (int dy = 3; dy <= 9; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) return false;
-			if (level.getRandom().nextFloat() > 0.35F + 0.3F * s.utility) {
+			if (!BotSettings.tech(level.getRandom(), 0.35F + 0.3F * s.utility)) {
 				catchCooldown = 20;
 				return false;
 			}
@@ -287,7 +287,7 @@ final class MaceTactic implements Tactic {
 		if (self.getHealth() + self.getAbsorptionAmount() < 14F) return false;
 		BlockPos head = self.blockPosition();
 		for (int dy = 2; dy <= 8; dy++) if (Nav.solid(level, head.above(dy))) return false; // needs open sky
-		if (level.getRandom().nextFloat() > 0.08F + 0.17F * s.utility) {
+		if (!BotSettings.tech(level.getRandom(), 0.08F + 0.17F * s.utility)) {
 			glideCooldown = 20; // not every chance: mix it with pearls and wind charges
 			return false;
 		}

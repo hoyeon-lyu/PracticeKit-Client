@@ -26,7 +26,7 @@ Prism Launcher의 모든 기능(모든 릴리스·스냅샷·만우절 버전 �
 - 사용자의 기존 26.2 모드 14개 (Sodium, Sodium Extra, Lithium, Entity Culling, Fabric API, Carpet, Flashback, WorldEdit, Mod Menu, Cloth Config, Gamma Utils, WI Zoom, BetterCommandBlockUI, Placeholder API)
 - 최적화: FerriteCore, ImmediatelyFast, ModernFix, Dynamic FPS, Krypton, BadOptimizations
 - CIT Resewn (Hypixel 아이템 텍스처)
-- **PracticeKit 1.9** (Claude 제작): F7 조준선 토글, 싱글플레이 PvP 연습 봇 `/practicebot` (레벨 0~400, 키트별 영상 59편에서 잰 키트별 조작·기술, Unstable SMP 주인공 `as <캐릭터>`, 최대 100마리, MCPVP 기준 키트 21종과 칸별 인벤토리 배치, 메이스 일반·겉날개·폭죽·스피어, 하이픽셀 모양 황금 머리, 사람다운 조준·반응, 키트별 실전 기술·정박기·학습·유튜버 스킨, /kit·/ping), **대결장 `/battlefield`**(대결마다 새 차원, 봇 또는 다른 플레이어와 1:1, 바닐라 생성기로 만든 자연 세계 맵 14종(최대 2048×2048)과 지은 맵 3종, N판 K선승, 저장한 키트로 참가, 끝나면 원래 상태로), 봇 속성은 `/data`로 변경
+- **PracticeKit 1.9** (Claude 제작): F7 조준선 토글, 싱글플레이 PvP 연습 봇 `/practicebot` (레벨 0~400, 키트별 영상 59편에서 잰 키트별 조작·기술, Unstable SMP 주인공 `as <캐릭터>`, 최대 100마리, MCPVP 기준 키트 21종과 칸별 인벤토리 배치, 메이스 일반·겉날개·폭죽·스피어, 하이픽셀 모양 황금 머리, 사람다운 조준·반응, 위험에서 벗어난 뒤 회복, 물·돌풍구·진주 낙법, 진주로 산·협곡 추격, 공허 회피, 갇히면 블록을 부숴 탈출, 키트별 실전 기술·정박기·학습·유튜버 스킨, /kit·/ping), **대결장 `/battlefield`**(대결마다 새 차원, 봇 또는 다른 플레이어와 1:1, 바닐라 생성기로 만든 자연 세계 맵 25종(최대 2048×2048, 시드 지정, 바다 없음, 네더 요새 포함, 안전한 출발점, 맵 이탈 방지)과 지은 맵 3종, N판 K선승, 저장한 키트로 참가, 끝나면 원래 상태로), 봇 속성은 `/data`로 변경
 - 26.3 모드팩: 위와 같은 모드의 26.3 버전. 26.3 버전이 없는 ModernFix와 Modrinth에 없는 WI Zoom은 빠졌습니다.
 
 ## 빌드

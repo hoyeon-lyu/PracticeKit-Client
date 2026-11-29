@@ -221,14 +221,16 @@ public final class Battlefields {
 			.setGameRule(GameRules.SPAWN_WARDENS, false);
 		RuntimeLevelHandle h = Fantasy.get(s).getOrOpenPersistentLevel(dimensionId(bf), cfg);
 		LEVELS.put(bf.name, h);
+		if (bf.natural()) Wilds.applyBorder(h.asLevel(), bf);
 		return h.asLevel();
 	}
 
 	static Battlefield create(String name, String type, ServerPlayer owner, @Nullable ServerPlayer opponent, int botLevel,
-							  int rounds, int winsNeeded, boolean customKits, @Nullable String persona) {
+							  int rounds, int winsNeeded, boolean customKits, @Nullable String persona, @Nullable Long seed) {
 		Battlefield bf = new Battlefield(name, type, owner.getUUID(), owner.getName().getString(),
 			opponent == null ? null : opponent.getUUID(), opponent == null ? "bot" : opponent.getName().getString(), botLevel);
 		bf.persona = persona;
+		if (seed != null) bf.seed = seed;
 		bf.rounds = rounds;
 		bf.winsNeeded = winsNeeded;
 		bf.customKits = customKits;
@@ -241,12 +243,22 @@ public final class Battlefields {
 
 	/** After /battlefield modify ... map: the old dimension goes, a new one is made for the new map. */
 	static void rebuild(Battlefield bf) {
-		newWorld(bf);
+		newWorld(bf, null);
 		save();
 	}
 
-	/** Deletes the battlefield's dimension and opens a fresh one (new seed) for its current map. */
+	/** After /battlefield modify ... seed: a new world (or arena) from that seed, same map. */
+	static void reseed(Battlefield bf, long seed) {
+		newWorld(bf, seed);
+		save();
+	}
+
 	private static void newWorld(Battlefield bf) {
+		newWorld(bf, null);
+	}
+
+	/** Deletes the battlefield's dimension and opens a fresh one for its current map: a new random seed, or the given one. */
+	private static void newWorld(Battlefield bf, @Nullable Long seed) {
 		RuntimeLevelHandle old = LEVELS.remove(bf.name);
 		if (old == null) {
 			openLevel(bf); // the old dimension of a battlefield from an older version: open it to delete it
@@ -254,7 +266,7 @@ public final class Battlefields {
 		}
 		if (old != null) old.delete();
 		bf.dimGen++;
-		bf.seed = new java.util.Random().nextLong();
+		bf.seed = seed != null ? seed : new java.util.Random().nextLong();
 		bf.spawnA = bf.spawnB = null;
 		bf.needsNewWorld = false;
 		prepare(bf, openLevel(bf));
@@ -359,6 +371,7 @@ public final class Battlefields {
 	private static void startRound(Battlefield bf) {
 		ServerLevel level = level(bf);
 		if (level == null) return;
+		bf.lastInside.clear();
 		List<ServerPlayer> players = new ArrayList<>();
 		for (UUID id : bf.participants()) {
 			ServerPlayer p = online(id);
@@ -377,6 +390,11 @@ public final class Battlefields {
 			changed = ChangeLog.restore(level);
 			ChangeLog.start(level);
 			forceAround(bf, level, bf.spawn(0), bf.spawn(1));
+			// nobody starts inside a wall, a tree or a liquid: a spawn that went bad moves to the nearest safe spot
+			if (Wilds.ensureSafeSpawns(level, bf)) {
+				forceAround(bf, level, bf.spawn(0), bf.spawn(1));
+				save();
+			}
 			clearEntities(level);
 		} else {
 			Arena arena = bf.arena();
@@ -453,23 +471,15 @@ public final class Battlefields {
 		bot.setYHeadRot(bf.spawnYaw(1));
 		bot.setYBodyRot(bf.spawnYaw(1));
 		BotSettings s = BotSettings.forLevel(bf.botLevel);
-		boolean custom = false;
-		String kit = kitOf(bf, bf.owner); // the bot fights with the same kit as the player
-		if (kit != null) {
-			try {
-				kr.hoyeon.practicekit.kit.PlayerKits.applyToBot(level.getServer(), bot, s, kit);
-				custom = true;
-			} catch (IOException | RuntimeException e) {
-				// the player's copy of the kit failed to load too, and that already stopped the round
-			}
-		}
-		if (!custom) Kits.apply(level, bot, s, bf.type);
+		// 1.9: the bot always fights with the built-in kit of the type the battlefield was made with
+		// (/battlefield new <name> <type> ...), whatever kit the player brought
+		Kits.apply(level, bot, s, bf.type);
 		kr.hoyeon.practicekit.bot.Persona.P persona = kr.hoyeon.practicekit.bot.Persona.find(bf.persona);
 		if (persona != null) s.setPersona(persona.id()); // "as <Name>": an Unstable SMP character
 		s.followRange = 4096F; // the whole battlefield is the fight: never wander off to farm a tracker
 		s.enabled = false;     // frozen until the countdown ends
 		((PracticeBotHolder) bot).practicekit$setSettings(s);
-		bot.setCustomName(Component.literal((persona != null ? persona.name() : "PvP Bot") + " [Lv" + bf.botLevel + " " + (kit != null ? kit : bf.type) + "]"));
+		bot.setCustomName(Component.literal((persona != null ? persona.name() : "PvP Bot") + " [Lv" + bf.botLevel + " " + bf.type + "]"));
 		bot.setCustomNameVisible(true);
 		bot.addTag(BOT_TAG);
 		level.addFreshEntity(bot);
@@ -700,11 +710,57 @@ public final class Battlefields {
 				// a natural world is too big to keep loaded: the chunks round the bot (players load their own)
 				forceAround(bf, level, bf.bot.position());
 			}
+			if (bf.phase == Battlefield.Phase.FIGHT) keepInside(bf, level);
 			if (bf.phase == Battlefield.Phase.COUNTDOWN) countdown(bf, level);
 			else if (bf.isBotBattle() && (bf.bot == null || bf.bot.isRemoved())) {
 				end(bf, bf.owner, Component.translatable("battlefield.practicekit.reason.bot_gone"), false);
 			}
 		}
+	}
+
+	/**
+	 * Nobody leaves the map (1.9): a pearl thrown into the corner of the wall and the barrier roof, or any other way
+	 * through, out past the world border of a natural map, or below the bottom - the fighter (player or bot) is put
+	 * straight back on the last spot it stood inside, with its momentum gone.
+	 */
+	private static void keepInside(Battlefield bf, ServerLevel level) {
+		List<net.minecraft.world.entity.LivingEntity> who = new java.util.ArrayList<>();
+		for (UUID id : bf.participants()) {
+			ServerPlayer p = online(id);
+			if (p != null) who.add(p);
+		}
+		if (bf.bot != null && !bf.bot.isRemoved()) who.add(bf.bot);
+		for (net.minecraft.world.entity.LivingEntity e : who) {
+			if (!e.isAlive()) continue;
+			boolean inside = inside(bf, level, e);
+			if (inside) {
+				if (!e.isInWall()) bf.lastInside.put(e.getUUID(), e.position());
+				continue;
+			}
+			Vec3 back = bf.lastInside.get(e.getUUID());
+			if (back == null) back = bf.spawn(e == bf.bot ? 1 : Math.max(0, bf.participants().indexOf(e.getUUID())));
+			e.setDeltaMovement(Vec3.ZERO);
+			e.resetFallDistance();
+			if (e instanceof ServerPlayer p) {
+				p.teleportTo(level, back.x, back.y, back.z, Set.of(), p.getYRot(), p.getXRot(), false);
+				p.connection.send(new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(
+					Component.translatable("battlefield.practicekit.out_of_bounds")));
+			} else {
+				e.teleportTo(back.x, back.y, back.z);
+			}
+		}
+	}
+
+	/** Inside the map: within the arena's wall, floor and roof, or the world border of a natural map. */
+	static boolean inside(Battlefield bf, ServerLevel level, net.minecraft.world.entity.Entity e) {
+		if (bf.natural()) {
+			return level.getWorldBorder().isWithinBounds(e.getBoundingBox()) && e.getY() > level.getMinY();
+		}
+		Arena a = bf.arena();
+		// the ground inside the wall is blocks -half..half (x from -half to half + 1); the wall stands right outside
+		double lim = a.half() + 0.5 - e.getBbWidth() / 2 + 0.05;
+		return Math.abs(e.getX() - 0.5) <= lim && Math.abs(e.getZ() - 0.5) <= lim
+			&& e.getY() > a.bottomY() && e.getY() + e.getBbHeight() <= a.roofY() + 0.05;
 	}
 
 	private static void countdown(Battlefield bf, ServerLevel level) {

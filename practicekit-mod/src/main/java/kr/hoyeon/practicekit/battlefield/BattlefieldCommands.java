@@ -23,10 +23,10 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * /battlefield new &lt;type&gt; &lt;bot | player&gt; &lt;name&gt; [rounds wins [customkit [bot level]]]  - makes an arena in a new dimension
+ * /battlefield new &lt;type&gt; &lt;bot [as &lt;Name&gt;] | player&gt; &lt;name&gt; [rounds wins [customkit [bot level|- [seed]]]]  - makes an arena in a new dimension
  *                                  (1.9: a series of up to `rounds` rounds, first to `wins` takes it)
  * /battlefield join &lt;name&gt; [saved kit]  - 1.9: bring a kit saved with /kit save (when the arena allows it)
- * /battlefield modify &lt;name&gt; &lt;rounds&gt; &lt;wins&gt; | customkit &lt;true|false&gt; | level &lt;bot level&gt; | map &lt;theme&gt;
+ * /battlefield modify &lt;name&gt; &lt;rounds&gt; &lt;wins&gt; | customkit &lt;true|false&gt; | level &lt;bot level&gt; | map &lt;map&gt; | seed &lt;number|word|random&gt;
  * /battlefield join &lt;name&gt;    - get ready; a player battle starts once both players have joined
  *                                  (hidden and refused while you have already joined one)
  * /battlefield leave           - stop waiting, or give up the running match
@@ -73,7 +73,12 @@ public final class BattlefieldCommands {
 					.then(Commands.literal("map")
 						.then(Commands.argument("map", StringArgumentType.word())
 							.suggests((c, b) -> SharedSuggestionProvider.suggest(Wilds.allNames(), b))
-							.executes(ctx -> modify(ctx, "map", StringArgumentType.getString(ctx, "map")))))))
+							.executes(ctx -> modify(ctx, "map", StringArgumentType.getString(ctx, "map")))))
+					// the terrain's seed: a number, any word (hashed like the world creation screen does) or random
+					.then(Commands.literal("seed")
+						.then(Commands.argument("seed", StringArgumentType.word())
+							.suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("random"), b))
+							.executes(ctx -> modify(ctx, "seed", StringArgumentType.getString(ctx, "seed")))))))
 			.then(Commands.literal("join")
 				// gone from the command list (and refused) while the player has already joined an arena
 				.requires(src -> !(src.getEntity() instanceof ServerPlayer p) || !Battlefields.isJoined(p))
@@ -114,7 +119,34 @@ public final class BattlefieldCommands {
 						.then(Commands.argument("botlevel", StringArgumentType.word())
 							.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
 							.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
-								BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel")))))));
+								BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel")))
+							// the terrain's seed (a number, a word or random); "-" in place of the level for player battles
+							.then(Commands.argument("seed", StringArgumentType.word())
+								.suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("random"), b))
+								.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
+									BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel"))))))));
+	}
+
+	/**
+	 * A seed the way the world creation screen reads one: a whole number as it is, "random" (or nothing) a new
+	 * random one, any other text its hash code.
+	 */
+	static long parseSeed(String text) {
+		if (text == null || text.isBlank() || text.equalsIgnoreCase("random")) return new java.util.Random().nextLong();
+		try {
+			return Long.parseLong(text);
+		} catch (NumberFormatException e) {
+			return text.hashCode();
+		}
+	}
+
+	/** The "seed" argument of /battlefield new, or null. */
+	private static String seedArg(CommandContext<CommandSourceStack> ctx) {
+		try {
+			return StringArgumentType.getString(ctx, "seed");
+		} catch (IllegalArgumentException e) {
+			return null;
+		}
 	}
 
 	/** The "as <Name>" argument, or null when the command had none. */
@@ -183,6 +215,7 @@ public final class BattlefieldCommands {
 				return 0;
 			}
 		}
+		if ("-".equals(levelText)) levelText = null; // no level given (player battles that set a seed)
 		if (levelText != null) {
 			if (!opp.equalsIgnoreCase("bot")) {
 				src.sendFailure(Component.translatable("battlefield.practicekit.not_bot"));
@@ -210,13 +243,20 @@ public final class BattlefieldCommands {
 			src.sendFailure(Component.translatable("battlefield.practicekit.bad_name", name));
 			return 0;
 		}
-		Battlefield bf = Battlefields.create(name, type, owner, opponent, botLevel, rounds, wins, customKits, persona != null ? persona.id() : null);
+		String seedText = seedArg(ctx);
+		Battlefield bf = Battlefields.create(name, type, owner, opponent, botLevel, rounds, wins, customKits, persona != null ? persona.id() : null,
+			seedText != null ? parseSeed(seedText) : null);
 		src.sendSuccess(() -> Component.translatable("battlefield.practicekit.created", bf.name, type, bf.opponentLabel(),
-			rules(bf), bf.map, bf.name), false);
+			rules(bf), mapLabel(bf), bf.name), false);
 		if (opponent != null) {
 			opponent.sendSystemMessage(Component.translatable("battlefield.practicekit.invite", owner.getName(), bf.name, type, rules(bf), bf.name));
 		}
 		return 1;
+	}
+
+	/** "meadow (시드 123)": the map and the seed its terrain comes from. */
+	static Component mapLabel(Battlefield bf) {
+		return Component.translatable("battlefield.practicekit.map_seed", bf.map, Long.toString(bf.seed));
 	}
 
 	/** "3판 2선승, 커스텀 키트 허용"-style line for messages. */
@@ -271,6 +311,11 @@ public final class BattlefieldCommands {
 				}
 				bf.botLevel = lv;
 			}
+			case "seed" -> {
+				long sd = parseSeed(value);
+				src.sendSuccess(() -> Component.translatable("battlefield.practicekit.generating", bf.name, bf.map), false);
+				Battlefields.reseed(bf, sd);
+			}
 			case "map" -> {
 				String m = value.toLowerCase(Locale.ROOT);
 				if (!Wilds.allNames().contains(m)) {
@@ -286,7 +331,7 @@ public final class BattlefieldCommands {
 			}
 		}
 		Battlefields.save();
-		Component msg = Component.translatable("battlefield.practicekit.modified", bf.name, rules(bf), bf.opponentLabel(), bf.map);
+		Component msg = Component.translatable("battlefield.practicekit.modified", bf.name, rules(bf), bf.opponentLabel(), mapLabel(bf));
 		src.sendSuccess(() -> msg, false);
 		// the other player should know the rules changed
 		if (!bf.isBotBattle()) {
@@ -369,7 +414,7 @@ public final class BattlefieldCommands {
 			msg.append(Component.literal("\n - "));
 			msg.append(Component.translatable("battlefield.practicekit.list_entry", bf.name, bf.type, bf.ownerName, vs,
 				Component.translatable(bf.inMatch() ? "battlefield.practicekit.state.match" : "battlefield.practicekit.state.waiting"),
-				bf.ownerWins, bf.opponentWins, rules(bf), bf.map));
+				bf.ownerWins, bf.opponentWins, rules(bf), mapLabel(bf)));
 		}
 		ctx.getSource().sendSuccess(() -> msg, false);
 		return Battlefields.all().size();

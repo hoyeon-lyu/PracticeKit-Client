@@ -33,11 +33,21 @@ import java.util.function.BiConsumer;
  * entities), so {@link #build} can put it back exactly before every round. The two spawns face each other along
  * the x axis on flat pads at y = {@link #STAND_Y}.
  */
-record Arena(int half, int height, int depth, Theme theme) {
+record Arena(int half, int height, int depth, Theme theme, long seed) {
 	static final int FLOOR_Y = 63;
 	static final int STAND_Y = FLOOR_Y + 1;
 	private static final int OUTSIDE = 8; // scenery ring outside the wall
 	private static final Map<Arena, Plan> PLANS = new ConcurrentHashMap<>();
+	/**
+	 * The battlefield's seed while its plan is generated (1.9): every noise, hash and Poisson draw mixes it in, so
+	 * another seed gives other hills, trees, rocks and patches (still mirror-symmetric, still the theme's map).
+	 */
+	private static final ThreadLocal<Integer> SALT = ThreadLocal.withInitial(() -> 0);
+
+	static int salt(long seed) {
+		long z = seed * 0x9E3779B97F4A7C15L;
+		return (int) (z ^ (z >>> 32));
+	}
 
 	enum Theme {
 		COLOSSEUM, CASTLE, MEADOW, DESERT, SNOW, NETHER, END, TILES;
@@ -75,13 +85,13 @@ record Arena(int half, int height, int depth, Theme theme) {
 	 * crystal a wide one with deep ground under the floor (explosions dig craters), the long-range kits a wide flat
 	 * one, the rest a compact one.
 	 */
-	static Arena of(String type, Theme theme) {
+	static Arena of(String type, Theme theme, long seed) {
 		return switch (type) {
-			case "mace", "elytra_mace", "firework_mace", "spear_mace" -> new Arena(40, 120, 5, theme);
-			case "crystal" -> new Arena(32, 32, 24, theme);
-			case "bow", "tnt_cart", "uhc", "classic", "early_game", "late_game" -> new Arena(32, 24, 5, theme);
-			case "creeper", "trident" -> new Arena(22, 24, 6, theme);
-			default -> new Arena(16, 16, 4, theme);
+			case "mace", "elytra_mace", "firework_mace", "spear_mace" -> new Arena(40, 120, 5, theme, seed);
+			case "crystal" -> new Arena(32, 32, 24, theme, seed);
+			case "bow", "tnt_cart", "uhc", "classic", "early_game", "late_game" -> new Arena(32, 24, 5, theme, seed);
+			case "creeper", "trident" -> new Arena(22, 24, 6, theme, seed);
+			default -> new Arena(16, 16, 4, theme, seed);
 		};
 	}
 
@@ -116,7 +126,14 @@ record Arena(int half, int height, int depth, Theme theme) {
 	 * or another theme's blocks): only blocks that differ are set. Returns how many blocks were changed.
 	 */
 	int build(ServerLevel level) {
-		Plan plan = PLANS.computeIfAbsent(this, a -> new Generator(a).generate());
+		Plan plan = PLANS.computeIfAbsent(this, a -> {
+			SALT.set(salt(a.seed));
+			try {
+				return new Generator(a).generate();
+			} finally {
+				SALT.remove();
+			}
+		});
 		int changed = 0;
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		for (int x = -plan.r; x <= plan.r; x++) {
@@ -198,7 +215,7 @@ record Arena(int half, int height, int depth, Theme theme) {
 
 		/** Stable pseudo-random 0..99 for a spot; symmetric when given |x| and |z|. */
 		static int hash(int ax, int az, int seed) {
-			int h = ax * 73856093 ^ az * 19349663 ^ seed * 83492791;
+			int h = ax * 73856093 ^ az * 19349663 ^ (seed + SALT.get()) * 83492791;
 			h ^= h >>> 13;
 			h *= 0x5bd1e995;
 			h ^= h >>> 15;
@@ -222,7 +239,7 @@ record Arena(int half, int height, int depth, Theme theme) {
 		// sampling for spacing trees and rocks). Every map is evaluated on |x|, |z| so it stays mirror-symmetric.
 
 		static int hashInt(int x, int z, int seed) {
-			int h = x * 0x27d4eb2d ^ z * 0x165667b1 ^ seed * 0x5bd1e995;
+			int h = x * 0x27d4eb2d ^ z * 0x165667b1 ^ (seed + SALT.get()) * 0x5bd1e995;
 			h ^= h >>> 15;
 			h *= 0x85ebca6b;
 			h ^= h >>> 13;
@@ -302,7 +319,7 @@ record Arena(int half, int height, int depth, Theme theme) {
 		 * (evenly spread but not on a grid, like trees in a real wood). Deterministic per seed.
 		 */
 		static java.util.List<double[]> poisson(double lo, double hi, double r, long seed) {
-			java.util.Random rnd = new java.util.Random(seed);
+			java.util.Random rnd = new java.util.Random(seed + SALT.get() * 0x2545F4914F6CDD1DL);
 			double cell = r / Math.sqrt(2);
 			int n = (int) Math.ceil((hi - lo) / cell) + 1;
 			double[][] grid = new double[n * n][];

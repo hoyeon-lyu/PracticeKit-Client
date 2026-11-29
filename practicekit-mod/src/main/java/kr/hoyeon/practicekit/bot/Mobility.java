@@ -45,7 +45,6 @@ final class Mobility {
 
 	/** Runs before the kit tactic. Returns true when it used the tick. */
 	boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
-		if (windCooldown > 0) windCooldown--;
 		if (webCooldown > 0) webCooldown--;
 		// hits taken in the last two seconds (being comboed)
 		if (self.hurtTime > lastHurtTime) {
@@ -55,15 +54,6 @@ final class Mobility {
 		lastHurtTime = self.hurtTime;
 		if (hurtWindow > 0 && --hurtWindow == 0) hurtCount = 0;
 
-		// a wind burst under the feet cancels the fall (players get this from the game; the bot emulates it)
-		if (fallSaveTicks > 0) {
-			fallSaveTicks--;
-			if (self.getDeltaMovement().y > 0) {
-				self.resetFallDistance();
-				fallSaveTicks = 0;
-			}
-		}
-		if (fallSave(b, level, self, s, t)) return true;
 		if (dHand(b, self, s, t, dist)) return true;
 		if (pearlAfterPop(b, level, self, s, t, dist)) return true;
 		if (windEscape(b, level, self, s, t, dist)) return true;
@@ -79,42 +69,40 @@ final class Mobility {
 
 	// ------------------------------------------------------------------ falling
 
-	private boolean fallSave(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
-		if (s.level < 100 || self.onGround() || self.isInWater() || self.fallDistance < 6 || self.getDeltaMovement().y > -0.5) return false;
-		// a mace drop onto the enemy is the point of falling: leave it alone
-		if (self.getMainHandItem().is(Items.MACE) && horiz(self, t) < 4) return false;
-		if (busyInAir(b) && horiz(self, t) < 6) return false;
-		// ground close below?
-		BlockPos ground = null;
-		for (int dy = 1; dy <= 4; dy++) {
-			BlockPos p = self.blockPosition().below(dy);
-			if (Nav.solid(level, p)) {
-				ground = p;
-				break;
+	/**
+	 * Wind charge landing (BotBrain#landing decides when): a burst at the ground just below cancels the fall, as it
+	 * does for players. Returns true when it threw one.
+	 */
+	boolean windLanding(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, int groundTop) {
+		if (windCooldown > 0 || !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		selfBurst(level, self, s, new Vec3(self.getX(), Math.max(groundTop + 0.3, self.getY() - 0.4), self.getZ()), new Vec3(0, -1, 0));
+		fallSaveTicks = 6;
+		windCooldown = 10;
+		b.stats.inc("wind_fall_save");
+		return true;
+	}
+
+	/** A wind charge at our own feet (climbing after the enemy, 1.9): the burst throws us 6-7 blocks up. */
+	boolean windJump(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
+		if (windCooldown > 0 || !self.onGround() || !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		self.setJumping(true);
+		selfBurst(level, self, s, self.position().add(0, 0.3, 0), new Vec3(0, -1, 0));
+		fallSaveTicks = 40;
+		windCooldown = 20;
+		b.stats.inc("climb_wind");
+		return true;
+	}
+
+	/** Every tick, in a fight or not: counters, and the fall reset after our own wind burst. */
+	void tickAlways(Mannequin self) {
+		if (windCooldown > 0) windCooldown--;
+		if (fallSaveTicks > 0) {
+			fallSaveTicks--;
+			if (self.getDeltaMovement().y > 0) {
+				self.resetFallDistance();
+				fallSaveTicks = 0;
 			}
 		}
-		if (ground == null) return false;
-		if (windCooldown <= 0 && BotInventory.has(s.inventory, Items.WIND_CHARGE)) {
-			burst(level, self, s, new Vec3(self.getX(), ground.getY() + 1.6, self.getZ()), new Vec3(0, -1, 0));
-			fallSaveTicks = 6;
-			windCooldown = 10;
-			b.stats.inc("wind_fall_save");
-			return true;
-		}
-		if (b.pearlCooldown <= 0 && BotInventory.has(s.inventory, Items.ENDER_PEARL)) {
-			// a pearl thrown straight down lands at once; the teleport resets the fall
-			ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
-			float op = self.getXRot();
-			self.setXRot(90F);
-			Projectile.spawnProjectileFromRotation(ThrownEnderpearl::new, level, one, self, 0F, 1.5F, 0F);
-			self.setXRot(op);
-			Compat.swing(self, InteractionHand.MAIN_HAND);
-			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
-			b.pearlCooldown = 20;
-			b.stats.inc("pearl_clutch");
-			return true;
-		}
-		return false;
 	}
 
 	// ------------------------------------------------------------------ totems
@@ -141,7 +129,7 @@ final class Mobility {
 	/** "Pop, pearl out, rebuff, reset": right after a totem pops with the enemy close, pearl away to heal. */
 	private boolean pearlAfterPop(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 		if (s.level < 120 || b.popTicks() > 4 || dist > 6 || !s.usePearls) return false;
-		if (level.getRandom().nextFloat() > 0.3F + 0.6F * s.utility) return false;
+		if (!BotSettings.tech(level.getRandom(), 0.3F + 0.6F * s.utility)) return false;
 		if (b.pearlAway(level, self, s, t)) {
 			b.stats.inc("pearl_after_pop");
 			return true;
@@ -157,17 +145,32 @@ final class Mobility {
 		boolean low = self.getHealth() <= self.getMaxHealth() * 0.4F;
 		boolean comboed = hurtCount >= 3 && self.getHealth() <= self.getMaxHealth() * 0.6F;
 		if (!low && !comboed) return false;
-		if (level.getRandom().nextFloat() > 0.2F + 0.6F * s.utility) {
+		if (!BotSettings.tech(level.getRandom(), 0.2F + 0.6F * s.utility)) {
 			windCooldown = 20;
 			return false;
 		}
 		Vec3 toward = t.position().subtract(self.position());
 		toward = new Vec3(toward.x, 0, toward.z).normalize();
 		// the burst goes off just in front of our feet, toward the enemy: it pushes us back and up
-		burst(level, self, s, self.position().add(toward.scale(0.7)).add(0, 0.6, 0), new Vec3(0, -1, 0));
+		selfBurst(level, self, s, self.position().add(toward.scale(0.7)).add(0, 0.6, 0), new Vec3(0, -1, 0));
 		fallSaveTicks = 30;
 		windCooldown = 80;
 		hurtCount = 0;
+		b.stats.inc("wind_escape");
+		return true;
+	}
+
+	/**
+	 * Getting out of a fight to heal (BotBrain#disengage): a burst at our feet on the enemy's side throws us up and
+	 * away. Same move as the wind escape, but asked for, not triggered by being comboed.
+	 */
+	boolean escapeBurst(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+		if (s.level < 140 || windCooldown > 0 || !self.onGround() || !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		Vec3 toward = t.position().subtract(self.position());
+		toward = new Vec3(toward.x, 0, toward.z).normalize();
+		selfBurst(level, self, s, self.position().add(toward.scale(0.7)).add(0, 0.6, 0), new Vec3(0, -1, 0));
+		fallSaveTicks = 30;
+		windCooldown = 80;
 		b.stats.inc("wind_escape");
 		return true;
 	}
@@ -178,7 +181,7 @@ final class Mobility {
 		if (!BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
 		int cooldown = BotBrain.cooldownTicks(self);
 		if (b.ticksSinceAttack >= cooldown * 0.6F || !self.hasLineOfSight(t)) return false;
-		if (level.getRandom().nextFloat() > 0.04F + 0.1F * s.utility) return false;
+		if (!BotSettings.tech(level.getRandom(), 0.04F + 0.1F * s.utility)) return false;
 		burst(level, self, s, t.position().add(0, 0.5, 0), new Vec3(0, -1, 0));
 		windCooldown = 70 + level.getRandom().nextInt(40);
 		b.stats.inc("wind_knockup");
@@ -186,6 +189,17 @@ final class Mobility {
 	}
 
 	/** A thrown wind charge that bursts at `at` (spawned right above it, flying in `dir`). */
+	/**
+	 * A burst that throws the bot itself. A player caught by a wind charge only takes fall damage for the height
+	 * fallen below where the burst caught it (ServerPlayer#onExplosionHit); a mannequin doesn't get that from the
+	 * game, so it is set here the same way.
+	 */
+	private static void selfBurst(ServerLevel level, Mannequin self, BotSettings s, Vec3 at, Vec3 dir) {
+		if (!BotInventory.has(s.inventory, Items.WIND_CHARGE)) return;
+		burst(level, self, s, at, dir);
+		self.setIgnoreFallDamageFromCurrentImpulse(true, self.position());
+	}
+
 	private static void burst(ServerLevel level, Mannequin self, BotSettings s, Vec3 at, Vec3 dir) {
 		if (BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) != 1) return;
 		WindCharge w = new WindCharge(level, at.x, at.y, at.z, dir.scale(0.6));
@@ -204,7 +218,7 @@ final class Mobility {
 		Vec3 v = t.getDeltaMovement();
 		Vec3 toUs = self.position().subtract(t.position());
 		if (v.x * toUs.x + v.z * toUs.z <= 0) return false; // not coming at us
-		if (level.getRandom().nextFloat() > 0.05F + 0.15F * s.utility) return false;
+		if (!BotSettings.tech(level.getRandom(), 0.05F + 0.15F * s.utility)) return false;
 		Vec3 dir = new Vec3(toUs.x, 0, toUs.z).normalize();
 		BlockPos spot = BlockPos.containing(t.position().add(dir.scale(1.0)));
 		if (spot.closerThan(self.blockPosition(), 1.2) || !Nav.solid(level, spot.below())) return false;
@@ -225,7 +239,7 @@ final class Mobility {
 		if (s.level < 200 || webCooldown > 0 || !BotInventory.has(s.inventory, Items.COBWEB) || !self.onGround()) return false;
 		double dy = t.getY() - self.getY();
 		if (dy < 3.5 || dy > 14 || t.getKnownMovement().y > -0.35 || horiz(self, t) > 2.5) return false;
-		if (level.getRandom().nextFloat() > 0.3F + 0.6F * s.utility) {
+		if (!BotSettings.tech(level.getRandom(), 0.3F + 0.6F * s.utility)) {
 			webCooldown = 20;
 			return false;
 		}

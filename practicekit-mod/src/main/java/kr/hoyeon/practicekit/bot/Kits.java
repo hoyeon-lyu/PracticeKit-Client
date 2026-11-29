@@ -110,8 +110,9 @@ public final class Kits {
 		return DESCRIPTIONS.containsKey(kit);
 	}
 
+	/** The kit exactly as a player gets it (1.9: no spare pickaxe - bot and player start the same). */
 	public static void apply(ServerLevel level, LivingEntity bot, BotSettings s, String kit) {
-		apply(level, bot, s, kit, true);
+		apply(level, bot, s, kit, false);
 	}
 
 	/**

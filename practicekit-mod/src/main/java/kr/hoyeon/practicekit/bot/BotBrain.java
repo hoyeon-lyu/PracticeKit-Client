@@ -4,6 +4,7 @@ import kr.hoyeon.practicekit.compat.Compat;
 import kr.hoyeon.practicekit.bot.nav.Walker;
 import kr.hoyeon.practicekit.item.ModItems;
 import kr.hoyeon.practicekit.item.PlayerTrackerItem;
+import kr.hoyeon.practicekit.bot.nav.Breakout;
 import kr.hoyeon.practicekit.bot.nav.Nav;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -38,6 +39,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -85,9 +87,10 @@ public final class BotBrain {
 	private int sTap;
 	private int lastHurtTime;
 	// 1.9 study techniques (sword guides, tier 1 / 2 lectures); levels on the 0-400 scale
-	static final int LV_SHIELD_FLASH = 120, LV_PUNISH_HEAL = 120, LV_AD_FLIP = 140, LV_KB_HOLD = 160, LV_MOMENTUM_BREAK = 160,
-			LV_HIT_THEN_GAP = 180, LV_S_HOLD = 200, LV_SHIELD_WINDOW = 200, LV_DOUBLE_CRIT = 220, LV_STANDING_CRIT = 240,
-			LV_DELAY_HIT = 260;
+	// (each 20 levels sooner since the "a little more technique" pass)
+	static final int LV_SHIELD_FLASH = 100, LV_PUNISH_HEAL = 100, LV_AD_FLIP = 120, LV_KB_HOLD = 140, LV_MOMENTUM_BREAK = 140,
+			LV_HIT_THEN_GAP = 160, LV_S_HOLD = 180, LV_SHIELD_WINDOW = 180, LV_DOUBLE_CRIT = 200, LV_STANDING_CRIT = 220,
+			LV_DELAY_HIT = 240;
 	private int stillJump;                  // ticks of a straight-up crit jump (no forward drift)
 	private int doubleCritArm, standingCritArm, kbHoldTicks, delayLeft, sHoldCooldown, momentumBreak, jrCheck;
 	private boolean jrWasGround, healDeferred, delayedThisSwing;
@@ -113,8 +116,15 @@ public final class BotBrain {
 		prevYaw = self.getYRot();
 		prevPitch = self.getXRot();
 		combatPrev = false;
+		if (self.level() instanceof ServerLevel lv && s.enabled && self.isAlive() && breakoutTick(lv, self, s)) {
+			voidGuard(lv, self);
+			return;
+		}
 		tickInner(self, s);
-		if (self.level() instanceof ServerLevel level && s.enabled && self.isAlive()) unstick(level, self, s);
+		if (self.level() instanceof ServerLevel level && s.enabled && self.isAlive()) {
+			unstick(level, self, s);
+			voidGuard(level, self);
+		}
 	}
 
 	private void tickInner(Mannequin self, BotSettings s) {
@@ -124,6 +134,12 @@ public final class BotBrain {
 		if (pearlCooldown > 0) pearlCooldown--;
 		if (potionCooldown > 0) potionCooldown--;
 		if (goldenHeadCooldown > 0) goldenHeadCooldown--;
+		if (giveUpTicks > 0) giveUpTicks--;
+		// steak healing (see finishEating): one health every half second, like saturated regeneration
+		if (steakHeal > 0 && self.tickCount % 10 == 0 && self.isAlive() && self.getHealth() < self.getMaxHealth()) {
+			self.heal(1F);
+			steakHeal -= 1F;
+		}
 		self.xxa = 0F;
 		self.zza = 0F;
 		self.setJumping(false);
@@ -147,9 +163,20 @@ public final class BotBrain {
 		}
 		// before the eating block: a popped totem is replaced even mid-bite (eating uses the main hand)
 		keepTotem(self, s);
+		mobility.tickAlways(self);
+		// a long fall: land it with water, a wind charge or a pearl (1.9: looks ahead, any time, even mid-bite)
+		if (landing(level, self, s)) {
+			if (eating) cancelEating(self, s);
+			return;
+		}
 
 		if (eating) {
-			if (self.isUsingItem()) {
+			// the enemy is back in reach early in the bite: stop and fight (from level 120; a nearly finished bite goes on)
+			if (self.isUsingItem() && target != null && s.level >= 120 && self.getTicksUsingItem() < 16
+				&& !"crystal".equals(s.style) && reachTo(self, target) < s.reach + 0.5 && target.getAttackStrengthScale(0F) > 0.8F) {
+				cancelEating(self, s);
+				disengageTicks = 0;
+			} else if (self.isUsingItem()) {
 				if ("crystal".equals(s.style) && target != null) {
 					// crystal players keep their position while eating instead of running away
 					double d = self.distanceTo(target);
@@ -162,7 +189,7 @@ public final class BotBrain {
 				}
 				return;
 			}
-			finishEating(self, s);
+			if (eating) finishEating(self, s); // a cancelled bite was already put away
 		}
 		if (hazards(level, self, s)) return;
 
@@ -207,6 +234,7 @@ public final class BotBrain {
 		}
 		if (heal(level, self, s, dist)) return;
 		if (escape(level, self, s, target, dist)) return;
+		if (climb(level, self, s, target, dist)) return;
 		if (buffs(level, self, s)) return;
 		if (mobility.tick(this, level, self, s, target, dist)) return;
 		if (tactic.tick(this, level, self, s, target, dist)) return;
@@ -636,7 +664,7 @@ public final class BotBrain {
 			}
 			// jump reset: jump the moment knockback lands to cancel most of it
 			if (s.jumpReset && self.hurtTime >= 8 && self.hurtTime != lastHurtTime && self.onGround()
-				&& self.getLastHurtByMob() == t && random.nextFloat() < 0.45F + 0.40F * s.utility) {
+				&& self.getLastHurtByMob() == t && BotSettings.tech(random, 0.45F + 0.40F * s.utility)) {
 				stats.inc("jump_reset");
 				self.setJumping(true);
 				self.zza = 1F;
@@ -785,7 +813,7 @@ public final class BotBrain {
 		}
 		if (self.isSprinting()) {
 			// alternate W-tap (release sprint) and S-tap (step back) like real players
-			if (s.wTap && random.nextFloat() < 0.45F + 0.35F * s.utility) {
+			if (s.wTap && BotSettings.tech(random, 0.45F + 0.35F * s.utility)) {
 				sprintResetPending = true;
 				stats.inc("w_tap");
 			} else if (s.spacing) {
@@ -838,6 +866,196 @@ public final class BotBrain {
 	private boolean bumped;
 	private long lastMobFight;
 
+	private boolean fallDecided, fallClean;
+	/** The last block it stood on with ground under it (where a pearl takes it back from the void). */
+	private BlockPos lastSafe;
+	private int voidRescueCooldown;
+	/** Ticks left of a pearl back from the void in flight: once it lands, the outward momentum is dropped. */
+	private int voidPearlPending;
+
+	/** No block at all in this column from `fromY` down to the bottom of the world. */
+	static boolean voidColumn(ServerLevel level, double x, double z, int fromY) {
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+		int bx = Mth.floor(x), bz = Mth.floor(z);
+		for (int y = fromY; y >= level.getMinY(); y--) {
+			p.set(bx, y, bz);
+			if (!level.getBlockState(p).isAir() || !level.getFluidState(p).isEmpty()) return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Never walks off into the void (1.9): after everything else has decided how to move this tick, the ground half
+	 * a block and a block and a half ahead (in the way it is about to go) is checked; over the void that move is
+	 * dropped and it steps back. Remembers the last safe block for a pearl back if it gets knocked off anyway.
+	 */
+	private void voidGuard(ServerLevel level, Mannequin self) {
+		if (voidRescueCooldown > 0) voidRescueCooldown--;
+		if (voidPearlPending > 0) {
+			voidPearlPending--;
+			// the pearl teleport keeps the motion that was carrying us off the edge: stop it on the ground
+			if (!voidColumn(level, self.getX(), self.getZ(), self.blockPosition().getY())) {
+				Vec3 m = self.getDeltaMovement();
+				self.setDeltaMovement(0, Math.min(0, m.y), 0);
+				Compat.markVelocityChanged(self);
+				voidPearlPending = 0;
+				stats.inc("void_saved");
+			}
+		}
+		if (!self.onGround()) return;
+		BlockPos under = self.blockPosition().below();
+		if (Nav.solid(level, under)) lastSafe = self.blockPosition();
+		float fw = self.zza, side = self.xxa;
+		if (Math.abs(fw) < 0.01F && Math.abs(side) < 0.01F) return;
+		float yaw = self.getYRot() * Mth.DEG_TO_RAD;
+		double dx = -Mth.sin(yaw) * fw + Mth.cos(yaw) * side, dz = Mth.cos(yaw) * fw + Mth.sin(yaw) * side;
+		double len = Math.sqrt(dx * dx + dz * dz);
+		if (len < 1e-3) return;
+		dx /= len;
+		dz /= len;
+		int fromY = self.blockPosition().getY();
+		for (double ahead : new double[]{0.6, 1.4}) {
+			if (voidColumn(level, self.getX() + dx * ahead, self.getZ() + dz * ahead, fromY)) {
+				self.zza = 0F;
+				self.xxa = 0F;
+				self.setSprinting(false);
+				self.setJumping(false);
+				// a little back, away from the edge
+				Walker.steer(self, new Vec3(-dx, 0, -dz), 0.6F);
+				stats.inc("void_edge");
+				return;
+			}
+		}
+	}
+
+	/**
+	 * Landing a fall that would hurt (more than 4 blocks in all). Like a player it reads the ground below and the
+	 * speed it is falling at, then:
+	 *  - water bucket: water on the block it is about to land on, once that block is within reach (4.5 blocks);
+	 *  - wind charge (level 60+): a burst at the ground a tick or two before impact cancels the fall;
+	 *  - pearl (level 100+): thrown straight down, the teleport resets the fall.
+	 * Whether it gets the timing right is decided once per fall by its precision (60% at level 0, 98% at 400);
+	 * a missed one simply hits the ground. Water is taken back after landing. A mace dive onto the enemy is left alone.
+	 */
+	private boolean landing(ServerLevel level, Mannequin self, BotSettings s) {
+		if (self.onGround() || self.isInWater() || self.isPassenger() || self.isFallFlying()) {
+			fallDecided = false;
+			return false;
+		}
+		// knocked out over the void: throw at once (rising or falling), every tick lower makes it harder
+		if (voidColumn(level, self.getX(), self.getZ(), self.blockPosition().getY())) return voidRescue(level, self, s);
+		double vy = self.getDeltaMovement().y;
+		if (vy > -0.25) return false;
+		// the ground (or water) below, up to 48 blocks down
+		BlockPos feet = self.blockPosition();
+		int groundTop = Integer.MIN_VALUE;
+		boolean water = false;
+		for (int dy = 0; dy <= 48; dy++) {
+			BlockPos p = feet.below(dy);
+			if (level.getFluidState(p).is(net.minecraft.tags.FluidTags.WATER)) {
+				water = true;
+				break;
+			}
+			if (Nav.solid(level, p)) {
+				groundTop = p.getY() + 1;
+				break;
+			}
+		}
+		if (groundTop == Integer.MIN_VALUE && !water) return voidRescue(level, self, s);
+		if (water || groundTop == Integer.MIN_VALUE) return false;
+		double h = self.getY() - groundTop;
+		// fall damage counts from where a wind burst last caught us, if one did (vanilla's impulse rule)
+		double fallTotal = self.isIgnoringFallDamageFromCurrentImpulse() && self.currentImpulseImpactPos != null
+			? self.currentImpulseImpactPos.y - groundTop : self.fallDistance + h;
+		if (fallTotal < 4.5) return false;
+		// a mace smash or an elytra dive onto the enemy is the point of falling
+		if (target != null && Math.hypot(target.getX() - self.getX(), target.getZ() - self.getZ()) < 4
+			&& (self.getMainHandItem().is(Items.MACE) || tactic instanceof MaceTactic m && m.inAir())) return false;
+		if (!fallDecided) {
+			fallDecided = true;
+			fallClean = self.getRandom().nextFloat() < s.precision;
+			if (!fallClean) stats.inc("landing_missed");
+		}
+		if (!fallClean) return false;
+		double ticks = h / -vy;
+		BlockPos spot = new BlockPos(feet.getX(), groundTop, feet.getZ());
+		if (clutchWater == null && h <= 4.0 && BotInventory.has(s.inventory, Items.WATER_BUCKET)
+			&& self.getEyePosition().distanceTo(Vec3.atCenterOf(spot.below())) <= 5.5) {
+			lookAt(self, s, Vec3.atCenterOf(spot.below()).add(0, 0.5, 0), 0F, 0F);
+			if (place(level, self, spot, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState())) {
+				BotInventory.remove(s.inventory, Items.WATER_BUCKET, 1);
+				BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
+				level.playSound(null, spot, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1F, 1F);
+				clutchWater = spot;
+				clutchTicks = 0;
+				stats.inc("water_landing");
+				fallDecided = false;
+				return true;
+			}
+		}
+		if (s.level >= 60 && ticks <= 2.5 && h <= 4.5 && mobility.windLanding(this, level, self, s, groundTop)) {
+			fallDecided = false;
+			return true;
+		}
+		if (s.level >= 100 && h <= 24 && h > 3 && pearlCooldown <= 0 && BotInventory.has(s.inventory, Items.ENDER_PEARL)
+			&& !BotInventory.has(s.inventory, Items.WATER_BUCKET) && !BotInventory.has(s.inventory, Items.WIND_CHARGE)) {
+			// a pearl thrown straight down lands at once; the teleport resets the fall
+			ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
+			float op = self.getXRot();
+			self.setXRot(90F);
+			Projectile.spawnProjectileFromRotation(ThrownEnderpearl::new, level, one, self, 0F, 1.5F, 0F);
+			self.setXRot(op);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
+			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
+			pearlCooldown = 20;
+			stats.inc("pearl_clutch");
+			fallDecided = false;
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Knocked off into the void: a pearl back to the last safe block it stood on, thrown along a traced path when
+	 * one reaches it. Precision decides like other landings.
+	 */
+	private boolean voidRescue(ServerLevel level, Mannequin self, BotSettings s) {
+		if (voidRescueCooldown > 0 || !voidColumn(level, self.getX(), self.getZ(), self.blockPosition().getY())) return false;
+		if (!fallDecided) {
+			fallDecided = true;
+			fallClean = self.getRandom().nextFloat() < s.precision;
+		}
+		if (!fallClean) return false;
+		voidRescueCooldown = 6;
+		if (lastSafe != null && BotInventory.has(s.inventory, Items.ENDER_PEARL)) {
+			// the last block it stood on, else any ground near it; the throw carries its own fall (traced)
+			Vec3 inherit = self.getDeltaMovement();
+			List<BlockPos> spots = new ArrayList<>();
+			spots.add(lastSafe);
+			for (BlockPos q : BlockPos.betweenClosed(lastSafe.offset(-3, -1, -3), lastSafe.offset(3, 1, 3))) {
+				if (!q.equals(lastSafe) && Nav.standable(level, q)) spots.add(q.immutable());
+			}
+			// ground well inside first (all four sides standable: a little short or long still lands), nearest first
+			spots.sort(java.util.Comparator.<BlockPos>comparingInt(q -> {
+				int open = 0;
+				for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) if (Nav.standable(level, q.relative(d))) open++;
+				return -open;
+			}).thenComparingDouble(q -> q.distToCenterSqr(self.position())));
+			for (int i = 0; i < Math.min(10, spots.size()); i++) {
+				Vec3 to = Vec3.atBottomCenterOf(spots.get(i)).add(0, 0.1, 0);
+				Float pitch = clearPitch(level, self, to, 1.5F, inherit);
+				if (pitch != null && pearlAt(level, self, s, to, pitch)) {
+					stats.inc("void_pearl");
+					voidRescueCooldown = 30; // let it fly
+					voidPearlPending = 40;
+					return true;
+				}
+			}
+			stats.inc("void_no_throw");
+		}
+		return false; // (a wind charge has nothing to burst against over the void)
+	}
+
 	/** Lava, fire, water, cobwebs, suffocation, fall clutch. Returns true when it used this tick. */
 	private boolean hazards(ServerLevel level, Mannequin self, BotSettings s) {
 		// take back a clutch water once landed
@@ -849,29 +1067,13 @@ public final class BotBrain {
 			}
 			clutchWater = null;
 		}
-		// water bucket clutch on a long fall (UHC does its own in combat)
-		if (clutchWater == null && self.fallDistance > 6 && self.getDeltaMovement().y < -0.5 && !"uhc".equals(s.style)
-			&& BotInventory.has(s.inventory, Items.WATER_BUCKET)) {
-			BlockPos p = self.blockPosition();
-			for (int i = 1; i <= 3; i++) {
-				if (Nav.solid(level, p.below(i))) {
-					BlockPos spot = p.below(i - 1);
-					if (place(level, self, spot, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState())) {
-						BotInventory.remove(s.inventory, Items.WATER_BUCKET, 1);
-						BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
-						clutchWater = spot;
-						clutchTicks = 0;
-					}
-					break;
-				}
-			}
-		}
 		// lava: fire resistance, then get out to the nearest solid ground
 		if (self.isInLava()) {
 			if (!self.hasEffect(MobEffects.FIRE_RESISTANCE) && potionCooldown <= 0 && throwPotionAtFeet(level, self, s, MobEffects.FIRE_RESISTANCE)) {
 				potionCooldown = 6;
 			}
 			BlockPos exit = nearestDryGround(level, self.blockPosition(), 4);
+			if (exit == null) exit = nearestDryGround(level, self.blockPosition(), 9);
 			if (exit != null) Walker.steer(self, Vec3.atBottomCenterOf(exit).subtract(self.position()), 1F);
 			self.setJumping(true);
 			self.setSprinting(false);
@@ -879,6 +1081,26 @@ public final class BotBrain {
 		}
 		// in water with no ground under: swim up
 		if (self.isInWater() && !self.onGround() && self.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > 0.6) self.setJumping(true);
+		// in water (not our own landing water, not a trident fighter who wants it): head for the nearest dry land and
+		// climb out, unless the enemy is right here (then the fight comes first)
+		if (self.isInWater() && !"trident".equals(s.style) && (clutchWater == null || !self.blockPosition().closerThan(clutchWater, 2.0))
+			&& (target == null || self.distanceTo(target) > 3.5)) {
+			if (shoreTimer-- <= 0 || shore == null) {
+				shore = nearestDryGround(level, self.blockPosition(), 10);
+				shoreTimer = 10;
+			}
+			if (shore != null) {
+				Vec3 to = Vec3.atBottomCenterOf(shore).subtract(self.position());
+				face(self, Walker.yawTo(self.position(), Vec3.atBottomCenterOf(shore)), Math.max(30F, s.turnSpeed));
+				Walker.steer(self, to, 1F);
+				self.setSprinting(true);
+				if (self.horizontalCollision || shore.getY() >= self.getY() - 0.2) self.setJumping(true);
+				stats.inc("swim_to_shore_ticks");
+				return true;
+			}
+		} else {
+			shore = null;
+		}
 		// cobweb: cut it with the sword like a player would
 		BlockPos feet = self.blockPosition();
 		BlockPos web = level.getBlockState(feet).is(net.minecraft.world.level.block.Blocks.COBWEB) ? feet
@@ -895,22 +1117,25 @@ public final class BotBrain {
 			return true;
 		}
 		webTicks = 0;
-		// stuck inside a block (suffocating): dig out
+		// stuck inside a block (suffocating): find the cheapest way out by breaking blocks (toward the target when
+		// there is one), else break out of the head and feet blocks - with the time the best tool it has needs
 		if (self.isInWall()) {
+			if (breakCooldown <= 0 && planBreakout(level, self, s, target != null ? target.blockPosition() : feet)) return true;
 			BlockPos head = BlockPos.containing(self.getEyePosition());
+			List<ItemStack> tools = breakTools(self, s);
 			for (BlockPos p : new BlockPos[]{head, feet}) {
-				BlockState st = level.getBlockState(p);
-				if (!st.isAir() && st.getDestroySpeed(level, p) >= 0 && !st.is(net.minecraft.world.level.block.Blocks.BEDROCK)) {
-					level.destroyBlock(p, true, self);
-					Compat.swing(self, InteractionHand.MAIN_HAND);
-					break;
-				}
+				if (Breakout.breakTicks(level, p, tools) <= 0) continue;
+				mineFor(level, self, s, p, tools);
+				break;
 			}
 			self.setJumping(true);
 			return true;
 		}
 		return false;
 	}
+
+	private BlockPos shore;
+	private int shoreTimer;
 
 	private static BlockPos nearestDryGround(ServerLevel level, BlockPos from, int r) {
 		BlockPos best = null;
@@ -1058,25 +1283,131 @@ public final class BotBrain {
 			unstickTimer = 15;
 		}
 		self.xxa = strafeDir;
-		if (stuckTicks >= 120 && target != null) {
-			// dig the two blocks in the way (never bedrock, obsidian or anything unbreakable)
-			Vec3 dir = target.position().subtract(self.position());
-			dir = new Vec3(dir.x, 0, dir.z).normalize();
-			BlockPos front = BlockPos.containing(self.position().add(dir.scale(0.8)));
-			for (BlockPos p : new BlockPos[]{front, front.above()}) {
-				BlockState st = level.getBlockState(p);
-				float hard = st.getDestroySpeed(level, p);
-				if (!st.isAir() && hard >= 0 && hard < 20 && Farming.mayMine(level, s)) {
-					level.destroyBlock(p, true, self);
-					Compat.swing(self, InteractionHand.MAIN_HAND);
-				}
-			}
-		}
+		// boxed in or walled off: is there a way out by breaking a few blocks? (sooner the higher the level)
+		if (stuckTicks >= Math.round(160 - 60 * BotSettings.frac(s.level)) && target != null && breakPlan == null
+			&& Farming.mayMine(level, s) && planBreakout(level, self, s, target.blockPosition())) return;
 		if (stuckTicks >= 200 && target != null && pearl(level, self, s, target.position(), self.distanceTo(target))) {
 			stuckTicks = 100;
 			return;
 		}
 		if (stuckTicks >= 300) stuckTicks = 200; // no way through: keep trying legit moves (never clip through blocks)
+	}
+
+	// ------------------------------------------------------------------ breaking out (1.9)
+
+	private Breakout.Plan breakPlan;
+	private int breakAge, breakCooldown, breakCell, breakFails;
+
+	/** Tools it could break blocks with: its hands and every digging tool it carries. */
+	private static List<ItemStack> breakTools(Mannequin self, BotSettings s) {
+		List<ItemStack> tools = new ArrayList<>();
+		tools.add(ItemStack.EMPTY);
+		tools.add(self.getMainHandItem());
+		for (ItemStack st : s.inventory) {
+			if (st.is(ItemTags.PICKAXES) || st.is(ItemTags.AXES) || st.is(ItemTags.SHOVELS) || st.is(ItemTags.SWORDS)) tools.add(st);
+		}
+		return tools;
+	}
+
+	/** Looks for a way out by breaking blocks; starts it when one is worth it. Low levels misjudge sometimes. */
+	private boolean planBreakout(ServerLevel level, Mannequin self, BotSettings s, BlockPos goal) {
+		if (breakCooldown > 0) return false;
+		breakCooldown = 40;
+		if (self.getRandom().nextFloat() > 0.5F + 0.5F * s.precision) {
+			stats.inc("breakout_misjudged");
+			return false;
+		}
+		List<ItemStack> tools = breakTools(self, s);
+		BlockPos start = self.blockPosition();
+		// willing to dig longer the more often it found nothing quick (stone by hand: 7.5 s a block, like a player)
+		int budget = Math.min(800, Breakout.MAX_TICKS * (1 + breakFails) + (self.isInWall() ? 300 : 0));
+		Breakout.Plan plan = Breakout.plan(level, start, goal, tools, cell -> {
+			if (target == null) return true;
+			List<BlockPos> path = Nav.find(level, cell, goal, 2.5);
+			if (path.isEmpty()) return false;
+			BlockPos end = path.get(path.size() - 1);
+			return end.distSqr(goal) <= 3.5 * 3.5;
+		}, budget);
+		if (plan == null) {
+			stats.inc("breakout_none");
+			breakFails = Math.min(5, breakFails + 1);
+			return false;
+		}
+		breakFails = 0;
+		breakPlan = plan;
+		breakAge = 0;
+		breakCell = 0;
+		walker.reset();
+		stats.inc("breakout_plan");
+		stats.add("breakout_blocks", plan.breaks().size());
+		return true;
+	}
+
+	private void mineFor(ServerLevel level, Mannequin self, BotSettings s, BlockPos p, List<ItemStack> tools) {
+		ItemStack tool = Breakout.bestTool(level, p, tools);
+		if (!tool.isEmpty()) BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> ItemStack.isSameItemSameComponents(st, tool));
+		Vec3 c = Vec3.atCenterOf(p);
+		self.setYRot(Walker.yawTo(self.position(), c));
+		self.setYHeadRot(self.getYRot());
+		self.setXRot((float) -(Mth.atan2(c.y - self.getEyeY(), Math.sqrt(Mth.square(c.x - self.getX()) + Mth.square(c.z - self.getZ()))) * Mth.RAD_TO_DEG));
+		if (walker.mineTick(level, self, p, self.getMainHandItem())) stats.inc("breakout_broken");
+	}
+
+	/** One tick of a break-out plan: break the next block in reach, else walk on to the next cell. */
+	private boolean breakoutTick(ServerLevel level, Mannequin self, BotSettings s) {
+		if (breakCooldown > 0) breakCooldown--;
+		if (breakPlan == null) return false;
+		boolean closeFight = target != null && self.distanceTo(target) < s.reach + 0.8 && self.hasLineOfSight(target);
+		if (target == null && !self.isInWall() || target != null && !target.isAlive() || closeFight
+			|| ++breakAge > breakPlan.ticks() * 2 + 100) {
+			stats.inc(closeFight || target == null ? "breakout_done" : "breakout_abort");
+			endBreakout(level, self);
+			return false;
+		}
+		List<ItemStack> tools = breakTools(self, s);
+		self.zza = 0F;
+		self.xxa = 0F;
+		self.setSprinting(false);
+		self.setJumping(false);
+		for (BlockPos p : breakPlan.breaks()) {
+			int t = Breakout.breakTicks(level, p, tools);
+			if (t == 0) continue;
+			if (t < 0) { // something changed (lava next to it now...): think again
+				stats.inc("breakout_abort");
+				endBreakout(level, self);
+				return false;
+			}
+			if (self.getEyePosition().distanceTo(Vec3.atCenterOf(p)) > 4.3) break; // walk closer first
+			mineFor(level, self, s, p, tools);
+			return true;
+		}
+		walker.stopMining(level, self);
+		// walk the cells (each one is open by now or will be once we're next to its blocks)
+		List<BlockPos> cells = breakPlan.cells();
+		Vec3 pos = self.position();
+		while (breakCell < cells.size() - 1 && Vec3.atBottomCenterOf(cells.get(breakCell + 1)).distanceToSqr(pos) < 0.45 * 0.45 + 0.6) breakCell++;
+		BlockPos last = cells.get(cells.size() - 1);
+		if (Vec3.atBottomCenterOf(last).subtract(pos).horizontalDistance() < 0.4 && Math.abs(last.getY() - pos.y) < 0.6) {
+			stats.inc("breakout_done");
+			stuckTicks = 0;
+			endBreakout(level, self);
+			return false;
+		}
+		BlockPos next = cells.get(Math.min(breakCell + 1, cells.size() - 1));
+		Vec3 c = Vec3.atBottomCenterOf(next);
+		float yaw = Walker.yawTo(pos, c);
+		self.setYRot(yaw);
+		self.setYHeadRot(yaw);
+		self.setXRot(Mth.approachDegrees(self.getXRot(), 0F, 15F));
+		Walker.steer(self, c.subtract(pos), 1F);
+		if (next.getY() > Mth.floor(pos.y + 0.01) && self.onGround()) self.setJumping(true);
+		return true;
+	}
+
+	private void endBreakout(ServerLevel level, Mannequin self) {
+		breakPlan = null;
+		breakCooldown = 40;
+		walker.stopMining(level, self);
 	}
 
 	/** True when `who` stands in the half-space the target is facing (where a raised shield blocks). */
@@ -1205,21 +1536,305 @@ public final class BotBrain {
 			stats.inc("golden_head");
 			return true;
 		}
-		if (self.getHealth() <= s.eatBelow && (BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE))) {
+		// golden apples and steak (1.9): get out of danger first, eat once clear (potions above don't wait)
+		boolean apples = BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE);
+		boolean wantApple = self.getHealth() <= s.eatBelow && apples;
+		// steak (pot guide: "eat your steak when you have distance"): a few hearts down, apples saved for real trouble
+		boolean wantSteak = !wantApple && steakHeal <= 0 && self.getHealth() <= self.getMaxHealth() - 6F && hasSteak(self, s);
+		if (!wantApple && !wantSteak) {
+			disengageTicks = 0;
+			return false;
+		}
+		if (giveUpTicks > 0) return false; // couldn't get away: fighting it out for a moment
+		Player t = target;
+		if (t != null && inDanger(self, s, t, dist)) {
+			// very low with nowhere to go: eat anyway behind cobwebs (the old way)
+			if (wantApple && (self.getHealth() <= 4F || ++disengageTicks > disengageLimit(s))) {
+				if (self.getHealth() > 4F) {
+					// out of time: fight back for two seconds, then try to get away again
+					disengageTicks = 0;
+					giveUpTicks = 40;
+					stats.inc("disengage_failed");
+					return false;
+				}
+				mobility.bubble(this, level, self, s, t);
+				startEating(self, s, Items.GOLDEN_APPLE);
+				retreat(self);
+				return true;
+			}
+			if (wantSteak && ++disengageTicks > disengageLimit(s)) {
+				disengageTicks = 0;
+				giveUpTicks = 60;
+				return false;
+			}
+			return disengage(level, self, s, t, dist);
+		}
+		if (disengageTicks > 0) stats.inc("disengaged");
+		disengageTicks = 0;
+		if (wantApple) {
 			// nethpot guide: "right before you're about to gap you hit them, then immediately gap" - one swing first
-			if (!healDeferred && s.level >= LV_HIT_THEN_GAP && target != null && reachTo(self, target) <= s.reach
+			if (!healDeferred && s.level >= LV_HIT_THEN_GAP && t != null && reachTo(self, t) <= s.reach
 				&& ticksSinceAttack >= cooldownTicks(self) && self.getHealth() > 4F) {
 				healDeferred = true;
 				stats.inc("hit_then_gap");
 				return false;
 			}
 			healDeferred = false;
-			if (target != null) mobility.bubble(this, level, self, s, target); // cobwebs between us first
-			startEating(self, s);
-			retreat(self);
+			startEating(self, s, Items.GOLDEN_APPLE);
+		} else {
+			startEating(self, s, Items.COOKED_BEEF);
+		}
+		retreat(self);
+		return true;
+	}
+
+	// ------------------------------------------------------------------ climbing after the enemy (1.9)
+
+	private int climbCooldown, climbAir, climbBack, climbBacks;
+	private ThrownEnderpearl climbPearl;
+	private int climbPearlAge;
+
+	/**
+	 * The enemy stands on a cliff, a mountain step or the rim of a ravine that the bot can't walk up (no walking path
+	 * ends near it, or it has been stuck): like players, it goes up with what the kit has.
+	 *  - pearl onto their ledge (level 60+): the throw is simulated block by block, so it is only made when the
+	 *    pearl would really land up there and not hit the cliff face;
+	 *  - pearl catch (level 160+, a pearl and a wind charge): a pearl straight up, burst at the top, then glide
+	 *    over to them - for high cliffs right above;
+	 *  - wind jump (level 80+): a wind charge at its feet throws it 6-7 blocks up, then it steers onto the ledge.
+	 * Mid-air it steers toward them; a long fall is landed by #landing.
+	 */
+	private boolean climb(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		if (climbCooldown > 0) climbCooldown--;
+		Vec3 to = t.position().subtract(self.position());
+		double hd = Math.sqrt(to.x * to.x + to.z * to.z);
+		// a pearl catch on its way up
+		if (climbPearl != null) {
+			climbPearlAge++;
+			if (climbPearl.isRemoved()) {
+				climbPearl = null;
+				return false;
+			}
+			if ((climbPearl.getDeltaMovement().y < 0.1 || climbPearlAge > 16) && BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) == 1) {
+				Vec3 at = climbPearl.position();
+				climbPearl.discard();
+				climbPearl = null;
+				self.teleportTo(at.x, at.y, at.z);
+				self.resetFallDistance();
+				level.playSound(null, at.x, at.y, at.z, SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);
+				level.playSound(null, at.x, at.y, at.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.NEUTRAL, 0.6F, 1F);
+				climbAir = 50;
+				stats.inc("climb_pearl_catch");
+			}
+			return true;
+		}
+		// in the air after a climbing move: steer onto their ledge
+		if (climbAir > 0) {
+			climbAir--;
+			if (!self.onGround() && !self.isInWater()) {
+				Walker.steer(self, to, 1F);
+				self.setSprinting(true);
+				return false; // aim and fighting go on (a hit on arrival)
+			}
+			if (self.onGround()) climbAir = 0;
+		}
+		if (dist < 6) climbBacks = 0;
+		// backing off from the cliff foot to get a throwing angle
+		if (climbBack > 0) {
+			climbBack--;
+			Walker.steer(self, to.scale(-1), 1F);
+			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+			if (climbBack > 0) return true;
+			climbCooldown = 0;
+		}
+		double dy = t.getY() - self.getY();
+		if (climbCooldown > 0 || s.level < 60 || dy < 2.5 || hd > 28 || !self.onGround() || !t.onGround()) return false;
+		boolean noPath = walker.pathGap > 2.5 && level.getGameTime() - walker.pathGapAt < 60;
+		if (!noPath && stuckTicks < 40) return false;
+		climbCooldown = 30;
+		// 1. a pearl onto their ledge (or, failing an angle from the cliff foot, a few steps back first)
+		if (s.usePearls && pearlCooldown <= 0 && BotInventory.has(s.inventory, Items.ENDER_PEARL)) {
+			Vec3 land = Vec3.atBottomCenterOf(t.blockPosition()).add(0, 0.1, 0);
+			Float pitch = clearPitch(level, self, land, 1.5F);
+			if (pitch != null && pearlAt(level, self, s, land, pitch)) {
+				stats.inc("climb_pearl");
+				climbCooldown = 60;
+				return true;
+			}
+			if (pitch == null && hd < dy + 4 && climbBacks++ < 3) {
+				climbBack = 12 + (int) Math.min(16, dy);
+				return true;
+			}
+		}
+		// 2. a pearl catch straight up when they are high above and close
+		if (s.level >= 160 && dy >= 6 && hd <= 10 && s.usePearls && BotInventory.has(s.inventory, Items.ENDER_PEARL)
+			&& BotInventory.has(s.inventory, Items.WIND_CHARGE)) {
+			boolean open = true;
+			for (int k = 2; k <= Math.min(24, dy + 8); k++) if (Nav.solid(level, self.blockPosition().above(k))) open = false;
+			if (open) {
+				ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
+				float oy = self.getYRot(), op = self.getXRot();
+				self.setYRot(Walker.yawTo(self.position(), t.position()));
+				self.setXRot(-84F);
+				climbPearl = Projectile.spawnProjectileFromRotation(ThrownEnderpearl::new, level, one, self, 0F,
+					(float) Math.min(1.5, 0.55 + dy * 0.05), 0.5F);
+				self.setYRot(oy);
+				self.setXRot(op);
+				Compat.swing(self, InteractionHand.MAIN_HAND);
+				level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
+				climbPearlAge = 0;
+				pearlCooldown = 40;
+				climbCooldown = 80;
+				return true;
+			}
+		}
+		// 3. a wind jump onto ledges up to about 7 blocks
+		if (s.level >= 80 && dy <= 7.5 && hd <= 8 && mobility.windJump(this, level, self, s)) {
+			climbAir = 30;
+			climbCooldown = 40;
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * The pitch that really gets a thrown pearl (speed, gravity 0.03, drag 0.99) to `to`: every candidate flight is
+	 * traced block by block, and only one that lands within 1.5 blocks of the spot (not on the cliff face, not short)
+	 * is taken. Null when none does.
+	 */
+	private static Float clearPitch(ServerLevel level, Mannequin self, Vec3 to, float speed) {
+		return clearPitch(level, self, to, speed, Vec3.ZERO);
+	}
+
+	/** Same, for a throw in the air: the pearl also carries the thrower's own motion (`inherit`). */
+	private static Float clearPitch(ServerLevel level, Mannequin self, Vec3 to, float speed, Vec3 inherit) {
+		boolean rescue = inherit != Vec3.ZERO;
+		Vec3 from = self.getEyePosition().subtract(0, 0.1, 0);
+		float yaw = Walker.yawTo(self.position(), to);
+		double fx = -Mth.sin(yaw * Mth.DEG_TO_RAD), fz = Mth.cos(yaw * Mth.DEG_TO_RAD);
+		Float best = null;
+		double bestErr = 2.0;
+		int bestTicks = Integer.MAX_VALUE;
+		for (float p = -89F; p <= (rescue ? 89F : 20F); p += 1F) {
+			double vy = -Mth.sin(p * Mth.DEG_TO_RAD) * speed + inherit.y, vh = Mth.cos(p * Mth.DEG_TO_RAD) * speed;
+			double ix = inherit.x, iz = inherit.z;
+			Vec3 pos = from;
+			for (int tick = 0; tick < 100; tick++) {
+				Vec3 next = pos.add(fx * vh + ix, vy, fz * vh + iz);
+				ix *= 0.99;
+				iz *= 0.99;
+				var hit = level.clip(new net.minecraft.world.level.ClipContext(pos, next,
+					net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
+				if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) {
+					double err = hit.getLocation().distanceTo(to);
+					boolean onTop = !rescue || hit instanceof net.minecraft.world.phys.BlockHitResult bh && bh.getDirection() == net.minecraft.core.Direction.UP;
+					if (rescue) {
+						// falling: the quickest throw that lands on top (a high lob comes down too late)
+						if (err < 1.2 && onTop && tick < bestTicks) {
+							bestTicks = tick;
+							best = p;
+						}
+					} else if (err < bestErr && hit.getLocation().y > to.y - 0.6) {
+						bestErr = err;
+						best = p;
+					}
+					break;
+				}
+				pos = next;
+				vh *= 0.99;
+				vy = vy * 0.99 - 0.03;
+				if (pos.y < to.y - 30) break;
+			}
+		}
+		return best;
+	}
+
+	/** Throws a pearl at a solved pitch (with the level's throwing error, see #pearl). */
+	private boolean pearlAt(ServerLevel level, Mannequin self, BotSettings s, Vec3 to, float pitch) {
+		ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
+		if (one.isEmpty()) return false;
+		float yaw = Walker.yawTo(self.position(), to);
+		float oy = self.getYRot(), op = self.getXRot();
+		float miss = 1F - s.precision;
+		self.setYRot(yaw + (float) self.getRandom().nextGaussian() * 9F * miss);
+		self.setXRot(pitch + (float) self.getRandom().nextGaussian() * 5F * miss);
+		Projectile.spawnProjectileFromRotation(ThrownEnderpearl::new, level, one, self, 0F, 1.5F, 1.0F);
+		self.setYRot(oy);
+		self.setXRot(op);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
+		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
+		pearlCooldown = 40;
+		stats.inc("pearl");
+		return true;
+	}
+
+	// ------------------------------------------------------------------ getting out to heal (1.9)
+
+	private int disengageTicks, giveUpTicks;
+	/** Health still to come back from a steak: a mannequin has no hunger bar, so a player's saturation healing is copied. */
+	private float steakHeal;
+
+	private static boolean hasSteak(Mannequin self, BotSettings s) {
+		return self.getOffhandItem().is(Items.COOKED_BEEF) || BotInventory.has(s.inventory, Items.COOKED_BEEF);
+	}
+
+	/**
+	 * Is it too dangerous to stand still and eat? The enemy can see us and is close enough to reach us before an
+	 * apple is down (1.6 s), unless it is stuck in a cobweb, busy healing itself, or far above or below.
+	 */
+	private boolean inDanger(Mannequin self, BotSettings s, Player t, double dist) {
+		if (!t.isAlive() || Math.abs(t.getY() - self.getY()) > 5) return false;
+		if (!canSeeTarget(self, t)) return dist < 3.5;
+		boolean webbed = t.level().getBlockState(t.blockPosition()).is(net.minecraft.world.level.block.Blocks.COBWEB);
+		boolean healing = t.isUsingItem() && (t.getUseItem().has(DataComponents.FOOD) || t.getUseItem().is(Items.POTION));
+		if ((webbed || healing) && dist > 3.0) return false;
+		return dist < safeDistance(s);
+	}
+
+	/** How far away counts as clear to eat: 6 blocks at level 0 (beginners stop early), 10 at 400. */
+	static double safeDistance(BotSettings s) {
+		return 6.0 + 4.0 * BotSettings.frac(s.level);
+	}
+
+	/** Ticks spent trying to get clear before fighting it out instead: 3 s at 0, 6 s at 400 (better at running). */
+	private static int disengageLimit(BotSettings s) {
+		return Math.round(60 + 60 * BotSettings.frac(s.level));
+	}
+
+	/**
+	 * One tick of getting away from the enemy to heal. Close in, it keeps swinging back while it backs off (turning
+	 * its back to a charged enemy is how players die); further out it turns and sprint-jumps away, zig-zagging, and
+	 * uses its kit: a pearl away, a wind burst, cobwebs between us, a block in the way.
+	 */
+	private boolean disengage(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		stats.inc("disengage_ticks");
+		if (dist < 6 && pearlAway(level, self, s, t)) return true;
+		if (dist < 3.5 && mobility.escapeBurst(this, level, self, s, t)) return true;
+		if (dist < 4.5 && actionCooldown <= 0 && s.level >= 80 && mobility.bubble(this, level, self, s, t)) {
+			actionCooldown = Math.max(4, s.actionDelay * 2);
+			return true;
+		}
+		if (dist < 3.4) {
+			// too close to turn round: back off and hit back when the swing is ready
+			holdWeapon(self, s);
+			if (reachTo(self, t) <= s.reach && ticksSinceAttack >= cooldownTicks(self)) melee(level, self, s, t, dist, false);
+			retreat(self);
+			return true;
+		}
+		stopShield(self);
+		Vec3 away = self.position().subtract(t.position());
+		away = new Vec3(away.x, 0, away.z).normalize();
+		if (--strafeTimer <= 0) {
+			strafeDir = -strafeDir;
+			strafeTimer = 6 + self.getRandom().nextInt(8);
+		}
+		Vec3 dir = away.add(new Vec3(-away.z, 0, away.x).scale(0.35 * strafeDir));
+		face(self, Walker.yawTo(self.position(), self.position().add(dir)), Math.max(30F, s.turnSpeed));
+		self.zza = 1F;
+		self.xxa = 0F;
+		self.setSprinting(s.sprint);
+		if (self.onGround() && (self.horizontalCollision || s.level >= 120)) self.setJumping(true); // sprint-jumping is faster
+		return true;
 	}
 
 	/**
@@ -1316,8 +1931,10 @@ public final class BotBrain {
 		ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
 		if (one.isEmpty()) return false;
 		float oy = self.getYRot(), op = self.getXRot();
-		self.setYRot(yaw);
-		self.setXRot(pitch);
+		// a throw is never perfect: the less precise, the wider it lands (about 1 block off per 10 blocks at level 0)
+		float miss = 1F - s.precision;
+		self.setYRot(yaw + (float) self.getRandom().nextGaussian() * 9F * miss);
+		self.setXRot(pitch + (float) self.getRandom().nextGaussian() * 5F * miss);
 		Projectile.spawnProjectileFromRotation(ThrownEnderpearl::new, level, one, self, 0F, 1.5F, 1.0F);
 		self.setYRot(oy);
 		self.setXRot(op);
@@ -1412,24 +2029,60 @@ public final class BotBrain {
 	}
 
 	private void startEating(Mannequin self, BotSettings s) {
-		stopUsing(self);
-		boolean ok = BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.GOLDEN_APPLE))
-			|| BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.ENCHANTED_GOLDEN_APPLE));
-		if (!ok) return;
-		self.startUsingItem(InteractionHand.MAIN_HAND);
-		eating = true;
-		stats.inc("gapple");
+		startEating(self, s, Items.GOLDEN_APPLE);
 	}
+
+	/** Starts eating a golden apple (or an enchanted one) or a steak. A steak already in the off hand is eaten from there. */
+	private void startEating(Mannequin self, BotSettings s, Item food) {
+		stopUsing(self);
+		InteractionHand hand = InteractionHand.MAIN_HAND;
+		boolean ok;
+		if (food == Items.COOKED_BEEF) {
+			if (self.getOffhandItem().is(Items.COOKED_BEEF)) {
+				hand = InteractionHand.OFF_HAND;
+				ok = true;
+			} else {
+				ok = BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.COOKED_BEEF));
+			}
+		} else {
+			ok = BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.GOLDEN_APPLE))
+				|| BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.ENCHANTED_GOLDEN_APPLE));
+		}
+		if (!ok) return;
+		eatingHand = hand;
+		eatingFood = food;
+		eatingCount = self.getItemInHand(hand).getCount();
+		self.startUsingItem(hand);
+		eating = true;
+		stats.inc(food == Items.COOKED_BEEF ? "steak" : "gapple");
+	}
+
+	private InteractionHand eatingHand = InteractionHand.MAIN_HAND;
+	private Item eatingFood = Items.GOLDEN_APPLE;
+	private int eatingCount;
 
 	private void finishEating(Mannequin self, BotSettings s) {
 		eating = false;
+		ItemStack held = self.getItemInHand(eatingHand);
+		boolean eaten = held.getCount() < eatingCount || held.isEmpty();
+		// a steak eaten in full: the saturation a player would get heals 8 health over the next seconds
+		if (eatingFood == Items.COOKED_BEEF && eaten) steakHeal = 8F;
 		ItemStack main = self.getMainHandItem();
-		// put leftover apples back and pick the weapon up again
-		if (!main.isEmpty() && (main.is(Items.GOLDEN_APPLE) || main.is(Items.ENCHANTED_GOLDEN_APPLE))) {
+		// put leftover food back and pick the weapon up again
+		if (!main.isEmpty() && (main.is(Items.GOLDEN_APPLE) || main.is(Items.ENCHANTED_GOLDEN_APPLE) || main.is(Items.COOKED_BEEF))) {
 			BotInventory.add(s.inventory, main.copy());
 			self.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
 		}
+		eatingHand = InteractionHand.MAIN_HAND;
 		holdWeapon(self, s);
+	}
+
+	/** Stops eating half-way (the enemy is back on top of us): the food stays, the weapon comes back. */
+	private void cancelEating(Mannequin self, BotSettings s) {
+		self.stopUsingItem();
+		eatingCount = Integer.MAX_VALUE; // nothing was eaten
+		finishEating(self, s);
+		stats.inc("eat_cancel");
 	}
 
 	// ------------------------------------------------------------------ block and item helpers

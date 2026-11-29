@@ -55,7 +55,7 @@ final class UhcTactic implements Tactic {
 		// stun web: shield just got disabled -> web it in place; otherwise an occasional web
 		boolean shieldDown = t.getCooldowns().isOnCooldown(new ItemStack(Items.SHIELD));
 		boolean webNow = shieldDown ? s.utility >= 0.5F
-			: s.utility >= 0.55F && level.getRandom().nextFloat() < 0.04F + 0.12F * s.utility;
+			: s.utility >= 0.55F && BotSettings.tech(level.getRandom(), 0.04F + 0.12F * s.utility);
 		if (dist <= 3.8 && webCooldown <= 0 && t.onGround() && webNow && BotInventory.has(s.inventory, Items.COBWEB)) {
 			BlockPos spot = t.blockPosition();
 			if (!spot.closerThan(self.blockPosition(), 1.5) && BotBrain.place(level, self, spot, Blocks.COBWEB.defaultBlockState())) {
@@ -94,7 +94,7 @@ final class UhcTactic implements Tactic {
 
 		if (lavaCooldown > 0) lavaCooldown--;
 		if (lava == null && lavaCooldown <= 0 && !t.isOnFire() && dist >= 2.0 && dist <= 4.5 && t.onGround() && b.actionCooldown <= 0 && s.utility >= 0.45F
-			&& BotInventory.has(s.inventory, Items.LAVA_BUCKET) && level.getRandom().nextFloat() < 0.1F + 0.3F * s.utility) {
+			&& BotInventory.has(s.inventory, Items.LAVA_BUCKET) && BotSettings.tech(level.getRandom(), 0.1F + 0.3F * s.utility)) {
 			BlockPos spot = t.blockPosition();
 			if (Nav.solid(level, spot.below()) && !spot.closerThan(self.blockPosition(), 1.8)
 				&& BotBrain.place(level, self, spot, Blocks.LAVA.defaultBlockState())) {

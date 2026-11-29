@@ -126,6 +126,8 @@ public final class Farming {
 
 		boolean needRed = redstone < (compass ? 2 : 3);
 		boolean mine = mayMine(level, s);
+		// 1.9: the fighting kit is the player's exactly (no spare pickaxe in it); going off to gather, it makes one
+		if (mine && pickaxe(self, inv).isEmpty()) BotInventory.add(inv, new ItemStack(Items.IRON_PICKAXE));
 		ItemStack pick = pickaxe(self, inv);
 
 		// keep scanning for ore around the bot

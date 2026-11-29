@@ -61,7 +61,7 @@ final class ArcherTactic implements Tactic {
 		// (and keep moving afterwards: stopping after a dodge is what gets shot)
 		if (dodgeCooldown > 0) dodgeCooldown--;
 		if (s.level >= 120 && dodgeCooldown <= 0 && t.isUsingItem() && t.getUseItem().is(Items.BOW) && t.getTicksUsingItem() >= 16
-			&& self.hasLineOfSight(t) && level.getRandom().nextFloat() < 0.25F + 0.5F * s.utility) {
+			&& self.hasLineOfSight(t) && BotSettings.tech(level.getRandom(), 0.25F + 0.5F * s.utility)) {
 			strafe = -strafe;
 			strafeTimer = 8 + level.getRandom().nextInt(7);
 			dodgeCooldown = 12;

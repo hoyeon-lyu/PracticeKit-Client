@@ -44,7 +44,7 @@ import java.util.Map;
  *
  * They set the top of the 0-400 scale per kit (level 400 = the players in the videos) and scale down from there:
  *  - camera: AimTuner steers the bot toward yaw p90, direction changes and pitch p90, and big errors are closed
- *    with a flick only as often as the players flick (x 0.45 of all of these at level 0);
+ *    with a flick only as often as the players flick (x 0.3 of all of these at level 0);
  *  - hands: the fastest regular gap between hotbar switches (10th percentile) is the action delay at 400;
  *  - healing: the health players start healing from (median, share of 20) is where the bot heals at 400;
  *  - totems: how long until a popped totem is back in the off hand (25th percentile) at 400;
@@ -76,17 +76,17 @@ final class KitProfile {
 	static void apply(BotSettings s) {
 		P p = of(s.kit, s.style);
 		float f = BotSettings.frac(s.level);
-		// hands: action delay = the players' fastest regular switch gap at 400, up to 3.5x slower at 0
+		// hands: action delay = the players' fastest regular switch gap at 400, 4.5x slower at 0
 		float top = Math.max(1F, p.switchGapMs() / 50F);
-		s.actionDelay = Math.max(1, Math.round(top * (1F + 2.5F * (1F - f))));
-		// healing: start healing where they do at 400, 4.5 health later at 0 (beginners wait too long)
+		s.actionDelay = Math.max(1, Math.round(top * (1F + 3.5F * (1F - f))));
+		// healing: start healing where they do at 400, 6 health later at 0 (beginners wait too long)
 		float heal = Math.max(6F, Math.min(16F, p.healFrom() * 20F));
-		float at = Math.max(5F, heal - 4.5F * (1F - f));
+		float at = Math.max(4F, heal - 6F * (1F - f));
 		// a pot-only kit heals with Healing II splashes, which BotBrain throws at eatBelow + 4
 		if ("diamond_pot".equals(s.style)) at = Math.max(4F, at - 4F);
 		s.eatBelow = Math.round(at * 100F) / 100F;
-		// totems: the players' re-equip time at 400, 60% slower at 0
-		s.totemTicks = Math.max(1, Math.round(p.reequipMs() / 50F * (1F + 0.6F * (1F - f))));
+		// totems: the players' re-equip time at 400, 2.2x as long at 0
+		s.totemTicks = Math.max(1, Math.round(p.reequipMs() / 50F * (1F + 1.2F * (1F - f))));
 		// turn speed cap: 3x the players' p99 (per tick) at 400 leaves room for flicks; the old curve below it
 		float cap400 = Math.max(25F, Math.min(95F, p.yawP99() * 3F / 20F));
 		s.turnSpeed = Math.round(s.turnSpeed * cap400 / 95F * 100F) / 100F;
@@ -97,9 +97,9 @@ final class KitProfile {
 		s.aimTargets = new float[]{p.yawP90() * m, p.dirChanges() * m, p.pitchP90() * m, p.flicksMin() * m};
 	}
 
-	/** Share of the players' camera numbers a level aims for: 0.45 at 0, 1.0 at 400. */
+	/** Share of the players' camera numbers a level aims for: 0.3 at 0, 1.0 at 400. */
 	static float cameraScale(int level) {
-		return 0.45F + 0.55F * BotSettings.frac(level);
+		return 0.3F + 0.7F * BotSettings.frac(level);
 	}
 
 	/** One line for /practicebot info. */

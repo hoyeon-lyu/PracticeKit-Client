@@ -75,7 +75,7 @@ final class CreeperTactic implements Tactic {
 		boolean eggs = BotInventory.has(s.inventory, Items.CREEPER_SPAWN_EGG);
 		if (!eggs || cooldown > 0 || b.actionCooldown > 0 || !self.hasLineOfSight(t)) return false;
 		// launch: a lit creeper right in front, then a sword hit sends it flying at them (from 120)
-		if (s.level >= 120 && dist > 4.5 && dist < 8 && t.onGround() && flintFor(self, s) && level.getRandom().nextFloat() < 0.3F + 0.4F * s.utility) {
+		if (s.level >= 120 && dist > 4.5 && dist < 8 && t.onGround() && flintFor(self, s) && BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility)) {
 			Vec3 toward = t.position().subtract(self.position());
 			toward = new Vec3(toward.x, 0, toward.z).normalize();
 			BlockPos spot = BlockPos.containing(self.position().add(toward.scale(1.3)));
@@ -101,7 +101,7 @@ final class CreeperTactic implements Tactic {
 				}
 			}
 		}
-		if (dist > 6 && dist < 12 && s.utility >= 0.4F && level.getRandom().nextFloat() < 0.02F + 0.05F * s.utility) {
+		if (dist > 6 && dist < 12 && s.utility >= 0.4F && BotSettings.tech(level.getRandom(), 0.02F + 0.05F * s.utility)) {
 			Vec3 toward = t.position().subtract(self.position()).normalize();
 			BlockPos spot = BlockPos.containing(self.position().add(toward.scale(3.0)));
 			if (spawnCreeper(b, level, self, s, spot, false)) {
