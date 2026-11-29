@@ -8,6 +8,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import kr.hoyeon.practicekit.PracticeKit;
 import kr.hoyeon.practicekit.bot.BotSettings;
+import kr.hoyeon.practicekit.bot.Persona;
 import kr.hoyeon.practicekit.bot.Kits;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -50,21 +51,12 @@ public final class BattlefieldCommands {
 							}
 							return SharedSuggestionProvider.suggest(names, b);
 						})
-						// optional series rule: up to <rounds> rounds, first to <wins> takes it
-						.then(Commands.argument("name", StringArgumentType.word())
-							.executes(ctx -> create(ctx, 1, 1, true, null))
-							.then(Commands.argument("rounds", IntegerArgumentType.integer(1, 99))
-								.then(Commands.argument("wins", IntegerArgumentType.integer(1, 99))
-									.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"), true, null))
-									// whether players may bring a kit saved with /kit save (default true)
-									.then(Commands.argument("customkit", BoolArgumentType.bool())
-										.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
-											BoolArgumentType.getBool(ctx, "customkit"), null))
-										// the bot's level (bot battles): 0-100 or a tier name
-										.then(Commands.argument("botlevel", StringArgumentType.word())
-											.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
-											.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
-												BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel")))))))))))
+						// bot battles: "as <Name>" makes the bot an Unstable SMP character (Persona)
+						.then(Commands.literal("as")
+							.then(Commands.argument("persona", StringArgumentType.word())
+								.suggests((c, b) -> SharedSuggestionProvider.suggest(Persona.names(), b))
+								.then(nameChain())))
+						.then(nameChain()))))
 			.then(Commands.literal("modify")
 				.then(Commands.argument("name", StringArgumentType.word())
 					.suggests(BattlefieldCommands::suggestOwned)
@@ -104,6 +96,34 @@ public final class BattlefieldCommands {
 					.suggests(BattlefieldCommands::suggestOwned)
 					.executes(BattlefieldCommands::delete)))
 			.then(Commands.literal("list").executes(BattlefieldCommands::list)));
+	}
+
+	/** name [rounds wins [customkit [botlevel]]], the same after "bot" and after "bot as <Name>". */
+	private static com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, String> nameChain() {
+		// optional series rule: up to <rounds> rounds, first to <wins> takes it
+		return Commands.argument("name", StringArgumentType.word())
+			.executes(ctx -> create(ctx, 1, 1, true, null))
+			.then(Commands.argument("rounds", IntegerArgumentType.integer(1, 99))
+				.then(Commands.argument("wins", IntegerArgumentType.integer(1, 99))
+					.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"), true, null))
+					// whether players may bring a kit saved with /kit save (default true)
+					.then(Commands.argument("customkit", BoolArgumentType.bool())
+						.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
+							BoolArgumentType.getBool(ctx, "customkit"), null))
+						// the bot's level (bot battles): 0-400 or a tier name
+						.then(Commands.argument("botlevel", StringArgumentType.word())
+							.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
+							.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
+								BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel")))))));
+	}
+
+	/** The "as <Name>" argument, or null when the command had none. */
+	private static String personaArg(CommandContext<CommandSourceStack> ctx) {
+		try {
+			return StringArgumentType.getString(ctx, "persona");
+		} catch (IllegalArgumentException e) {
+			return null;
+		}
 	}
 
 	private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestKits(
@@ -149,7 +169,20 @@ public final class BattlefieldCommands {
 			return 0;
 		}
 		if (!checkRule(src, rounds, wins)) return 0;
-		int botLevel = 50;
+		int botLevel = 200;
+		String personaText = personaArg(ctx);
+		Persona.P persona = null;
+		if (personaText != null) {
+			if (!opp.equalsIgnoreCase("bot")) {
+				src.sendFailure(Component.translatable("battlefield.practicekit.not_bot"));
+				return 0;
+			}
+			persona = Persona.find(personaText);
+			if (persona == null) {
+				src.sendFailure(Component.translatable("command.practicekit.unknown_persona", personaText, String.join(", ", Persona.names())));
+				return 0;
+			}
+		}
 		if (levelText != null) {
 			if (!opp.equalsIgnoreCase("bot")) {
 				src.sendFailure(Component.translatable("battlefield.practicekit.not_bot"));
@@ -173,7 +206,11 @@ public final class BattlefieldCommands {
 				return 0;
 			}
 		}
-		Battlefield bf = Battlefields.create(name, type, owner, opponent, botLevel, rounds, wins, customKits);
+		if (name.equals("as")) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.bad_name", name));
+			return 0;
+		}
+		Battlefield bf = Battlefields.create(name, type, owner, opponent, botLevel, rounds, wins, customKits, persona != null ? persona.id() : null);
 		src.sendSuccess(() -> Component.translatable("battlefield.practicekit.created", bf.name, type, bf.opponentLabel(),
 			rules(bf), bf.map, bf.name), false);
 		if (opponent != null) {

@@ -203,7 +203,7 @@ final class MaceTactic implements Tactic {
 	}
 
 	private net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl pearl;
-	private int pearlAge, catchCooldown;
+	private int pearlAge, catchCooldown, highBoost;
 
 	private boolean pearlCatch(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
 		if (catchCooldown > 0) catchCooldown--;
@@ -230,13 +230,31 @@ final class MaceTactic implements Tactic {
 			}
 			return true;
 		}
-		if (catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !self.hasLineOfSight(t)
+		// higher pearl catch (mace guides): the wind jump from the last tick is still rising, throw the pearl now
+		// so it carries the jump's speed and the catch lands far higher
+		boolean boosted = highBoost > 0 && --highBoost == 0 && !self.onGround() && self.getDeltaMovement().y > 0.2;
+		if (!boosted && (catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !self.hasLineOfSight(t)
 			|| !BotInventory.has(s.inventory, Items.ENDER_PEARL) || BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) < 2
-			|| Nav.solid(level, self.blockPosition().above(2))) return false;
+			|| Nav.solid(level, self.blockPosition().above(2)))) return false;
+		if (!boosted && s.level >= 240 && horiz < 6.5 && BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) >= 3
+			&& level.getRandom().nextFloat() < 0.5F) {
+			boolean open = true;
+			for (int dy = 3; dy <= 14; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) open = false;
+			if (open && BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) == 1) {
+				// a wind charge at the feet while jumping: the jump adds to the burst (mace guides)
+				self.setDeltaMovement(self.getDeltaMovement().x, 1.15, self.getDeltaMovement().z);
+				Compat.markVelocityChanged(self);
+				level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);
+				Compat.swing(self, InteractionHand.MAIN_HAND);
+				highBoost = 2;
+				b.stats.inc("high_pearl_catch");
+				return true;
+			}
+		}
 		// close in: a vertical "low grapple" (pearl almost straight up, burst at the top, smash on the way down);
 		// needs open sky and is mixed with plain wind-charge jumps
 		boolean vertical = horiz < 6.5;
-		if (vertical) {
+		if (vertical && !boosted) {
 			for (int dy = 3; dy <= 9; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) return false;
 			if (level.getRandom().nextFloat() > 0.35F + 0.3F * s.utility) {
 				catchCooldown = 20;

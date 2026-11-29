@@ -30,12 +30,28 @@ final class CrystalTactic implements Tactic {
 	private BlockPos anchor;
 	private boolean shielded;
 	private int waitTicks;
+	private int jumpCooldown;
 
 	public void reset() {
 		anchor = null;
 	}
 
 	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		// a crystal lands by our feet: jump now and then (not every time, or they learn it) so the blast hits
+		// lower on the body (crystal guide), from level 240
+		if (jumpCooldown > 0) jumpCooldown--;
+		if (s.level >= 240 && jumpCooldown <= 0 && self.onGround()) {
+			for (EndCrystal c : level.getEntitiesOfClass(EndCrystal.class, self.getBoundingBox().inflate(2.5, 1.0, 2.5))) {
+				if (c.tickCount <= 2 && c.distanceTo(self) < c.distanceTo(t)) {
+					jumpCooldown = 30;
+					if (level.getRandom().nextFloat() < 0.45F) {
+						self.setJumping(true);
+						b.stats.inc("crystal_jump");
+					}
+					break;
+				}
+			}
+		}
 		if (dist > 6.5) {
 			anchor = null;
 			return false;
@@ -79,6 +95,17 @@ final class CrystalTactic implements Tactic {
 		}
 
 		if (!crystals) return anchors && startAnchor(b, level, self, s, t);
+
+		// hit crystal (crystal guide): knock them up with the sword first, then crystal them in the air, where a
+		// crystal by their feet hurts more; from level 120
+		if (s.level >= 120 && t.onGround() && BotBrain.reachTo(self, t) <= s.reach
+			&& b.ticksSinceAttack >= BotBrain.cooldownTicks(self) && BotBrain.canSeeTarget(self, t)) {
+			b.melee(level, self, s, t, dist, false);
+			if (b.ticksSinceAttack == 0) {
+				b.stats.inc("hit_crystal");
+				return true;
+			}
+		}
 
 		// 3. place a crystal on obsidian/bedrock by the target
 		// every candidate is judged by the blast it would really deal (distance + exposure, like vanilla):

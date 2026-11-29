@@ -9,7 +9,7 @@
 	"command.practicekit.list_header": "Practice bots: %s",
 	"command.practicekit.list_entry": "%s at %s | Lv%s %s, HP %s, %s",
 	"item.practicekit.player_tracker": "Player Tracker",
-	"command.practicekit.unknown_level": "Unknown level: %s (0-100; easy=0, normal=20, hard=50, veryhard=80, max=100; tiers lt5=0 ht5=10 lt4=20 ht4=30 lt3=40 ht3=50 lt2=60 ht2=70 lt1=80 ht1=95)",
+	"command.practicekit.unknown_level": "Unknown level: %s (0-400; easy=0, normal=80, hard=200, veryhard=320, max=400; tiers lt5=0 ht5=40 lt4=80 ht4=120 lt3=160 ht3=200 lt2=240 ht2=280 lt1=320 ht1=380)",
 	"command.practicekit.kits_header": "Kits:",
 	"command.practicekit.kit.saved": "Saved kit '%s'. Load it with /kit load %s, or give it to a bot with /practicebot spawn 1 10 %s.",
 	"command.practicekit.kit.loaded": "Loaded kit '%s'.",
@@ -83,5 +83,6 @@
 	"battlefield.practicekit.custom_off": "custom kits off",
 	"battlefield.practicekit.custom_disabled": "Battlefield '%s' doesn't allow custom kits. Join without a kit name to use the default %s kit.",
 	"battlefield.practicekit.kit_chosen": "Joining with kit '%s'.",
-	"battlefield.practicekit.generating": "Making the new map for '%s' (%s)... (generating natural terrain, may take a few seconds)"
+	"battlefield.practicekit.generating": "Making the new map for '%s' (%s)... (generating natural terrain, may take a few seconds)",
+	"command.practicekit.unknown_persona": "Unknown character: %s (%s)"
 }

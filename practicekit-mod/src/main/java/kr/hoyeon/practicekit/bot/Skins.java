@@ -62,6 +62,11 @@ public final class Skins {
 		add("Couriway", false);
 		add("Antfrost", false);
 		add("awesamdude", false);
+		// Unstable SMP protagonists (personas, "as <Name>"), fetched from Mojang's API on 2026-11-30
+		add("ParrotX2", true);
+		add("Wemmbu", false);
+		add("SpokeIsHere", true);
+		add("FlameFrags", true);
 	}
 
 	private Skins() {

@@ -35,7 +35,9 @@ import net.minecraft.world.phys.Vec3;
  * <li>Basic web: an enemy sprinting in gets a cobweb on the floor in front of them (UHC, SMP, cart, creeper).</li>
  * <li>Web bubbling: cobwebs between us and the enemy before eating or drinking.</li>
  * </ul>
- * Level gates and rates: everything is on by level 50; rates grow with the level's utility value.
+ * Level gates and rates (0-400): everything is on by level 220; rates grow with the level's utility value.
+ * 1.9 study: a cobweb on our own head against a diving mace/elytra attacker (mace guide: "cobwebs are the
+ * number one counter"), from level 200.
  */
 final class Mobility {
 	private int windCooldown, webCooldown, dHandTicks, fallSaveTicks;
@@ -66,6 +68,7 @@ final class Mobility {
 		if (pearlAfterPop(b, level, self, s, t, dist)) return true;
 		if (windEscape(b, level, self, s, t, dist)) return true;
 		if (windKnockup(b, level, self, s, t, dist)) return true;
+		if (webCounter(b, level, self, s, t)) return true;
 		if (basicWeb(b, level, self, s, t, dist)) return true;
 		return pearlIn(b, level, self, s, t, dist);
 	}
@@ -77,7 +80,7 @@ final class Mobility {
 	// ------------------------------------------------------------------ falling
 
 	private boolean fallSave(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
-		if (s.level < 25 || self.onGround() || self.isInWater() || self.fallDistance < 6 || self.getDeltaMovement().y > -0.5) return false;
+		if (s.level < 100 || self.onGround() || self.isInWater() || self.fallDistance < 6 || self.getDeltaMovement().y > -0.5) return false;
 		// a mace drop onto the enemy is the point of falling: leave it alone
 		if (self.getMainHandItem().is(Items.MACE) && horiz(self, t) < 4) return false;
 		if (busyInAir(b) && horiz(self, t) < 6) return false;
@@ -118,7 +121,7 @@ final class Mobility {
 
 	/** Crystal: very low with crystals or anchors going off, a second totem in the main hand for a few ticks. */
 	private boolean dHand(BotBrain b, Mannequin self, BotSettings s, Player t, double dist) {
-		if (!"crystal".equals(s.style) || s.level < 55) return false;
+		if (!"crystal".equals(s.style) || s.level < 220) return false;
 		if (dHandTicks > 0) {
 			dHandTicks--;
 			if (self.getMainHandItem().is(Items.TOTEM_OF_UNDYING)) return true;
@@ -137,7 +140,7 @@ final class Mobility {
 
 	/** "Pop, pearl out, rebuff, reset": right after a totem pops with the enemy close, pearl away to heal. */
 	private boolean pearlAfterPop(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
-		if (s.level < 30 || b.popTicks() > 4 || dist > 6 || !s.usePearls) return false;
+		if (s.level < 120 || b.popTicks() > 4 || dist > 6 || !s.usePearls) return false;
 		if (level.getRandom().nextFloat() > 0.3F + 0.6F * s.utility) return false;
 		if (b.pearlAway(level, self, s, t)) {
 			b.stats.inc("pearl_after_pop");
@@ -150,7 +153,7 @@ final class Mobility {
 
 	/** Low or being comboed: a burst between us and the enemy throws us up and away. */
 	private boolean windEscape(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
-		if (s.level < 35 || windCooldown > 0 || dist > 4 || !self.onGround() || !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		if (s.level < 140 || windCooldown > 0 || dist > 4 || !self.onGround() || !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
 		boolean low = self.getHealth() <= self.getMaxHealth() * 0.4F;
 		boolean comboed = hurtCount >= 3 && self.getHealth() <= self.getMaxHealth() * 0.6F;
 		if (!low && !comboed) return false;
@@ -171,7 +174,7 @@ final class Mobility {
 
 	/** Our hit is recharging and they stand close: a wind charge at their feet throws them up. */
 	private boolean windKnockup(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
-		if (s.level < 30 || windCooldown > 0 || dist < 2.0 || dist > 4.5 || !t.onGround() || busyInAir(b)) return false;
+		if (s.level < 120 || windCooldown > 0 || dist < 2.0 || dist > 4.5 || !t.onGround() || busyInAir(b)) return false;
 		if (!BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
 		int cooldown = BotBrain.cooldownTicks(self);
 		if (b.ticksSinceAttack >= cooldown * 0.6F || !self.hasLineOfSight(t)) return false;
@@ -196,7 +199,7 @@ final class Mobility {
 
 	/** The enemy sprints in on the ground: a cobweb on the floor in front of them sets up a crit trade we win. */
 	private boolean basicWeb(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
-		if (s.level < 40 || webCooldown > 0 || dist < 2.2 || dist > 4.5 || !t.onGround() || !t.isSprinting()) return false;
+		if (s.level < 160 || webCooldown > 0 || dist < 2.2 || dist > 4.5 || !t.onGround() || !t.isSprinting()) return false;
 		if (!BotInventory.has(s.inventory, Items.COBWEB)) return false;
 		Vec3 v = t.getDeltaMovement();
 		Vec3 toUs = self.position().subtract(t.position());
@@ -214,9 +217,29 @@ final class Mobility {
 		return false;
 	}
 
+	/**
+	 * An enemy diving down at us from high up (mace smash, elytra dive, pearl catch): a cobweb in the block above
+	 * our head. They land in it, can't swing and sit in the web; we step out of it ourselves.
+	 */
+	private boolean webCounter(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+		if (s.level < 200 || webCooldown > 0 || !BotInventory.has(s.inventory, Items.COBWEB) || !self.onGround()) return false;
+		double dy = t.getY() - self.getY();
+		if (dy < 3.5 || dy > 14 || t.getKnownMovement().y > -0.35 || horiz(self, t) > 2.5) return false;
+		if (level.getRandom().nextFloat() > 0.3F + 0.6F * s.utility) {
+			webCooldown = 20;
+			return false;
+		}
+		BlockPos head = self.blockPosition().above(2);
+		if (!level.getBlockState(head).isAir() || !BotBrain.place(level, self, head, Blocks.COBWEB.defaultBlockState())) return false;
+		BotInventory.remove(s.inventory, Items.COBWEB, 1);
+		webCooldown = 80;
+		b.stats.inc("web_counter");
+		return true;
+	}
+
 	/** Before eating or drinking with the enemy close: cobwebs between us (web bubbling). */
 	boolean bubble(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
-		if (s.level < 40 || t == null || self.distanceTo(t) > 4.5 || !BotInventory.has(s.inventory, Items.COBWEB)) return false;
+		if (s.level < 160 || t == null || self.distanceTo(t) > 4.5 || !BotInventory.has(s.inventory, Items.COBWEB)) return false;
 		Vec3 toward = t.position().subtract(self.position());
 		toward = new Vec3(toward.x, 0, toward.z).normalize();
 		Vec3 side = new Vec3(-toward.z, 0, toward.x);
@@ -236,12 +259,12 @@ final class Mobility {
 
 	// ------------------------------------------------------------------ pearls
 
-	/** Pearl in from 8 blocks (12 before 1.9); from level 40 often beside or behind them rather than in front. */
+	/** Pearl in from 8 blocks (12 before 1.9); from level 160 often beside or behind them rather than in front. */
 	private boolean pearlIn(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
-		double min = s.level >= 40 ? 8 : 12;
+		double min = s.level >= 160 ? 8 : 12;
 		if (dist <= min || dist > 45 || !s.usePearls || !t.onGround()) return false;
 		Vec3 to = t.position();
-		if (s.level >= 40 && level.getRandom().nextFloat() < 0.5F) {
+		if (s.level >= 160 && level.getRandom().nextFloat() < 0.5F) {
 			// beside or behind: they have to turn round before they can hit
 			Vec3 look = t.getLookAngle();
 			Vec3 back = new Vec3(-look.x, 0, -look.z).normalize();

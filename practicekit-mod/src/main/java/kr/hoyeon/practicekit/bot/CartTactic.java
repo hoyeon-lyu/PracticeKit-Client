@@ -52,7 +52,19 @@ final class CartTactic implements Tactic {
 			return shoot(b, level, self, s, cartEdge(self, cart), cd >= 3.5);
 		}
 
+		// block cart (cart guide): someone else's cart is set up next to us - a block between us takes the blast
+		if (s.level >= 200 && b.actionCooldown <= 0 && blockCart(b, level, self, s)) return true;
+
 		BlockPos spot = t.blockPosition();
+		// double cart (cart guide): a cart threw them up; the next cart goes where they come down
+		boolean landing = false;
+		if (s.level >= 280 && !t.onGround() && t.getKnownMovement().y < 0.1 && t.getY() - self.getY() > 1.5 && dist < 6) {
+			BlockPos land = landingSpot(level, t);
+			if (land != null) {
+				spot = land;
+				landing = true;
+			}
+		}
 		// a rail left from the last cart can take the next one
 		boolean spotOk = Nav.solid(level, spot.below()) && (level.getBlockState(spot).canBeReplaced() || level.getBlockState(spot).is(Blocks.RAIL))
 			&& level.getEntitiesOfClass(MinecartTNT.class, new AABB(spot)).isEmpty();
@@ -66,6 +78,7 @@ final class CartTactic implements Tactic {
 			if (++draw < 20 - Math.round(6 * s.utility)) return true;
 			MinecartTNT c = placeCart(b, level, self, s, spot);
 			if (c == null) return false;
+			if (landing) b.stats.inc("double_cart");
 			cart = c;
 			phaseTicks = 0;
 			return BowUse.release(b, level, self, s, cartEdge(self, c), draw, d -> draw = d);
@@ -88,6 +101,48 @@ final class CartTactic implements Tactic {
 			self.stopUsingItem();
 		}
 		if (self.getMainHandItem().is(Items.BOW)) b.holdWeapon(self, s);
+		return false;
+	}
+
+	/** Where a falling target lands: its path for the next ticks, down to the first solid block. */
+	private static BlockPos landingSpot(ServerLevel level, Player t) {
+		Vec3 v = t.getKnownMovement();
+		Vec3 p = t.position();
+		for (int i = 0; i < 30; i++) {
+			p = p.add(v.x, v.y, v.z);
+			v = new Vec3(v.x * 0.91, (v.y - 0.08) * 0.98, v.z * 0.91);
+			BlockPos at = BlockPos.containing(p);
+			if (Nav.solid(level, at.below()) && level.getBlockState(at).canBeReplaced()) return at;
+			if (Nav.solid(level, at)) return null;
+		}
+		return null;
+	}
+
+	/** An enemy's cart within 4 blocks: a block (planks, cobweb as a last resort) on the line between us. */
+	private boolean blockCart(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
+		if (cart != null) return false;
+		for (MinecartTNT c : level.getEntitiesOfClass(MinecartTNT.class, self.getBoundingBox().inflate(4.0))) {
+			if (c == cart || c.tickCount > 30) continue;
+			Vec3 dir = c.position().subtract(self.position());
+			dir = new Vec3(dir.x, 0, dir.z);
+			if (dir.lengthSqr() < 1.2) continue; // on top of us: too late for a block
+			BlockPos p = BlockPos.containing(self.position().add(dir.normalize().scale(1.1)));
+			var block = BotInventory.has(s.inventory, Items.OAK_PLANKS) ? Items.OAK_PLANKS : BotInventory.has(s.inventory, Items.COBWEB) ? Items.COBWEB : null;
+			if (block == null) return false;
+			net.minecraft.world.level.block.state.BlockState st = block == Items.OAK_PLANKS ? Blocks.OAK_PLANKS.defaultBlockState() : Blocks.COBWEB.defaultBlockState();
+			boolean placed = false;
+			for (BlockPos q : new BlockPos[]{p, p.above()}) {
+				if (BotInventory.has(s.inventory, block) && BotBrain.place(level, self, q, st)) {
+					BotInventory.remove(s.inventory, block, 1);
+					placed = true;
+				}
+			}
+			if (placed) {
+				b.stats.inc("block_cart");
+				b.actionCooldown = Math.max(2, s.actionDelay);
+				return true;
+			}
+		}
 		return false;
 	}
 

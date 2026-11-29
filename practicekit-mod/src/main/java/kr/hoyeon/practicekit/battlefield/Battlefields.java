@@ -225,9 +225,10 @@ public final class Battlefields {
 	}
 
 	static Battlefield create(String name, String type, ServerPlayer owner, @Nullable ServerPlayer opponent, int botLevel,
-							  int rounds, int winsNeeded, boolean customKits) {
+							  int rounds, int winsNeeded, boolean customKits, @Nullable String persona) {
 		Battlefield bf = new Battlefield(name, type, owner.getUUID(), owner.getName().getString(),
 			opponent == null ? null : opponent.getUUID(), opponent == null ? "bot" : opponent.getName().getString(), botLevel);
+		bf.persona = persona;
 		bf.rounds = rounds;
 		bf.winsNeeded = winsNeeded;
 		bf.customKits = customKits;
@@ -463,14 +464,18 @@ public final class Battlefields {
 			}
 		}
 		if (!custom) Kits.apply(level, bot, s, bf.type);
+		kr.hoyeon.practicekit.bot.Persona.P persona = kr.hoyeon.practicekit.bot.Persona.find(bf.persona);
+		if (persona != null) s.setPersona(persona.id()); // "as <Name>": an Unstable SMP character
 		s.followRange = 4096F; // the whole battlefield is the fight: never wander off to farm a tracker
 		s.enabled = false;     // frozen until the countdown ends
 		((PracticeBotHolder) bot).practicekit$setSettings(s);
-		bot.setCustomName(Component.literal("PvP Bot [Lv" + bf.botLevel + " " + (kit != null ? kit : bf.type) + "]"));
+		bot.setCustomName(Component.literal((persona != null ? persona.name() : "PvP Bot") + " [Lv" + bf.botLevel + " " + (kit != null ? kit : bf.type) + "]"));
 		bot.setCustomNameVisible(true);
 		bot.addTag(BOT_TAG);
 		level.addFreshEntity(bot);
-		if (bf.botSkin != null) {
+		if (persona != null) {
+			Skins.set(bot, Skins.bundled(persona.name())); // the character's own skin, shipped with the mod
+		} else if (bf.botSkin != null) {
 			Skins.set(bot, bf.botSkin); // 1.9: the same face for every round of the series
 		} else {
 			MinecraftServer s0 = level.getServer();

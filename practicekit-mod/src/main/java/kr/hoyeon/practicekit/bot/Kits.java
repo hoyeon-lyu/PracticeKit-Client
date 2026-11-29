@@ -121,6 +121,7 @@ public final class Kits {
 	public static void apply(ServerLevel level, LivingEntity bot, BotSettings s, String kit, boolean pickaxe) {
 		s.kit = kit;
 		s.style = styleOf(kit);
+		s.restyle();
 		s.inventory.clear();
 		Layout l = layout(level, kit);
 		EquipmentSlot[] armorSlots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};

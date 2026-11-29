@@ -66,6 +66,32 @@ final class UhcTactic implements Tactic {
 			}
 		}
 
+		// UHC guide, intermediate: a second web on top of a webbed target (they can't water from above), and a
+		// "drain" - their escape water taken away with an empty bucket - from 200 / 240
+		BlockPos tf = t.blockPosition();
+		boolean webbed = level.getBlockState(tf).is(Blocks.COBWEB) || level.getBlockState(tf.above()).is(Blocks.COBWEB);
+		if (webbed && s.level >= 200 && webCooldown <= 40 && dist <= 4.5 && BotInventory.has(s.inventory, Items.COBWEB)) {
+			BlockPos top = level.getBlockState(tf.above()).is(Blocks.COBWEB) ? tf.above(2) : tf.above();
+			if (level.getBlockState(top).isAir() && BotBrain.place(level, self, top, Blocks.COBWEB.defaultBlockState())) {
+				BotInventory.remove(s.inventory, Items.COBWEB, 1);
+				b.stats.inc("double_web");
+				webCooldown = 120;
+				return true;
+			}
+		}
+		if (s.level >= 240 && dist <= 4.5 && BotInventory.has(s.inventory, Items.BUCKET)) {
+			for (BlockPos q : new BlockPos[]{tf, tf.above(), tf.above(2), tf.north(), tf.south(), tf.east(), tf.west()}) {
+				if (!level.getFluidState(q).is(FluidTags.WATER) || !level.getFluidState(q).isSource() || q.equals(water)) continue;
+				if (self.getEyePosition().distanceTo(Vec3.atCenterOf(q)) > 4.8) continue;
+				b.lookAt(self, s, Vec3.atCenterOf(q), 0F, 0F);
+				level.setBlockAndUpdate(q, Blocks.AIR.defaultBlockState());
+				level.playSound(null, q, SoundEvents.BUCKET_FILL, SoundSource.BLOCKS, 1F, 1F);
+				if (BotInventory.remove(s.inventory, Items.BUCKET, 1) == 1) BotInventory.add(s.inventory, new ItemStack(Items.WATER_BUCKET));
+				b.stats.inc("web_drain");
+				return true;
+			}
+		}
+
 		if (lavaCooldown > 0) lavaCooldown--;
 		if (lava == null && lavaCooldown <= 0 && !t.isOnFire() && dist >= 2.0 && dist <= 4.5 && t.onGround() && b.actionCooldown <= 0 && s.utility >= 0.45F
 			&& BotInventory.has(s.inventory, Items.LAVA_BUCKET) && level.getRandom().nextFloat() < 0.1F + 0.3F * s.utility) {

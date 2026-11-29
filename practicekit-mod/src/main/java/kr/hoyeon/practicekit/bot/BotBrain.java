@@ -71,6 +71,7 @@ public final class BotBrain {
 	private int popTicks = 1000;
 	private boolean lastOffTotem;
 	private float aimYawOff, aimPitchOff, aimYawGoal, aimPitchGoal;
+	private float flickTokens = 2F;      // flicks allowed right now (refilled at the kit's flicks per minute)
 	private int aimTimer;
 	// 1.6 human-like play: per-event reaction times and timing noise instead of fixed numbers
 	private boolean aimCorrecting;       // in a correction burst (outside the aim deadzone)
@@ -83,17 +84,31 @@ public final class BotBrain {
 	private KitTactics.Tactic tactic;
 	private int sTap;
 	private int lastHurtTime;
+	// 1.9 study techniques (sword guides, tier 1 / 2 lectures); levels on the 0-400 scale
+	static final int LV_SHIELD_FLASH = 120, LV_PUNISH_HEAL = 120, LV_AD_FLIP = 140, LV_KB_HOLD = 160, LV_MOMENTUM_BREAK = 160,
+			LV_HIT_THEN_GAP = 180, LV_S_HOLD = 200, LV_SHIELD_WINDOW = 200, LV_DOUBLE_CRIT = 220, LV_STANDING_CRIT = 240,
+			LV_DELAY_HIT = 260;
+	private int stillJump;                  // ticks of a straight-up crit jump (no forward drift)
+	private int doubleCritArm, standingCritArm, kbHoldTicks, delayLeft, sHoldCooldown, momentumBreak, jrCheck;
+	private boolean jrWasGround, healDeferred, delayedThisSwing;
+	private float targetJumpResets = 0.3F;  // how often this target jump-resets our hits (moving average)
+	private float lastTargetCharge;
+	private int shieldWindow;               // ticks left in which the target's shield is still coming back up
 	private long comboStart;
 	private int comboHits;
 	private String tacticKit;
 
 	private float prevYaw, prevPitch;
 	private boolean combatPrev;
+	/** Keeps the camera near the kit's players (1.9 study). */
+	final AimTuner tuner = new AimTuner();
 
 	public void tick(Mannequin self, BotSettings s) {
 		if (combatPrev) {
-			stats.yaw(Mth.wrapDegrees(self.getYRot() - prevYaw) * 20F);
-			stats.pitch((self.getXRot() - prevPitch) * 20F);
+			float ys = Mth.wrapDegrees(self.getYRot() - prevYaw) * 20F, ps = (self.getXRot() - prevPitch) * 20F;
+			stats.yaw(ys);
+			stats.pitch(ps);
+			tuner.sample(s, ys, ps);
 		}
 		prevYaw = self.getYRot();
 		prevPitch = self.getXRot();
@@ -248,15 +263,28 @@ public final class BotBrain {
 		// are corrected back right after). Deadzone = part of the target's angular half-width.
 		double d = Math.max(0.8, self.distanceTo(t));
 		float half = (float) Math.toDegrees(Math.atan2(t.getBbWidth() * 0.5, d));
-		float dead = half * (0.3F + 0.35F * (1 - skill));
+		float dead = half * (0.3F + 0.35F * (1 - skill)) * tuner.dead;
 		if (!aimCorrecting && (Math.abs(err) > dead || Math.abs(perr) > dead * 2.5F)) aimCorrecting = true;
 		else if (aimCorrecting && Math.abs(err) < dead * 0.3F && Math.abs(perr) < dead) aimCorrecting = false;
-		float gain = aimCorrecting ? 0.5F + 0.4F * skill : 0F;
+		float gain = aimCorrecting ? Math.min(1F, (0.5F + 0.4F * skill) * tuner.gain) : 0F;
 		float step = err * gain;
-		// a fast flick usually carries past the target, then gets pulled back (overshoot + correction)
-		if (aimCorrecting && Math.abs(err) > 15F && r.nextFloat() < 0.65F) {
-			step = err * (1.08F + 0.17F * r.nextFloat() * (1.2F - 0.4F * skill));
-			stats.inc("aim_overshoot");
+		// a big error is closed with one fast flick - as often as the kit's players flick (1.9 study: flicks per
+		// minute, a token every so often); a flick usually carries past the target and gets pulled back (overshoot,
+		// the players' flick-back share). Out of tokens, the error is closed at the normal correction speed.
+		if (s.aimTargets != null && s.aimTargets.length > 3) {
+			flickTokens = Math.min(2F, flickTokens + s.aimTargets[3] / 1200F);
+		} else {
+			flickTokens = 2F;
+		}
+		if (aimCorrecting && Math.abs(err) > 15F && flickTokens >= 1F) {
+			flickTokens -= 1F;
+			stats.inc("aim_flick");
+			if (r.nextFloat() < s.flickBack) {
+				step = err * (1.08F + 0.17F * r.nextFloat() * (1.2F - 0.4F * skill));
+				stats.inc("aim_overshoot");
+			} else {
+				step = err;
+			}
 		}
 		float tremor = (float) r.nextGaussian() * (0.08F + 0.45F * (1 - skill));
 		float yaw = self.getYRot() + Mth.clamp(step, -s.turnSpeed, s.turnSpeed) + tremor;
@@ -265,7 +293,7 @@ public final class BotBrain {
 		self.setYBodyRot(Mth.approachDegrees(self.yBodyRot, yaw, 45F));
 		// players correct height more lazily than direction (2026 study: tier-1 pitch p90 ~100 deg/s, ~50 pitch
 		// flicks/min, about half of what a full-gain pitch gave the bot)
-		float pitch = self.getXRot() + Mth.clamp(perr * gain * 0.65F, -s.turnSpeed, s.turnSpeed) + tremor * 0.4F;
+		float pitch = self.getXRot() + Mth.clamp(perr * Math.min(1F, gain * 0.65F * tuner.pitchGain), -s.turnSpeed, s.turnSpeed) + tremor * 0.4F;
 		self.setXRot(Mth.clamp(pitch, -90F, 90F));
 	}
 
@@ -467,6 +495,26 @@ public final class BotBrain {
 		}
 		boolean seesBlock = targetBlocking && blockSeen > blockReact; // noticed the shield after a reaction time
 		trackHits(self, t);
+		if (doubleCritArm > 0) doubleCritArm--;
+		if (!targetAirborne) kbHoldTicks = 0;
+		if (sHoldCooldown > 0) sHoldCooldown--;
+		if (shieldWindow > 0) shieldWindow--;
+		// does this target jump-reset our hits? (they jump within two ticks of a hit taken on the ground)
+		if (jrCheck > 0) {
+			// a jump reset: up in the air, yet barely pushed away (players' own movement, as the client reports it)
+			Vec3 km = t.getKnownMovement();
+			Vec3 away = t.position().subtract(self.position());
+			double push = away.horizontalDistanceSqr() > 1e-4 ? (km.x * away.x + km.z * away.z) / Math.sqrt(away.horizontalDistanceSqr()) : 0;
+			boolean jumped = !t.onGround() && km.y > 0.3 && push < 0.25;
+			if (jumped || --jrCheck == 0) {
+				if (jrWasGround) targetJumpResets += ((jumped ? 1F : 0F) - targetJumpResets) * 0.25F;
+				jrCheck = 0;
+			}
+		}
+		// their swing just went off (the charge dropped): their shield needs 5 ticks to come back up (shield guide)
+		float charge0 = t.getAttackStrengthScale(0F);
+		if (lastTargetCharge > 0.8F && charge0 < 0.3F) shieldWindow = 5;
+		lastTargetCharge = charge0;
 
 		if (move) {
 			boolean useNav = !los || dist > 7 || (Math.abs(t.getY() - self.getY()) > 1.5 && dist > 3);
@@ -477,7 +525,23 @@ public final class BotBrain {
 			} else {
 				walker.reset();
 				float forward;
-				if (sTap > 0) {
+				// they drink or eat: they're slow and can't swing, so walk in and hit them away (pot/nethpot guides)
+				boolean targetHealing = s.level >= LV_PUNISH_HEAL && t.isUsingItem()
+						&& (t.getUseItem().has(DataComponents.FOOD) || t.getUseItem().is(Items.POTION));
+				// hold S before their sprint hit lands instead of after it (sword guide: "hold S before you get stunned")
+				if (s.level >= LV_S_HOLD && sHoldCooldown <= 0 && sTap <= 0 && !ready && targetCharged && t.isSprinting()
+						&& reach > 2.4 && reach < 3.9) {
+					Vec3 closing = t.getKnownMovement().subtract(self.getDeltaMovement());
+					if (closing.dot(self.position().subtract(t.position()).normalize()) > 0.05) {
+						sTap = 3;
+						sHoldCooldown = 30;
+						stats.inc("s_hold");
+					}
+				}
+				if (targetHealing && sTap <= 0) {
+					forward = 1F;
+					stats.inc("punish_heal_ticks");
+				} else if (sTap > 0) {
 					sTap--;
 					forward = -1F;                                   // S-tap: step back after a hit to keep the gap
 				} else if (s.spacing && !ready && reach < s.reach + 0.6) {
@@ -546,6 +610,29 @@ public final class BotBrain {
 				self.xxa = side;
 				if (self.horizontalCollision && self.onGround()) self.setJumping(true);
 				self.setSprinting(wantSprint && forward > 0.5F);
+				if (stillJump > 0) {
+					stillJump--;
+					if (!self.onGround()) {
+						self.zza = Math.min(self.zza, 0F);
+						self.setSprinting(false);
+					}
+				}
+				// double crit: land from a crit and jump straight back up while they try to punish it
+				if (doubleCritArm > 0 && self.onGround() && s.jumpCrits && reach < s.reach + 0.8 && (targetAirborne || targetCharged)) {
+					doubleCritArm = 0;
+					self.setJumping(true);
+					self.setSprinting(false);
+					stillJump = 10; // straight up: no drifting into them
+					stats.inc("double_crit");
+				}
+				// standing crit: the sprint hit didn't send them away, so jump straight up and crit on the way down
+				if (standingCritArm > 0 && --standingCritArm == 0 && self.onGround() && reach < s.reach + 0.4) {
+					self.setJumping(true);
+					self.zza = 0F;
+					self.setSprinting(false);
+					stillJump = 10;
+					stats.inc("standing_crit");
+				}
 			}
 			// jump reset: jump the moment knockback lands to cancel most of it
 			if (s.jumpReset && self.hurtTime >= 8 && self.hurtTime != lastHurtTime && self.onGround()
@@ -564,17 +651,27 @@ public final class BotBrain {
 				self.setSprinting(false); // sprinting cancels crits
 			}
 			sprintResetPending = false;
+			// momentum break (shield guide): their shield just broke, so jump at once for a sword crit
+			if (momentumBreak > 0 && self.onGround()) {
+				momentumBreak = 0;
+				holdWeapon(self, s);
+				self.setJumping(true);
+				self.setSprinting(false);
+				stats.inc("momentum_break");
+			}
 			// shield: only up while they hold a charged hit and we can't hit yet; never against a charged axe
 			boolean hasShield = self.getOffhandItem().is(Items.SHIELD) || BotInventory.has(s.inventory, Items.SHIELD);
 			boolean axeThreat = t.getMainHandItem().is(ItemTags.AXES) && targetCharged && s.utility >= 0.7F;
 			boolean threat = targetCharged && reach < 4.0;
+			// shield players drop the shield only for the swing and put it straight back (shield guide "insta shield")
+			boolean flash = s.level >= LV_SHIELD_FLASH && "axe".equals(s.style) && reach < 4.5 && !targetBlocking;
 			// a drawn bow at range: keep moving and put the shield up before the shot comes
 			boolean bowThreat = t.isUsingItem() && (t.getUseItem().is(Items.BOW) || t.getUseItem().is(Items.CROSSBOW))
 				&& dist > 4.5 && t.getTicksUsingItem() > 8 && self.hasLineOfSight(t);
 			if (s.useShield && hasShield && bowThreat) {
 				if (!self.isUsingItem() && raiseShield(self, s)) stats.inc("shield_vs_bow");
-			} else if (s.useShield && hasShield && !ready && threat && !axeThreat && needTicks - ticksSinceAttack > 2) {
-				if (!self.isUsingItem() && raiseShield(self, s)) stats.inc("shield");
+			} else if (s.useShield && hasShield && !ready && (threat || flash) && !axeThreat && needTicks - ticksSinceAttack > (flash ? 1 : 2)) {
+				if (!self.isUsingItem() && raiseShield(self, s)) stats.inc(flash && !threat ? "shield_flash" : "shield");
 			} else {
 				stopShield(self);
 			}
@@ -584,7 +681,29 @@ public final class BotBrain {
 		if (!los || yawError(self, t) > 30F) return;
 		// punish a crit attempt: hit as soon as they leave the ground, even a little early
 		boolean punish = s.hitSelect && targetAirborne && t.getDeltaMovement().y > 0 && ticksSinceAttack >= cooldown * 0.8F;
-		if (!ready && !punish) return;
+		// shield guide: they just swung into our shield and theirs needs 5 ticks to come back up - answer at once,
+		// even a tick or two before full charge
+		boolean counter = s.level >= LV_SHIELD_WINDOW && shieldWindow > 0 && self.isBlocking() && ticksSinceAttack >= needTicks - 2;
+		if (!ready && !punish && !counter) return;
+		// golden rule of knockback (Theobald, sword guide): a hit on someone falling only pushes them into the ground,
+		// so wait (a few ticks at most) until they land or jump, unless it is a crit
+		boolean selfFalling = self.fallDistance > 0 && !self.onGround();
+		if (s.level >= LV_KB_HOLD && !punish && targetAirborne && t.getKnownMovement().y < -0.15 && !selfFalling
+				&& kbHoldTicks < 6 && t.getHealth() > 6F) {
+			if (kbHoldTicks++ == 0) stats.inc("kb_hold");
+			return;
+		}
+		// a target that jump-resets every hit: hold the swing two ticks so their jump comes first and the hit lands
+		// on the way up (more knockback, sword guide "delaying a sprint hit")
+		if (s.level >= LV_DELAY_HIT && !punish && !delayedThisSwing && targetJumpResets > 0.4F && t.onGround()
+				&& reach < s.reach - 0.2 && !selfFalling) {
+			if (delayLeft == 0) {
+				delayLeft = 3; // this tick and the next one wait, the third swings
+				stats.inc("delay_hit");
+			}
+			if (--delayLeft > 0) return;
+			delayedThisSwing = true;
+		}
 		// shield up? swap to an axe for this one hit (attribute swap): it disables the shield for 5 seconds
 		if (s.axeSwap && seesBlock && reach <= s.reach
 			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
@@ -594,7 +713,14 @@ public final class BotBrain {
 		ItemStack weapon = self.getMainHandItem();
 		PiercingWeapon piercing = weapon.get(DataComponents.PIERCING_WEAPON);
 		double weaponReach = piercing != null ? self.getAttackRangeWith(weapon).effectiveMaxRange(self) : s.reach;
-		if (reach > (piercing != null ? weaponReach : s.reach)) {
+		// spear reach swap (spear guides): the sword's hit with the spear's 4.5-block reach, swapping on the click
+		boolean reachSwap = false;
+		if (piercing == null && s.level >= 160 && ready && reach > s.reach && reach <= 4.4 && "spear_mace".equals(s.style)
+			&& (BotInventory.has(s.inventory, Items.NETHERITE_SPEAR) || self.getOffhandItem().is(Items.NETHERITE_SPEAR))) {
+			weaponReach = 4.5;
+			reachSwap = true;
+		}
+		if (reach > (piercing != null || weaponReach > s.reach ? weaponReach : s.reach)) {
 			// misjudged the distance: swings at a target just out of reach (wastes the charge, like players do)
 			if (piercing == null && ready && reach < s.reach + 0.7
 				&& random.nextFloat() < 0.006F + 0.03F * (1F - BotSettings.skill(s.level))) {
@@ -615,9 +741,11 @@ public final class BotBrain {
 		float charge = Mth.clamp((ticksSinceAttack + 0.5F) / cooldown, 0F, 1F);
 		ticksSinceAttack = 0;
 		stats.inc("swing");
+		if (reachSwap) stats.inc("reach_swap");
+		if (counter && !ready) stats.inc("shield_counter");
 		nextSwingNoise(self, s, cooldown);
 		// the swing lands only if the crosshair is really on them (aim) and the click is clean (hit chance)
-		boolean aimed = onTarget(self, t, piercing != null ? weaponReach : s.reach);
+		boolean aimed = onTarget(self, t, piercing != null || weaponReach > s.reach ? weaponReach : s.reach);
 		if (!aimed) stats.inc("aim_miss");
 		if (piercing != null) {
 			if (aimed && random.nextFloat() < s.hitChance) {
@@ -629,8 +757,24 @@ public final class BotBrain {
 			return;
 		}
 		Compat.swing(self, InteractionHand.MAIN_HAND);
+		kbHoldTicks = 0;
+		delayedThisSwing = false;
+		delayLeft = 0;
 		if (aimed && random.nextFloat() < s.hitChance) {
 			boolean crit = falling && charge > 0.9F && !self.isSprinting();
+			// arm the follow-ups of the 1.9 study: double crit after a crit, standing crit after a sprint hit that
+			// doesn't send them flying, a jump-reset check, and the sword crit after an axe broke their shield
+			if (crit && s.level >= LV_DOUBLE_CRIT) doubleCritArm = 14;
+			if (!crit && self.isSprinting() && charge > 0.9F && s.level >= LV_STANDING_CRIT) standingCritArm = 3;
+			jrCheck = 2;
+			jrWasGround = t.onGround();
+			if (seesBlock && weapon.is(ItemTags.AXES) && s.level >= LV_MOMENTUM_BREAK) momentumBreak = 1;
+			// pot guide: "sprint hit A-D" - switch the strafe side with every sprint hit so their aim trails
+			if (!crit && self.isSprinting() && s.level >= LV_AD_FLIP && s.strafe) {
+				strafeDir = -strafeDir;
+				strafeTimer = 6 + random.nextInt(6);
+				stats.inc("ad_flip");
+			}
 			stats.inc("hit");
 			stats.add("hit_dist", reach);
 			if (charge >= 0.848F) stats.inc("hit_charged");
@@ -1062,6 +1206,14 @@ public final class BotBrain {
 			return true;
 		}
 		if (self.getHealth() <= s.eatBelow && (BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE))) {
+			// nethpot guide: "right before you're about to gap you hit them, then immediately gap" - one swing first
+			if (!healDeferred && s.level >= LV_HIT_THEN_GAP && target != null && reachTo(self, target) <= s.reach
+				&& ticksSinceAttack >= cooldownTicks(self) && self.getHealth() > 4F) {
+				healDeferred = true;
+				stats.inc("hit_then_gap");
+				return false;
+			}
+			healDeferred = false;
 			if (target != null) mobility.bubble(this, level, self, s, target); // cobwebs between us first
 			startEating(self, s);
 			retreat(self);
@@ -1250,9 +1402,9 @@ public final class BotBrain {
 		}
 	}
 
-	/** The 1.3 totem timing: max(2, round(6 - 5t)) with t = BotSettings.skill(level): 5 ticks at 0, 2 ticks from 61. */
+	/** Ticks to put a new totem in the off hand after a pop: the kit's players' re-equip time at 400 (KitProfile). */
 	static int totemSwapTicks(BotSettings s) {
-		return Math.max(2, Math.round(6 - 5 * BotSettings.skill(s.level)));
+		return Math.max(1, s.totemTicks);
 	}
 
 	static boolean explosive(String style) {
@@ -1366,6 +1518,13 @@ public final class BotBrain {
 
 	KitTactics.Tactic tactic() {
 		return tactic;
+	}
+
+	/** The camera tuner's state and targets, for /practicebot stats. */
+	String tunerSummary(BotSettings s) {
+		if (s.aimTargets == null) return "";
+		return String.format(java.util.Locale.ROOT, " | 카메라 목표 p90 %.0f°/s, 방향전환 %.2f/s, 세로 p90 %.0f°/s, 플릭 %.1f/분 (보정 gain %.2f dead %.2f pitch %.2f, %d구간)",
+			s.aimTargets[0], s.aimTargets[1], s.aimTargets[2], s.aimTargets.length > 3 ? s.aimTargets[3] : 0F, tuner.gain, tuner.dead, tuner.pitchGain, tuner.windows);
 	}
 
 	/** Ticks since the last totem pop (1000 = long ago). */

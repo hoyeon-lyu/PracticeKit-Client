@@ -19,6 +19,8 @@ final class ArcherTactic implements Tactic {
 	private int draw;
 	private int strafeTimer;
 	private float strafe = 1F;
+	private int dodgeCooldown, hold;
+	private float lastLat;
 	private final RodUse rod = new RodUse();
 
 	ArcherTactic(boolean classic) {
@@ -55,6 +57,16 @@ final class ArcherTactic implements Tactic {
 			strafe = -strafe;
 			strafeTimer = 8 + level.getRandom().nextInt(10);
 		}
+		// bow guide: dodge an active shot - their bow is fully drawn and aimed at us, so change direction now
+		// (and keep moving afterwards: stopping after a dodge is what gets shot)
+		if (dodgeCooldown > 0) dodgeCooldown--;
+		if (s.level >= 120 && dodgeCooldown <= 0 && t.isUsingItem() && t.getUseItem().is(Items.BOW) && t.getTicksUsingItem() >= 16
+			&& self.hasLineOfSight(t) && level.getRandom().nextFloat() < 0.25F + 0.5F * s.utility) {
+			strafe = -strafe;
+			strafeTimer = 8 + level.getRandom().nextInt(7);
+			dodgeCooldown = 12;
+			b.stats.inc("bow_dodge");
+		}
 		float forward = dist < 8 ? -1F : dist > 18 ? 1F : 0F;
 		self.zza = forward;
 		self.xxa = s.strafe ? strafe : 0F;
@@ -62,6 +74,18 @@ final class ArcherTactic implements Tactic {
 		if (!self.hasLineOfSight(t)) {
 			stopDraw(self);
 			return true;
+		}
+		// shot bait (bow guide): hold a full draw a moment; when they dodge one way, shoot where they're going
+		int need = 20 - Math.round(6 * s.utility);
+		Vec3 side = new Vec3(-to.z, 0, to.x).normalize();
+		float lat = (float) t.getKnownMovement().dot(side);
+		boolean flipped = Math.signum(lat) != Math.signum(lastLat) && Math.abs(lat) > 0.05F;
+		lastLat = lat;
+		if (draw == need && s.level >= 240 && hold == 0 && level.getRandom().nextFloat() < 0.35F) hold = 14;
+		if (hold > 0 && draw >= need) {
+			if (--hold > 0 && !flipped) return BowUse.tick(b, level, self, s, lead(t, dist), false, () -> draw++, d -> draw = d);
+			if (flipped) b.stats.inc("bow_bait");
+			hold = 0;
 		}
 		return BowUse.tick(b, level, self, s, lead(t, dist), true, () -> draw++, d -> draw = d);
 	}

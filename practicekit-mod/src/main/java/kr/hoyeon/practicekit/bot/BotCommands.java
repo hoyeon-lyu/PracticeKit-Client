@@ -25,7 +25,9 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * /practicebot spawn [count 1-100] [level 0-100 | easy|normal|hard|veryhard|max | lt5..ht1] [kit] [skin]
+ * /practicebot spawn [count 1-100] [level 0-400 | easy|normal|hard|veryhard|max | lt5..ht1] [kit] [skin | as <Name>]
+ * /practicebot spawn [count [level [kit]]] as <ParrotX2|Wemmbu|SpokeIsHere|FlameFrags>  (Unstable SMP, see Persona)
+ * /bot ... is the same command.
  * /practicebot kits | list | clear | skins | stats [reset] | learning ...
  * Only available in singleplayer worlds (the integrated server).
  */
@@ -33,16 +35,31 @@ public final class BotCommands {
 	private BotCommands() {
 	}
 
+	/** "as <Name>": an Unstable SMP character (Persona) after any part of the spawn arguments. */
+	private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> as(int part) {
+		return Commands.literal("as").then(Commands.argument("persona", StringArgumentType.word())
+			.suggests((c, b) -> SharedSuggestionProvider.suggest(Persona.names(), b))
+			.executes(ctx -> {
+				int count = part >= 1 ? IntegerArgumentType.getInteger(ctx, "count") : 1;
+				String level = part >= 2 ? StringArgumentType.getString(ctx, "level") : "normal";
+				String kit = part >= 3 ? StringArgumentType.getString(ctx, "kit") : null;
+				return spawnAs(ctx, count, level, kit, StringArgumentType.getString(ctx, "persona"));
+			}));
+	}
+
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-		dispatcher.register(Commands.literal("practicebot")
+		var node = dispatcher.register(Commands.literal("practicebot")
 			.requires(src -> src.getServer() != null && src.getServer().isSingleplayer())
 			.then(Commands.literal("spawn")
 				.executes(ctx -> spawn(ctx, 1, "normal", "diamond"))
+				.then(as(0))
 				.then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
 					.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"), "normal", "diamond"))
+					.then(as(1))
 					.then(Commands.argument("level", StringArgumentType.word())
 						.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
 						.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"), StringArgumentType.getString(ctx, "level"), "diamond"))
+						.then(as(2))
 						.then(Commands.argument("kit", StringArgumentType.word())
 							.suggests((c, b) -> {
 								List<String> all = new ArrayList<>(Kits.DESCRIPTIONS.keySet());
@@ -51,6 +68,7 @@ public final class BotCommands {
 							})
 							.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"),
 								StringArgumentType.getString(ctx, "level"), StringArgumentType.getString(ctx, "kit")))
+							.then(as(3))
 							.then(Commands.argument("skin", StringArgumentType.word())
 								.suggests((c, b) -> SharedSuggestionProvider.suggest(kr.hoyeon.practicekit.bot.Skins.names(), b))
 								.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"),
@@ -72,7 +90,7 @@ public final class BotCommands {
 					for (Mannequin m : list) {
 						PracticeBotHolder h = (PracticeBotHolder) m;
 						msg.append(Component.literal("\n - Lv" + h.practicekit$getSettings().level + " " + h.practicekit$getSettings().kit + ": "
-							+ h.practicekit$getBrain().stats.summary(now)));
+							+ h.practicekit$getBrain().stats.summary(now) + h.practicekit$getBrain().tunerSummary(h.practicekit$getSettings())));
 					}
 					ctx.getSource().sendSuccess(() -> msg, false);
 					return list.size();
@@ -106,6 +124,20 @@ public final class BotCommands {
 							ctx.getSource().sendSuccess(() -> Component.translatable("command.practicekit.learning.reset", st), false);
 							return 1;
 						})))));
+		// /bot: the same command, shorter
+		dispatcher.register(Commands.literal("bot")
+			.requires(src -> src.getServer() != null && src.getServer().isSingleplayer())
+			.redirect(node));
+	}
+
+	private static int spawnAs(CommandContext<CommandSourceStack> ctx, int count, String levelText, String kitText, String personaText)
+			throws CommandSyntaxException {
+		Persona.P p = Persona.find(personaText);
+		if (p == null) {
+			ctx.getSource().sendFailure(Component.translatable("command.practicekit.unknown_persona", personaText, String.join(", ", Persona.names())));
+			return 0;
+		}
+		return spawn(ctx, count, levelText, kitText != null ? kitText : p.kit(), p.name(), p);
 	}
 
 	private static List<Mannequin> bots(ServerLevel level) {
@@ -119,6 +151,11 @@ public final class BotCommands {
 	}
 
 	private static int spawn(CommandContext<CommandSourceStack> ctx, int count, String levelText, String kitText, String skin) throws CommandSyntaxException {
+		return spawn(ctx, count, levelText, kitText, skin, null);
+	}
+
+	private static int spawn(CommandContext<CommandSourceStack> ctx, int count, String levelText, String kitText, String skin,
+							 Persona.P persona) throws CommandSyntaxException {
 		CommandSourceStack src = ctx.getSource();
 		int lv = BotSettings.parseLevel(levelText);
 		String kit = kitText.toLowerCase(Locale.ROOT);
@@ -159,8 +196,9 @@ public final class BotCommands {
 			} else {
 				Kits.apply(level, bot, settings, kit);
 			}
+			if (persona != null) settings.setPersona(persona.id());
 			((PracticeBotHolder) bot).practicekit$setSettings(settings);
-			bot.setCustomName(Component.literal("PvP Bot [Lv" + lv + " " + kit + "]"));
+			bot.setCustomName(Component.literal((persona != null ? persona.name() : "PvP Bot") + " [Lv" + lv + " " + kit + "]"));
 			bot.setCustomNameVisible(true);
 			if (level.addFreshEntity(bot)) {
 				made++;
@@ -201,7 +239,7 @@ public final class BotCommands {
 			msg.append(Component.translatable("command.practicekit.list_entry",
 				m.getUUID().toString().substring(0, 8),
 				String.format(Locale.ROOT, "%.0f %.0f %.0f", m.getX(), m.getY(), m.getZ()),
-				s.level, s.kit,
+				s.level, s.kit + (Persona.find(s.persona) != null ? " (" + Persona.find(s.persona).name() + ")" : ""),
 				String.format(Locale.ROOT, "%.1f", m.getHealth()),
 				h.practicekit$getBrain().status(m, s)));
 		}

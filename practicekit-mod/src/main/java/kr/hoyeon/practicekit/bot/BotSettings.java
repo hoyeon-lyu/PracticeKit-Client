@@ -14,43 +14,55 @@ import java.util.Map;
  * so it can be read and changed with /data, e.g.
  *   /data merge entity @n[type=mannequin] {PracticeBot:{Level:8}}
  *   /data modify entity @n[type=mannequin] PracticeBot.Reach set value 3.0f
- * Level (0-100) sets every combat value at once. Values equal to the level's preset are not written,
+ * Level (0-400, 1.9: re-divided from 0-100) sets every combat value at once. Values equal to the level's preset are not written,
  * so changing only Level re-applies the preset while keeping any value you set yourself.
  * Made by Claude (Anthropic) for hoyeon-lyu.
  */
 public final class BotSettings {
 	public static final String TAG = "PracticeBot";
-	public static final int MIN_LEVEL = 0, MAX_LEVEL = 100;
+	public static final int MIN_LEVEL = 0, MAX_LEVEL = 400;
 	/**
-	 * Word aliases. 0 sits between easy and normal, 100 is very hard. The ten tier names map to ten bands of 10
-	 * (LT5 0-9 ... LT1 80-89, HT1 90-100), the way tier lists rank players.
+	 * Word aliases. 0 sits between easy and normal, 400 is the strongest players of the 1.9 video study. The ten
+	 * tier names map to ten bands of 40 (LT5 0-39 ... LT1 320-359, HT1 360-400), the way tier lists rank players.
 	 */
 	public static final Map<String, Integer> LEVEL_NAMES = Map.ofEntries(
-		Map.entry("beginner", 0), Map.entry("easy", 0), Map.entry("normal", 20), Map.entry("hard", 50),
-		Map.entry("veryhard", 80), Map.entry("expert", 80), Map.entry("max", 100),
-		Map.entry("lt5", 0), Map.entry("ht5", 10), Map.entry("lt4", 20), Map.entry("ht4", 30), Map.entry("lt3", 40),
-		Map.entry("ht3", 50), Map.entry("lt2", 60), Map.entry("ht2", 70), Map.entry("lt1", 80), Map.entry("ht1", 95));
+		Map.entry("beginner", 0), Map.entry("easy", 0), Map.entry("normal", 80), Map.entry("hard", 200),
+		Map.entry("veryhard", 320), Map.entry("expert", 320), Map.entry("max", 400),
+		Map.entry("lt5", 0), Map.entry("ht5", 40), Map.entry("lt4", 80), Map.entry("ht4", 120), Map.entry("lt3", 160),
+		Map.entry("ht3", 200), Map.entry("lt2", 240), Map.entry("ht2", 280), Map.entry("lt1", 320), Map.entry("ht1", 380));
 
-	/** Skill fraction for a level: 0.25 at level 0 (the old 1-20 scale's level 5.75), 1.0 at level 100. */
-	/** 0 below level 80, rising to 1 at level 100: the extra edge of the top band (1.9). */
+	/** 0 below level 320, rising to 1 at level 400: the extra edge of the top band (1.9). */
 	public static float elite(int lv) {
-		return Math.max(0F, Math.min(1F, (lv - 80) / 20F));
+		return Math.max(0F, Math.min(1F, (lv - 320) / 80F));
 	}
 
+	/** Skill fraction for a level: 0.25 at level 0 (the old 1-20 scale's level 5.75), 1.0 at level 400. */
 	public static float skill(int lv) {
-		return 0.25F + 0.75F * Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv)) / 100F;
+		return 0.25F + 0.75F * Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv)) / (float) MAX_LEVEL;
 	}
 
-	/** A level saved on the 1-20 scale (1.2-1.4) mapped to the same skill on 0-100. */
+	/** Level as a 0..1 fraction of the scale. */
+	public static float frac(int lv) {
+		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv)) / (float) MAX_LEVEL;
+	}
+
+	/** A level saved on the 1-20 scale (1.2-1.4) mapped to the same skill on 0-400. */
 	public static int fromOldLevel(int old) {
 		float t = (Math.max(1, Math.min(20, old)) - 1) / 19F;
-		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.round((t - 0.25F) / 0.75F * 100F)));
+		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.round((t - 0.25F) / 0.75F * MAX_LEVEL)));
 	}
 
-	public int level = 10;
+	/** A level saved on the 0-100 scale (1.5 - 1.9 before the re-division) mapped to the same skill on 0-400. */
+	public static int from100(int old) {
+		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, old * 4));
+	}
+
+	public int level = 40;
 	public String kit = "diamond";
 	/** Fighting style (which tactic runs): the kit id, or inferred from the items for a saved "custom:" kit. */
 	public String style = "diamond";
+	/** Unstable SMP character this bot plays as (Persona id), or null. */
+	public String persona;
 	/** Learn which stance works against the player (see Learner). */
 	public boolean learn = true;
 	public boolean enabled = true;     // set to false to freeze the bot
@@ -68,6 +80,11 @@ public final class BotSettings {
 	public float eatBelow;       // heal (golden apple / healing potion) at or below this health
 	public int actionDelay;      // ticks between utility actions (crystals, potions, lava, carts...)
 	public float utility;        // 0..1, how readily it uses kit tricks (lava, cobwebs, wind charges)
+	// 1.9 video study (KitProfile): per-kit camera, hand speed, healing and totem timing
+	public int totemTicks = 2;   // ticks to re-equip a totem after a pop
+	public float flickBack = 0.65F; // share of big turns that overshoot and get pulled back
+	/** Camera targets at this level: yaw p90 (deg/s), direction changes/s, pitch p90 (AimTuner), flicks/min (BotBrain#aim); null = off. */
+	public float[] aimTargets;
 
 	// chasing and gathering
 	public float followRange = 32F;   // within this distance it fights; beyond it, it hunts
@@ -83,7 +100,7 @@ public final class BotSettings {
 	}
 
 	public BotSettings() {
-		applyLevel(20);
+		applyLevel(80);
 	}
 
 	public static BotSettings forLevel(int level) {
@@ -92,7 +109,33 @@ public final class BotSettings {
 		return s;
 	}
 
-	/** "0".."100" or a word alias; returns -1 when it is neither. */
+	/** The level's preset for a fighting style (the style's video profile changes the top end). */
+	public static BotSettings forLevel(int level, String style) {
+		return forLevel(level, style, null, null);
+	}
+
+	/** The level's preset for a kit, style and persona (all three shape the values). */
+	public static BotSettings forLevel(int level, String style, String kit, String persona) {
+		BotSettings s = new BotSettings();
+		s.style = style;
+		if (kit != null) s.kit = kit;
+		s.persona = persona;
+		s.applyLevel(level);
+		return s;
+	}
+
+	/** Plays as an Unstable SMP character from now on (null: none) and re-applies the level. */
+	public void setPersona(String id) {
+		this.persona = id;
+		applyLevel(level);
+	}
+
+	/** After the kit (and so the style) changed: the level's preset again, now with this style's profile. */
+	public void restyle() {
+		applyLevel(level);
+	}
+
+	/** "0".."400" or a word alias; returns -1 when it is neither. */
 	public static int parseLevel(String text) {
 		if (text == null) return -1;
 		String t = text.toLowerCase(Locale.ROOT);
@@ -106,42 +149,46 @@ public final class BotSettings {
 	}
 
 	/**
-	 * Level curve (1.5): t = skill(level), 0.25 at level 0 (between easy and normal) to 1.0 at level 100
-	 * (very hard, a top-tier PvPer). Continuous values scale with t; techniques unlock by tier band.
+	 * Level curve (1.5, re-divided to 0-400 in 1.9): t = skill(level), 0.25 at level 0 (between easy and normal)
+	 * to 1.0 at level 400 (the tier-1 players of the 2026 video study). Continuous values scale with t;
+	 * techniques unlock by tier band; the style's video profile (KitProfile) sets the top end per kit.
 	 */
 	public void applyLevel(int lv) {
 		lv = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv));
 		this.level = lv;
 		float t = skill(lv);
-		// 1.9: the top band (80-100) gets an extra push toward the tier-1 players of the 2026 video study
+		// 1.9: the top band (320-400) gets an extra push toward the tier-1 players of the 2026 video study
 		// (yaw p99 ~355 deg/s, ~20 flicks/min, ~3 direction changes/s), which Lv100 fell short of
 		float e = elite(lv);
 		this.reach = round2(2.8F + 0.2F * t);
 		this.hitChance = round2(0.70F + 0.26F * t + 0.025F * e); // clean clicks; never 100% (1.6): 98.5% at 100
-		this.turnSpeed = round2(30F + 50F * t + 15F * e); // max deg/tick: 42 at 0 .. 95 (1900 deg/s) at 100
-		// average reaction: 6 ticks (300 ms) at 0, 3 ticks (150 ms) at 80, 2 ticks (100 ms) at 100
+		this.turnSpeed = round2(30F + 50F * t + 15F * e); // max deg/tick: 42 at 0 .. 95 (1900 deg/s) at 400
+		// average reaction: 6 ticks (300 ms) at 0, 3 ticks (150 ms) at 320, 2 ticks (100 ms) at 400
 		this.reactionTicks = Math.max(2, Math.round(6.93F - 3.73F * t - 1.0F * e));
-		this.aimError = round2(0.7F + 5.3F * (1 - t) - 0.35F * e); // some wobble even at 100 (0.35 deg)
+		this.aimError = round2(0.7F + 5.3F * (1 - t) - 0.35F * e); // some wobble even at 400 (0.35 deg)
 		this.swingTiming = round2(0.85F + 0.15F * t);
 		this.sprint = true;
 		// techniques by tier band (tier-test videos and guides): the basics from 0, jump resets from HT5,
 		// attribute swaps from LT4, then dodging, spacing, pearls, hit selecting and blocking off holes
+		// (gates are the 0-100 ones x4)
 		this.strafe = true;
 		this.wTap = true;
 		this.useShield = true;
 		this.jumpCrits = true;
-		// 1.9: unlocked earlier (a level 50 bot fought like a beginner with pearls and wind charges); the pearl,
-		// wind charge and cobweb techniques in Mobility unlock at 25-55, all of them by 55
-		this.jumpReset = lv >= 10;
-		this.axeSwap = lv >= 15;
-		this.dodge = lv >= 20;
-		this.usePearls = lv >= 20;
-		this.spacing = lv >= 25;
-		this.hitSelect = lv >= 35;
-		this.blockOff = lv >= 45;
+		// 1.9: unlocked earlier (a level 200 bot fought like a beginner with pearls and wind charges); the pearl,
+		// wind charge and cobweb techniques in Mobility unlock at 100-220, all of them by 220
+		this.jumpReset = lv >= 40;
+		this.axeSwap = lv >= 60;
+		this.dodge = lv >= 80;
+		this.usePearls = lv >= 80;
+		this.spacing = lv >= 100;
+		this.hitSelect = lv >= 140;
+		this.blockOff = lv >= 180;
 		this.eatBelow = round2(8F + 6F * t);
 		this.actionDelay = Math.max(2, Math.round(7 - 5 * t)); // 2 ticks = 10 actions/s, about the fastest humans click
 		this.utility = round2(0.4F + 0.6F * t);
+		KitProfile.apply(this);
+		Persona.apply(this);
 	}
 
 	private static float round2(float v) {
@@ -150,8 +197,9 @@ public final class BotSettings {
 
 	public void write(ValueOutput out) {
 		ValueOutput o = out.child(TAG);
-		BotSettings p = forLevel(level);
+		BotSettings p = forLevel(level, style, kit, persona);
 		o.putInt("Level", level);
+		if (persona != null) o.putString("Persona", persona);
 		o.putInt("LevelScale", MAX_LEVEL);
 		o.putString("Kit", kit);
 		o.putString("Style", style);
@@ -178,6 +226,7 @@ public final class BotSettings {
 		if (eatBelow != p.eatBelow) o.putFloat("EatBelow", eatBelow);
 		if (actionDelay != p.actionDelay) o.putInt("ActionDelay", actionDelay);
 		if (utility != p.utility) o.putFloat("Utility", utility);
+		if (totemTicks != p.totemTicks) o.putInt("TotemTicks", totemTicks);
 		if (followRange != p.followRange) o.putFloat("FollowRange", followRange);
 		if (targetCreative != p.targetCreative) o.putBoolean("TargetCreative", targetCreative);
 		if (canMine != p.canMine) o.putBoolean("CanMine", canMine);
@@ -199,11 +248,13 @@ public final class BotSettings {
 			scale = 20;
 		}
 		if (lv > 0 && scale == 20) lv = fromOldLevel(lv); // 1.2-1.4 saves used 1-20
+		else if (lv >= 0 && scale == 100) lv = from100(lv); // 1.5-1.9 (before the re-division) used 0-100
 		if (lv < 0) lv = parseLevel(i.getStringOr("Difficulty", "normal")); // saves from PracticeKit 1.0
-		if (lv < 0) lv = 20;
-		BotSettings s = forLevel(lv);
-		s.kit = i.getStringOr("Kit", "diamond").toLowerCase(Locale.ROOT);
-		s.style = Kits.exists(s.kit) ? Kits.styleOf(s.kit) : i.getStringOr("Style", "diamond").toLowerCase(Locale.ROOT);
+		if (lv < 0) lv = 80;
+		String kit = i.getStringOr("Kit", "diamond").toLowerCase(Locale.ROOT);
+		String persona = i.getStringOr("Persona", "");
+		BotSettings s = forLevel(lv, Kits.exists(kit) ? Kits.styleOf(kit) : i.getStringOr("Style", "diamond").toLowerCase(Locale.ROOT),
+			kit, persona.isEmpty() ? null : persona);
 		s.learn = i.getBooleanOr("Learn", true);
 		s.enabled = i.getBooleanOr("Enabled", true);
 		s.reach = clamp(i.getFloatOr("Reach", s.reach), 0.5F, 6.0F);
@@ -227,6 +278,7 @@ public final class BotSettings {
 		s.eatBelow = clamp(i.getFloatOr("EatBelow", s.eatBelow), 0F, 1024F);
 		s.actionDelay = Math.max(1, i.getIntOr("ActionDelay", s.actionDelay));
 		s.utility = clamp(i.getFloatOr("Utility", s.utility), 0F, 1F);
+		s.totemTicks = Math.max(1, i.getIntOr("TotemTicks", s.totemTicks));
 		s.followRange = clamp(i.getFloatOr("FollowRange", s.followRange), 2F, 128F);
 		s.targetCreative = i.getBooleanOr("TargetCreative", s.targetCreative);
 		s.canMine = i.getBooleanOr("CanMine", s.canMine);

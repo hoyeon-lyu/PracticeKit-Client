@@ -27,6 +27,8 @@ import static kr.hoyeon.practicekit.bot.KitTactics.*;
 final class CreeperTactic implements Tactic {
 	private final List<net.minecraft.world.entity.monster.Creeper> mine = new ArrayList<>();
 	private int cooldown;
+	private net.minecraft.world.entity.monster.Creeper launch;
+	private int launchTicks;
 
 	public void reset() {
 	}
@@ -34,9 +36,22 @@ final class CreeperTactic implements Tactic {
 	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 		if (cooldown > 0) cooldown--;
 		mine.removeIf(c -> c.isRemoved() || !c.isAlive());
-		// stay out of our own lit creepers' blast
+		// a creeper we just set down for a launch: hit it at the target once it stands (creeper guide "launch")
+		if (launch != null) {
+			if (launch.isRemoved() || !launch.isAlive() || ++launchTicks > 12) {
+				launch = null;
+			} else if (launchTicks >= 2 && BotBrain.cooldownTicks(self) <= b.ticksSinceAttack) {
+				if (smack(b, level, self, s, launch, t)) b.stats.inc("creeper_launch");
+				launch = null;
+				return true;
+			} else {
+				b.lookAt(self, s, launch.position().add(0, 0.8, 0), 0F, 0F);
+				return true;
+			}
+		}
+		// stay out of our own lit creepers' blast (not the one about to be hit away)
 		for (var c : mine) {
-			if (c.isIgnited() && self.distanceTo(c) < 4.6) {
+			if (c != launch && c.isIgnited() && self.distanceTo(c) < 4.6) {
 				Walker.steer(self, self.position().subtract(c.position()), 1F);
 				self.setSprinting(true);
 				if (self.horizontalCollision && self.onGround()) self.setJumping(true);
@@ -45,8 +60,33 @@ final class CreeperTactic implements Tactic {
 				return true;
 			}
 		}
+		// rebound: their creeper is next to us, between us and them - send it back (creeper guide), from 200
+		if (s.level >= 200 && b.ticksSinceAttack >= BotBrain.cooldownTicks(self)) {
+			for (var c : level.getEntitiesOfClass(net.minecraft.world.entity.monster.Creeper.class, self.getBoundingBox().inflate(3.0))) {
+				if (mine.contains(c) || c.entityTags().contains(PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID())) continue;
+				Vec3 toC = c.position().subtract(self.position()), toT = t.position().subtract(self.position());
+				if (toC.horizontalDistance() < 0.6 || toC.normalize().dot(toT.normalize()) < 0.5) continue;
+				if (smack(b, level, self, s, c, t)) {
+					b.stats.inc("creeper_rebound");
+					return true;
+				}
+			}
+		}
 		boolean eggs = BotInventory.has(s.inventory, Items.CREEPER_SPAWN_EGG);
 		if (!eggs || cooldown > 0 || b.actionCooldown > 0 || !self.hasLineOfSight(t)) return false;
+		// launch: a lit creeper right in front, then a sword hit sends it flying at them (from 120)
+		if (s.level >= 120 && dist > 4.5 && dist < 8 && t.onGround() && flintFor(self, s) && level.getRandom().nextFloat() < 0.3F + 0.4F * s.utility) {
+			Vec3 toward = t.position().subtract(self.position());
+			toward = new Vec3(toward.x, 0, toward.z).normalize();
+			BlockPos spot = BlockPos.containing(self.position().add(toward.scale(1.3)));
+			int before = mine.size();
+			if (spawnCreeper(b, level, self, s, spot, true) && mine.size() > before) {
+				launch = mine.get(mine.size() - 1);
+				launchTicks = 0;
+				cooldown = 60 - Math.round(25 * s.utility);
+				return true;
+			}
+		}
 		boolean flint = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.FLINT_AND_STEEL)).getCount() > 0;
 
 		if (dist > 2.2 && dist < 5.2 && t.onGround() && s.utility >= 0.3F) {
@@ -70,6 +110,22 @@ final class CreeperTactic implements Tactic {
 			}
 		}
 		return false;
+	}
+
+	private static boolean flintFor(Mannequin self, BotSettings s) {
+		return BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.FLINT_AND_STEEL)).getCount() > 0;
+	}
+
+	/** A sword hit on a creeper, facing the target so the knockback sends it their way. */
+	private static boolean smack(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, net.minecraft.world.entity.monster.Creeper c, Player t) {
+		if (self.distanceTo(c) > s.reach + 0.8 || !self.hasLineOfSight(c)) return false;
+		float yaw = Walker.yawTo(self.position(), t.position());
+		BotBrain.face(self, yaw, 180F);
+		b.holdWeapon(self, s);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
+		b.hit(level, self, c, self.getMainHandItem(), 1F, false);
+		b.ticksSinceAttack = 0;
+		return true;
 	}
 
 	private boolean spawnCreeper(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, BlockPos spot, boolean light) {

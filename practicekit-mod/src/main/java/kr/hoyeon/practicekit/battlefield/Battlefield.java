@@ -33,6 +33,8 @@ public final class Battlefield {
 	final @Nullable UUID opponent; // null = bot battle
 	String opponentName;          // "bot" for a bot battle
 	int botLevel;
+	/** The Unstable SMP character the bot plays as ("as <Name>"), or null for an ordinary bot. */
+	@Nullable String persona;
 	int ownerWins, opponentWins;   // series won (the record shown by /battlefield list)
 	// 1.9: a match is a series: up to `rounds` rounds, the first to `winsNeeded` round wins takes it
 	int rounds = 1, winsNeeded = 1;
@@ -101,7 +103,11 @@ public final class Battlefield {
 
 	/** "Bot Lv50" or the opponent's player name. */
 	String opponentLabel() {
-		return opponent == null ? "Bot Lv" + botLevel : opponentName;
+		if (opponent == null) {
+			kr.hoyeon.practicekit.bot.Persona.P p = kr.hoyeon.practicekit.bot.Persona.find(persona);
+			return (p != null ? p.name() + " " : "Bot ") + "Lv" + botLevel;
+		}
+		return opponentName;
 	}
 
 	boolean isBotBattle() {
@@ -130,6 +136,8 @@ public final class Battlefield {
 		if (opponent != null) t.putString("Opponent", opponent.toString());
 		t.putString("OpponentName", opponentName);
 		t.putInt("BotLevel", botLevel);
+		t.putInt("BotLevelScale", kr.hoyeon.practicekit.bot.BotSettings.MAX_LEVEL);
+		if (persona != null) t.putString("Persona", persona);
 		t.putInt("OwnerWins", ownerWins);
 		t.putInt("OpponentWins", opponentWins);
 		t.putInt("Rounds", rounds);
@@ -151,7 +159,11 @@ public final class Battlefield {
 			if (!name.matches(NAME_PATTERN) || type.isEmpty()) return null;
 			String opp = t.getStringOr("Opponent", "");
 			Battlefield bf = new Battlefield(name, type, UUID.fromString(t.getStringOr("Owner", "")), t.getStringOr("OwnerName", "?"),
-				opp.isEmpty() ? null : UUID.fromString(opp), t.getStringOr("OpponentName", "bot"), t.getIntOr("BotLevel", 50));
+				opp.isEmpty() ? null : UUID.fromString(opp), t.getStringOr("OpponentName", "bot"), t.getIntOr("BotLevel", 200));
+			// saves from before the 0-400 re-division kept the bot's level on 0-100
+			if (t.getIntOr("BotLevelScale", 100) == 100) bf.botLevel = kr.hoyeon.practicekit.bot.BotSettings.from100(bf.botLevel);
+			String persona = t.getStringOr("Persona", "");
+			bf.persona = persona.isEmpty() ? null : persona;
 			bf.ownerWins = t.getIntOr("OwnerWins", 0);
 			bf.opponentWins = t.getIntOr("OpponentWins", 0);
 			bf.rounds = Math.max(1, t.getIntOr("Rounds", 1));

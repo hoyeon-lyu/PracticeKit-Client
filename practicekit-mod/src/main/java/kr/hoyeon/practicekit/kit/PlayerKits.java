@@ -139,5 +139,6 @@ public final class PlayerKits {
 		});
 		for (ItemStack st : rest) BotInventory.add(s.inventory, st);
 		s.style = Kits.inferStyle(bot, s.inventory);
+		s.restyle();
 	}
 }
