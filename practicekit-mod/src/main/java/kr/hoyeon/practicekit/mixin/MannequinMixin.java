@@ -79,7 +79,16 @@ public abstract class MannequinMixin extends Avatar implements PracticeBotHolder
 	protected void serverAiStep() {
 		super.serverAiStep();
 		if (practicekit$settings != null) {
-			practicekit$brain.tick((Mannequin) (Object) this, practicekit$settings);
+			try {
+				practicekit$brain.tick((Mannequin) (Object) this, practicekit$settings);
+			} catch (RuntimeException e) {
+				// a bug in the bot must not take the world down with it: this bot stops (Enabled:0b), the rest go on
+				if (practicekit$settings.enabled) {
+					practicekit$settings.enabled = false;
+					kr.hoyeon.practicekit.PracticeKit.LOGGER.error("Practice bot {} stopped after an error "
+						+ "(/data merge entity {} {PracticeBot:{Enabled:1b}} restarts it)", this.getStringUUID(), this.getStringUUID(), e);
+				}
+			}
 			// walking speed like a player's: base 0.1, sprint and speed effects through the attribute
 			this.setSpeed((float) this.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
 		}

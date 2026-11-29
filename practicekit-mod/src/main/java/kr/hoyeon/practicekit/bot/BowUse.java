@@ -1,0 +1,65 @@
+package kr.hoyeon.practicekit.bot;
+
+import kr.hoyeon.practicekit.bot.nav.Walker;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.decoration.Mannequin;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.phys.Vec3;
+
+import static kr.hoyeon.practicekit.bot.KitTactics.*;
+
+/** Shared bow handling: hold the bow, draw for a level-dependent time, release an arrow at a point. */
+final class BowUse {
+	static boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Vec3 at, boolean release,
+						java.util.function.IntSupplier drawCounter, java.util.function.IntConsumer setDraw) {
+		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.BOW))) return false;
+		BotBrain.stopShield(self);
+		b.lookAt(self, s, at, 0F, 0F);
+		if (!self.isUsingItem()) self.startUsingItem(InteractionHand.MAIN_HAND);
+		int drawn = drawCounter.getAsInt();
+		int need = 20 - Math.round(6 * s.utility);
+		if (drawn < need || !release) return true;
+		return release(b, level, self, s, at, drawn, setDraw);
+	}
+
+	static boolean release(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Vec3 at, int drawn,
+						   java.util.function.IntConsumer setDraw) {
+		self.stopUsingItem();
+		setDraw.accept(0);
+		ItemStack bow = self.getMainHandItem();
+		if (!bow.is(Items.BOW)) return false;
+		// Infinity: a plain arrow is shot without using it up (vanilla rule), so a 1-arrow Infinity kit keeps firing
+		boolean infinity = Kits.hasEnch(bow, net.minecraft.world.item.enchantment.Enchantments.INFINITY);
+		ItemStack arrow = infinity && BotInventory.has(s.inventory, Items.ARROW) ? new ItemStack(Items.ARROW)
+			: BotInventory.takeOne(s.inventory, st -> st.is(Items.ARROW));
+		if (arrow.isEmpty()) return false;
+		float power = BowItem.getPowerForTime(drawn);
+		AbstractArrow a = ProjectileUtil.getMobArrow(self, arrow, power, bow);
+		float speed = power * 3.0F;
+		float inaccuracy = 0.3F + 4F * (1F - s.utility);
+		float yaw = Walker.yawTo(self.position(), at);
+		Float pitch = BotBrain.solvePitch(new Vec3(self.getX(), a.getY(), self.getZ()), at, yaw, speed, 0.05, 0.99);
+		if (pitch == null) {
+			double dx = at.x - self.getX(), dz = at.z - self.getZ(), h = Math.sqrt(dx * dx + dz * dz);
+			pitch = (float) -(Mth.atan2(at.y - a.getY() + h * 0.1, h) * Mth.RAD_TO_DEG);
+		}
+		final float fPitch = pitch;
+		Projectile.spawnProjectile(a, level, arrow, p -> p.shootFromRotation(self, fPitch, yaw, 0F, speed, inaccuracy));
+		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ARROW_SHOOT, SoundSource.NEUTRAL, 1F,
+			1F / (level.getRandom().nextFloat() * 0.4F + 1.2F) + power * 0.5F);
+		b.actionCooldown = Math.max(b.actionCooldown, 4);
+		b.stats.inc("arrow");
+		return true;
+	}
+}

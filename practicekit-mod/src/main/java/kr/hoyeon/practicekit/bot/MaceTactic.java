@@ -1,0 +1,359 @@
+package kr.hoyeon.practicekit.bot;
+
+import kr.hoyeon.practicekit.compat.Compat;
+import kr.hoyeon.practicekit.bot.nav.Nav;
+import kr.hoyeon.practicekit.bot.nav.Walker;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.decoration.Mannequin;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.PiercingWeapon;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.phys.Vec3;
+
+import static kr.hoyeon.practicekit.bot.KitTactics.*;
+
+/**
+ * Mace: wind charge at its own feet, fly up, steer onto the target and smash on the way down.
+ * - Stun slam: against a raised shield, an axe hit (disables the shield) and the smash land in the same tick.
+ * - Breach swap: on the ground against heavy armor, swing the breach mace while the sword's damage attribute
+ *   is still active (attributes update a tick later) — the attribute swap.
+ * Spear-mace adds the spear: Lunge jabs to dash in, a sprinting charge from mid range, jabs up close.
+ */
+final class MaceTactic implements Tactic {
+	private final boolean spear;
+	private boolean airborne;
+	private int airTicks;
+	private int launchCooldown;
+	private int charge;
+	private int chargeCooldown;
+	private int lungeCooldown;
+	private boolean smashed;
+	// elytra dive: 0 = none, 1 = taking off, 2 = climbing on a rocket / gliding in, 3 = diving
+	private int glide;
+	private int glideTicks;
+	private int glideCooldown = 20;
+	private int rockets;
+	private net.minecraft.world.entity.projectile.FireworkRocketEntity rocket;
+
+	MaceTactic(boolean spear) {
+		this.spear = spear;
+	}
+
+	public void reset() {
+		airborne = false;
+		charge = 0;
+		glide = 0; // the brain closes the elytra and puts the chestplate back
+		rocket = null;
+	}
+
+	boolean gliding() {
+		return glide > 0;
+	}
+
+	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		if (launchCooldown > 0) launchCooldown--;
+		if (chargeCooldown > 0) chargeCooldown--;
+		if (lungeCooldown > 0) lungeCooldown--;
+		if (glideCooldown > 0) glideCooldown--;
+		Vec3 to = t.position().subtract(self.position());
+		double horiz = Math.sqrt(to.x * to.x + to.z * to.z);
+
+		if (glide > 0) {
+			elytraTick(b, level, self, s, t, horiz);
+			return true;
+		}
+
+		if (airborne) {
+			airTicks++;
+			holdMace(self, s);
+			Walker.steer(self, to, 1F);
+			boolean descending = self.getDeltaMovement().y < 0;
+			if (descending && self.fallDistance > 1.5 && BotBrain.reachTo(self, t) <= s.reach + 0.3) {
+				if (t.isBlocking() && s.utility >= 0.5F && self.hasLineOfSight(t)
+					&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
+					b.stats.inc("stun_slam");
+					// stun slam: the axe disables the shield, the mace lands in the same tick
+					Compat.swing(self, InteractionHand.MAIN_HAND);
+					b.hit(level, self, t, self.getMainHandItem(), 1F, false);
+					holdMace(self, s);
+				}
+				// one charged smash per fall (the swap from the sword keeps its charge); later swings obey the cooldown
+				if (!smashed) b.ticksSinceAttack = 1000;
+				int before = b.ticksSinceAttack;
+				b.melee(level, self, s, t, dist, false);
+				if (b.ticksSinceAttack == 0 && before > 0) smashed = true;
+			}
+			if ((self.onGround() && airTicks > 4) || airTicks > 80 || self.isInWater()) {
+				airborne = false;
+				launchCooldown = Math.max(6, 30 - Math.round(24 * s.utility));
+			}
+			return true;
+		}
+
+		// spear: an ongoing charge
+		if (spear && charge > 0) {
+			charge--;
+			BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR));
+			self.zza = 1F;
+			self.setSprinting(true);
+			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+			if (charge == 0 || dist < 1.5) {
+				self.stopUsingItem();
+				charge = 0;
+				chargeCooldown = 50;
+			}
+			return true;
+		}
+		// spear: Lunge jab to dash into range (the lunge impulse fires on every jab)
+		if (spear && lungeCooldown <= 0 && horiz > 3.2 && horiz < 7.5 && self.onGround() && s.utility >= 0.4F
+			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR))
+			&& Kits.hasEnch(self.getMainHandItem(), Enchantments.LUNGE)) {
+			PiercingWeapon pw = self.getMainHandItem().get(DataComponents.PIERCING_WEAPON);
+			if (pw != null && b.yawError(self, t) < 12F) {
+				BotBrain.stopShield(self);
+				self.setXRot(0F);
+				pw.attack(self, EquipmentSlot.MAINHAND);
+				b.stats.inc("lunge");
+				b.ticksSinceAttack = 0;
+				lungeCooldown = 20 - Math.round(8 * s.utility);
+				return true;
+			}
+		}
+		// spear: sprinting charge from mid range
+		if (spear && chargeCooldown <= 0 && horiz > 7.5 && horiz < 16 && self.onGround() && self.hasLineOfSight(t)
+			&& s.utility >= 0.4F && BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR))) {
+			var kinetic = self.getMainHandItem().get(DataComponents.KINETIC_WEAPON);
+			if (kinetic != null) {
+				BotBrain.stopShield(self);
+				self.startUsingItem(InteractionHand.MAIN_HAND);
+				b.stats.inc("spear_charge");
+				charge = Math.min(kinetic.computeDamageUseDuration(), 40);
+				return true;
+			}
+		}
+
+		// elytra mace (mace kit only): rocket up, glide in, dive, swap the chestplate back and smash
+		if (!spear && startElytra(b, level, self, s, t, horiz)) return true;
+
+		// pearl catch: throw a pearl up toward the target, burst it with a wind charge at the top, arrive high
+		if (pearlCatch(b, level, self, s, t, horiz)) return true;
+
+		// wind charge launch when close
+		boolean hasMace = BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem())
+			|| BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE);
+		boolean canLaunch = launchCooldown <= 0 && self.onGround() && horiz > 1.2 && horiz < 5.5
+			&& BotInventory.has(s.inventory, Items.WIND_CHARGE) && hasMace
+			&& !Nav.solid(level, self.blockPosition().above(2)) && !Nav.solid(level, self.blockPosition().above(3));
+		if (canLaunch && level.getRandom().nextFloat() < 0.3F + 0.6F * s.utility) {
+			BotBrain.stopShield(self);
+			ItemStack wc = BotInventory.takeOne(s.inventory, st -> st.is(Items.WIND_CHARGE));
+			float op = self.getXRot();
+			self.setXRot(90F);
+			Projectile.spawnProjectileFromRotation((lvl, shooter, st) -> {
+				WindCharge w = new WindCharge(lvl, shooter.getX(), shooter.getEyeY(), shooter.getZ(), Vec3.ZERO);
+				w.setOwner(shooter);
+				return w;
+			}, level, wc, self, 0F, 1.5F, 0F);
+			self.setXRot(op);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
+			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_THROW, SoundSource.NEUTRAL, 0.5F, 0.6F);
+			holdMace(self, s);
+			b.stats.inc("wind_charge_launch");
+			smashed = false;
+			airborne = true;
+			airTicks = 0;
+			return true;
+		}
+
+		// breach swap on the ground against heavy armor
+		int cooldown = BotBrain.cooldownTicks(self);
+		if (!spear && s.utility >= 0.6F && t.getArmorValue() >= 15 && b.ticksSinceAttack >= cooldown
+			&& BotBrain.reachTo(self, t) <= s.reach && self.hasLineOfSight(t) && !t.isBlocking()
+			&& Kits.isPrimaryWeapon(s.weaponKit(), self.getMainHandItem())
+			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isBreachMace)) {
+			b.melee(level, self, s, t, dist, true);
+			if (b.ticksSinceAttack == 0) b.stats.inc("breach_swap"); // counted only when the swing went out
+			return true;
+		}
+
+		// otherwise fight with the normal weapon (spear jabs or the sword)
+		if (self.getMainHandItem().is(Items.MACE)) b.holdWeapon(self, s);
+		return false;
+	}
+
+	private net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl pearl;
+	private int pearlAge, catchCooldown;
+
+	private boolean pearlCatch(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
+		if (catchCooldown > 0) catchCooldown--;
+		if (pearl != null) {
+			pearlAge++;
+			boolean apex = pearl.getDeltaMovement().y < 0.1 || pearlAge > 14;
+			if (pearl.isRemoved()) {
+				pearl = null;
+				return false;
+			}
+			if (apex && BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) == 1) {
+				Vec3 at = pearl.position();
+				pearl.discard();
+				pearl = null;
+				self.teleportTo(at.x, at.y, at.z);
+				self.resetFallDistance();
+				level.playSound(null, at.x, at.y, at.z, SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);
+				level.playSound(null, at.x, at.y, at.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.NEUTRAL, 0.6F, 1F);
+				holdMace(self, s);
+				b.stats.inc("pearl_catch");
+				smashed = false;
+				airborne = true;
+				airTicks = 0;
+			}
+			return true;
+		}
+		if (catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !self.hasLineOfSight(t)
+			|| !BotInventory.has(s.inventory, Items.ENDER_PEARL) || BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) < 2
+			|| Nav.solid(level, self.blockPosition().above(2))) return false;
+		// close in: a vertical "low grapple" (pearl almost straight up, burst at the top, smash on the way down);
+		// needs open sky and is mixed with plain wind-charge jumps
+		boolean vertical = horiz < 6.5;
+		if (vertical) {
+			for (int dy = 3; dy <= 9; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) return false;
+			if (level.getRandom().nextFloat() > 0.35F) {
+				catchCooldown = 20;
+				return false;
+			}
+		}
+		ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
+		float yaw = Walker.yawTo(self.position(), t.position());
+		float oy = self.getYRot(), op = self.getXRot();
+		self.setYRot(yaw);
+		self.setXRot(vertical ? -82F : -55F);
+		pearl = Projectile.spawnProjectileFromRotation(net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl::new,
+			level, one, self, 0F, vertical ? 0.75F : (float) Math.min(1.5, 0.6 + horiz * 0.06), 0.5F);
+		self.setYRot(oy);
+		self.setXRot(op);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
+		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.ENDER_PEARL_THROW, SoundSource.NEUTRAL, 0.5F, 0.4F);
+		pearlAge = 0;
+		catchCooldown = 100;
+		return true;
+	}
+
+	private boolean startElytra(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
+		if (glideCooldown > 0 || s.utility < 0.6F || !self.onGround() || self.isInWater() || horiz > 30) return false;
+		if (!BotInventory.has(s.inventory, Items.ELYTRA) || !BotInventory.has(s.inventory, Items.FIREWORK_ROCKET)) return false;
+		if (BotInventory.count(s.inventory, KitTactics::isDensityMace) == 0 && !isDensityMace(self.getMainHandItem())) return false;
+		if (self.getHealth() + self.getAbsorptionAmount() < 14F) return false;
+		BlockPos head = self.blockPosition();
+		for (int dy = 2; dy <= 8; dy++) if (Nav.solid(level, head.above(dy))) return false; // needs open sky
+		if (level.getRandom().nextFloat() > 0.08F + 0.17F * s.utility) {
+			glideCooldown = 20; // not every chance: mix it with pearls and wind charges
+			return false;
+		}
+		BotBrain.stopShield(self);
+		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(Items.ELYTRA))) return false;
+		self.setJumping(true);
+		b.stats.inc("elytra_takeoff");
+		glide = 1;
+		glideTicks = 0;
+		rockets = 0;
+		rocket = null;
+		return true;
+	}
+
+	private void elytraTick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
+		glideTicks++;
+		PracticeBotHolder h = (PracticeBotHolder) self;
+		float yaw = Walker.yawTo(self.position(), t.position());
+		double above = self.getY() - t.getY();
+		if (glide == 1) {
+			// jump, then open the elytra once off the ground and light the first rocket climbing toward them
+			if (!self.onGround() && glideTicks >= 2) {
+				h.practicekit$setGliding(true);
+				self.setYRot(yaw);
+				// close in: rocket almost straight up to get height; far: climb toward them
+				self.setXRot(horiz < 4 ? -85F : horiz < 10 ? -75F : -50F);
+				fireRocket(level, self, s);
+				glide = 2;
+			} else if (glideTicks > 8) {
+				endGlide(self, s, false);
+			}
+			return;
+		}
+		if (self.onGround() || self.isInWater() || self.horizontalCollision || glideTicks > 220
+			|| self.getHealth() + self.getAbsorptionAmount() <= s.eatBelow + 2F) {
+			endGlide(self, s, false);
+			return;
+		}
+		if (!self.isFallFlying()) h.practicekit$setGliding(true);
+		Vec3 eye = t.getEyePosition();
+		Vec3 me = self.getEyePosition();
+		double dh = Math.sqrt(Mth.square(eye.x - me.x) + Mth.square(eye.z - me.z));
+		if (glide == 2) {
+			// steep enough above them (about 40 degrees or more): dive
+			if (above >= 9 && dh <= above * 1.2) {
+				glide = 3;
+				b.stats.inc("elytra_dive");
+			} else {
+				self.setYRot(yaw);
+				boolean boosting = rocket != null && !rocket.isRemoved();
+				// climb while low, level out once high
+				self.setXRot(above < 14 ? -40F : 0F);
+				if (!boosting && (above < 9 || dh > 18) && rockets < 3 && BotInventory.has(s.inventory, Items.FIREWORK_ROCKET)) {
+					fireRocket(level, self, s);
+				}
+				if (!boosting && rockets >= 3 && above < 6) endGlide(self, s, false);
+				return;
+			}
+		}
+		// diving: aim straight at them; falling faster than 0.5 blocks/tick keeps the fall distance growing
+		holdMace(self, s);
+		self.setYRot(yaw);
+		self.setXRot((float) Math.toDegrees(Math.atan2(me.y - eye.y, Math.max(0.1, dh))));
+		double reach = BotBrain.reachTo(self, t);
+		// a smash only counts with the elytra closed, so close it (chestplate back on) just before contact
+		if (reach <= s.reach + 2.5 || above < 1.5) {
+			endGlide(self, s, true);
+			b.stats.inc("elytra_swap");
+		}
+	}
+
+	private void fireRocket(ServerLevel level, Mannequin self, BotSettings s) {
+		ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.FIREWORK_ROCKET));
+		if (one.isEmpty()) return;
+		rocket = new net.minecraft.world.entity.projectile.FireworkRocketEntity(level, one, self);
+		level.addFreshEntity(rocket);
+		Compat.swing(self, InteractionHand.OFF_HAND);
+		rockets++;
+	}
+
+	private void endGlide(Mannequin self, BotSettings s, boolean smash) {
+		((PracticeBotHolder) self).practicekit$setGliding(false);
+		BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(ItemTags.CHEST_ARMOR));
+		glide = 0;
+		rocket = null;
+		glideCooldown = Math.max(100, 260 - Math.round(160 * s.utility));
+		if (smash) {
+			holdMace(self, s);
+			smashed = false;
+			airborne = true;
+			airTicks = 0;
+		}
+	}
+
+	private static void holdMace(Mannequin self, BotSettings s) {
+		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isDensityMace))
+			BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.MACE));
+	}
+}

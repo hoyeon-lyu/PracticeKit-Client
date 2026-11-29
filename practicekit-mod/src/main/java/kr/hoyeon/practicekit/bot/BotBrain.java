@@ -119,9 +119,9 @@ public final class BotBrain {
 		}
 		keepLoaded(level, self);
 		// elytra safety: out of a dive (finished, aborted, target lost) the chestplate always goes back on
-		if (tactic instanceof KitTactics.Mace m && m.gliding()
+		if (tactic instanceof MaceTactic m && m.gliding()
 			&& (target == null || !target.isAlive() || self.distanceTo(target) > s.followRange)) m.reset();
-		if (self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) && !(tactic instanceof KitTactics.Mace m2 && m2.gliding())) {
+		if (self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) && !(tactic instanceof MaceTactic m2 && m2.gliding())) {
 			((PracticeBotHolder) self).practicekit$setGliding(false);
 			BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(ItemTags.CHEST_ARMOR));
 		}
@@ -181,7 +181,7 @@ public final class BotBrain {
 		combatPrev = true;
 		if (s.learn) learnTick(self, s, target);
 		// mid elytra dive the tactic flies the bot; it lands (chestplate back on) before healing or anything else
-		if (tactic instanceof KitTactics.Mace m && m.gliding()) {
+		if (tactic instanceof MaceTactic m && m.gliding()) {
 			tactic.tick(this, level, self, s, target, dist);
 			return;
 		}
