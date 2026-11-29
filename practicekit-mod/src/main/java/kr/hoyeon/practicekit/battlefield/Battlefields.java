@@ -1,5 +1,7 @@
 package kr.hoyeon.practicekit.battlefield;
 
+import kr.hoyeon.practicekit.PracticeKit;
+
 import kr.hoyeon.practicekit.bot.BotSettings;
 import kr.hoyeon.practicekit.bot.Kits;
 import kr.hoyeon.practicekit.bot.PracticeBotHolder;
@@ -327,7 +329,10 @@ public final class Battlefields {
 		Arena arena = bf.arena();
 		arena.forceLoad(level, true); // the whole arena stays loaded: a bot far from the player must not unload
 		clearEntities(level);
-		arena.build(level);
+		long t0 = System.nanoTime();
+		int changed = arena.build(level);
+		PracticeKit.LOGGER.info("Battlefield {} round {}: arena rebuilt ({} blocks, {} ms)", bf.name, bf.roundNo, changed,
+			(System.nanoTime() - t0) / 1_000_000);
 		for (int i = 0; i < players.size(); i++) {
 			ServerPlayer p = players.get(i);
 			Vec3 at = arena.spawn(i);

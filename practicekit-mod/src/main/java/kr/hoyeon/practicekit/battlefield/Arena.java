@@ -33,10 +33,9 @@ import java.util.function.BiConsumer;
  * entities), so {@link #build} can put it back exactly before every round. The two spawns face each other along
  * the x axis on flat pads at y = {@link #STAND_Y}.
  */
-record Arena(int half, int height, Theme theme) {
+record Arena(int half, int height, int depth, Theme theme) {
 	static final int FLOOR_Y = 63;
 	static final int STAND_Y = FLOOR_Y + 1;
-	private static final int BOTTOM_Y = FLOOR_Y - 4;
 	private static final int OUTSIDE = 8; // scenery ring outside the wall
 	private static final Map<Arena, Plan> PLANS = new ConcurrentHashMap<>();
 
@@ -68,13 +67,23 @@ record Arena(int half, int height, Theme theme) {
 		return pool[Math.floorMod(name.hashCode(), pool.length)];
 	}
 
+	/**
+	 * Size by kit (1.9): mace kits get a wide arena with a lot of air above it (wind charge jumps, elytra dives),
+	 * crystal a wide one with deep ground under the floor (explosions dig craters), the long-range kits a wide flat
+	 * one, the rest a compact one.
+	 */
 	static Arena of(String type, Theme theme) {
 		return switch (type) {
-			case "mace", "elytra_mace", "firework_mace", "spear_mace" -> new Arena(32, 80, theme);
-			case "bow", "tnt_cart", "uhc", "classic", "early_game", "late_game" -> new Arena(32, 24, theme);
-			case "crystal", "creeper", "trident" -> new Arena(22, 24, theme);
-			default -> new Arena(16, 16, theme);
+			case "mace", "elytra_mace", "firework_mace", "spear_mace" -> new Arena(40, 120, 5, theme);
+			case "crystal" -> new Arena(32, 32, 24, theme);
+			case "bow", "tnt_cart", "uhc", "classic", "early_game", "late_game" -> new Arena(32, 24, 5, theme);
+			case "creeper", "trident" -> new Arena(22, 24, 6, theme);
+			default -> new Arena(16, 16, 4, theme);
 		};
+	}
+
+	int bottomY() {
+		return FLOOR_Y - depth;
 	}
 
 	int roofY() {
@@ -109,7 +118,7 @@ record Arena(int half, int height, Theme theme) {
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		for (int x = -plan.r; x <= plan.r; x++) {
 			for (int z = -plan.r; z <= plan.r; z++) {
-				for (int y = BOTTOM_Y; y <= plan.top; y++) {
+				for (int y = plan.bottom; y <= plan.top; y++) {
 					p.set(x, y, z);
 					BlockState want = plan.get(x, y, z);
 					if (level.getBlockState(p) != want) {
@@ -126,29 +135,30 @@ record Arena(int half, int height, Theme theme) {
 	// ================================================================== the finished layout
 
 	private static final class Plan {
-		final int r, top, w, h;
+		final int r, bottom, top, w, h;
 		final BlockState[] b;
 
-		Plan(int r, int top) {
+		Plan(int r, int bottom, int top) {
 			this.r = r;
+			this.bottom = bottom;
 			this.top = top;
 			this.w = 2 * r + 1;
-			this.h = top - BOTTOM_Y + 1;
+			this.h = top - bottom + 1;
 			this.b = new BlockState[w * w * h];
 			Arrays.fill(b, Blocks.AIR.defaultBlockState());
 		}
 
 		boolean in(int x, int y, int z) {
-			return Math.abs(x) <= r && Math.abs(z) <= r && y >= BOTTOM_Y && y <= top;
+			return Math.abs(x) <= r && Math.abs(z) <= r && y >= bottom && y <= top;
 		}
 
 		BlockState get(int x, int y, int z) {
 			if (!in(x, y, z)) return Blocks.AIR.defaultBlockState();
-			return b[((x + r) * w + (z + r)) * h + (y - BOTTOM_Y)];
+			return b[((x + r) * w + (z + r)) * h + (y - bottom)];
 		}
 
 		void set(int x, int y, int z, BlockState s) {
-			if (in(x, y, z)) b[((x + r) * w + (z + r)) * h + (y - BOTTOM_Y)] = s;
+			if (in(x, y, z)) b[((x + r) * w + (z + r)) * h + (y - bottom)] = s;
 		}
 	}
 
@@ -158,12 +168,14 @@ record Arena(int half, int height, Theme theme) {
 		final int c;          // half
 		final Theme t;
 		final Plan p;
+		final int bottomY;     // the bedrock layer
 		final int[][] hq;     // ground height above FLOOR_Y inside the wall, by |x|, |z|
 
 		Generator(Arena a) {
 			this.c = a.half;
 			this.t = a.theme;
-			this.p = new Plan(a.half + 1 + OUTSIDE, a.roofY());
+			this.bottomY = a.bottomY();
+			this.p = new Plan(a.half + 1 + OUTSIDE, bottomY, a.roofY());
 			this.hq = new int[c + 1][c + 1];
 		}
 
@@ -199,6 +211,130 @@ record Arena(int half, int height, Theme theme) {
 			tz = tz * tz * (3 - 2 * tz);
 			double a = hash(ix, iz, seed), b = hash(ix + 1, iz, seed), c = hash(ix, iz + 1, seed), d = hash(ix + 1, iz + 1, seed);
 			return ((a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz) / 99.0;
+		}
+
+		// ---- natural generation: gradient noise, fBm, domain warping, ridged noise, 3D noise, Poisson disks
+		// (the usual heightmap toolkit: Perlin's gradient noise summed in octaves as fractional Brownian motion,
+		// with the input coordinates warped by more fBm to break up its regularity; Bridson's Poisson disk
+		// sampling for spacing trees and rocks). Every map is evaluated on |x|, |z| so it stays mirror-symmetric.
+
+		static int hashInt(int x, int z, int seed) {
+			int h = x * 0x27d4eb2d ^ z * 0x165667b1 ^ seed * 0x5bd1e995;
+			h ^= h >>> 15;
+			h *= 0x85ebca6b;
+			h ^= h >>> 13;
+			h *= 0xc2b2ae35;
+			return h ^ h >>> 16;
+		}
+
+		/** Perlin-style gradient noise, about -1..1. */
+		static double gradient(double x, double z, int seed) {
+			int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
+			double fx = x - ix, fz = z - iz;
+			double u = fx * fx * fx * (fx * (fx * 6 - 15) + 10), v = fz * fz * fz * (fz * (fz * 6 - 15) + 10); // quintic fade
+			double n00 = dot(ix, iz, seed, fx, fz), n10 = dot(ix + 1, iz, seed, fx - 1, fz);
+			double n01 = dot(ix, iz + 1, seed, fx, fz - 1), n11 = dot(ix + 1, iz + 1, seed, fx - 1, fz - 1);
+			double a = n00 + (n10 - n00) * u, b = n01 + (n11 - n01) * u;
+			return (a + (b - a) * v) * 1.41;
+		}
+
+		private static double dot(int ix, int iz, int seed, double dx, double dz) {
+			double ang = (hashInt(ix, iz, seed) & 0xffff) * (Math.PI * 2 / 65536.0);
+			return Math.cos(ang) * dx + Math.sin(ang) * dz;
+		}
+
+		/** Fractional Brownian motion: octaves of gradient noise, each twice as fine and half as strong. 0..1. */
+		static double fbm(double x, double z, double scale, int seed, int octaves) {
+			double sum = 0, amp = 1, norm = 0, fq = 1 / scale;
+			for (int i = 0; i < octaves; i++) {
+				sum += amp * gradient(x * fq, z * fq, seed + i * 1013);
+				norm += amp;
+				amp *= 0.5;
+				fq *= 2;
+			}
+			return Math.max(0, Math.min(1, 0.5 + 0.5 * sum / norm));
+		}
+
+		/** fBm read at a position pushed around by two more fBm fields (domain warping): less regular, more natural. */
+		static double warped(double x, double z, double scale, int seed) {
+			double qx = fbm(x + 5.2, z + 1.3, scale, seed + 7001, 3) - 0.5;
+			double qz = fbm(x + 1.7, z + 9.2, scale, seed + 7919, 3) - 0.5;
+			return fbm(x + qx * scale * 1.2, z + qz * scale * 1.2, scale, seed, 4);
+		}
+
+		/** Ridged noise (1 - |n|): sharp crests, for dunes. 0..1. */
+		static double ridged(double x, double z, double scale, int seed) {
+			double sum = 0, amp = 1, norm = 0, fq = 1 / scale;
+			for (int i = 0; i < 3; i++) {
+				sum += amp * (1 - Math.abs(gradient(x * fq, z * fq, seed + i * 977)));
+				norm += amp;
+				amp *= 0.5;
+				fq *= 2;
+			}
+			return sum / norm;
+		}
+
+		/** Smooth 3D value noise 0..1 (pockets of other stone in the deep ground). */
+		static double noise3(double x, double y, double z, double scale, int seed) {
+			double fx = x / scale, fy = y / scale, fz = z / scale;
+			int ix = (int) Math.floor(fx), iy = (int) Math.floor(fy), iz = (int) Math.floor(fz);
+			double tx = fx - ix, ty = fy - iy, tz = fz - iz;
+			tx = tx * tx * (3 - 2 * tx);
+			ty = ty * ty * (3 - 2 * ty);
+			tz = tz * tz * (3 - 2 * tz);
+			double r = 0;
+			for (int dx = 0; dx <= 1; dx++) {
+				for (int dy = 0; dy <= 1; dy++) {
+					for (int dz = 0; dz <= 1; dz++) {
+						double w = (dx == 1 ? tx : 1 - tx) * (dy == 1 ? ty : 1 - ty) * (dz == 1 ? tz : 1 - tz);
+						r += w * ((hashInt(ix + dx, iz + dz, seed + (iy + dy) * 7919) & 0xffff) / 65535.0);
+					}
+				}
+			}
+			return r;
+		}
+
+		/**
+		 * Bridson's Poisson disk sampling in the quarter [lo, hi]^2: random points no closer than r to each other
+		 * (evenly spread but not on a grid, like trees in a real wood). Deterministic per seed.
+		 */
+		static java.util.List<double[]> poisson(double lo, double hi, double r, long seed) {
+			java.util.Random rnd = new java.util.Random(seed);
+			double cell = r / Math.sqrt(2);
+			int n = (int) Math.ceil((hi - lo) / cell) + 1;
+			double[][] grid = new double[n * n][];
+			java.util.List<double[]> out = new java.util.ArrayList<>(), active = new java.util.ArrayList<>();
+			double[] first = {lo + rnd.nextDouble() * (hi - lo), lo + rnd.nextDouble() * (hi - lo)};
+			out.add(first);
+			active.add(first);
+			grid[(int) ((first[0] - lo) / cell) * n + (int) ((first[1] - lo) / cell)] = first;
+			while (!active.isEmpty()) {
+				int i = rnd.nextInt(active.size());
+				double[] a = active.get(i);
+				boolean found = false;
+				for (int k = 0; k < 30 && !found; k++) {
+					double ang = rnd.nextDouble() * Math.PI * 2, d = r * (1 + rnd.nextDouble()); // the annulus r..2r
+					double px = a[0] + Math.cos(ang) * d, pz = a[1] + Math.sin(ang) * d;
+					if (px < lo || pz < lo || px > hi || pz > hi) continue;
+					int gx = (int) ((px - lo) / cell), gz = (int) ((pz - lo) / cell);
+					boolean ok = true;
+					for (int u = Math.max(0, gx - 2); u <= Math.min(n - 1, gx + 2) && ok; u++) {
+						for (int w = Math.max(0, gz - 2); w <= Math.min(n - 1, gz + 2) && ok; w++) {
+							double[] q = grid[u * n + w];
+							if (q != null && (q[0] - px) * (q[0] - px) + (q[1] - pz) * (q[1] - pz) < r * r) ok = false;
+						}
+					}
+					if (ok) {
+						double[] pt = {px, pz};
+						out.add(pt);
+						active.add(pt);
+						grid[gx * n + gz] = pt;
+						found = true;
+					}
+				}
+				if (!found) active.remove(i);
+			}
+			return out;
 		}
 
 		/** Ground height inside the wall (0 = the spawn level), outside: 0. */
@@ -251,22 +387,50 @@ record Arena(int half, int height, Theme theme) {
 			return p;
 		}
 
-		/** Raw hill height for the theme; smoothed to one-block steps afterwards. */
+		/** Highest hill (blocks above the spawn level) for the arena size: bigger arenas get bigger hills. */
+		int maxHill() {
+			return c >= 32 ? 5 : c >= 22 ? 3 : 2;
+		}
+
+		/** Feature size of the hills: never smaller than a dozen blocks, so even a small arena gets a few broad ones. */
+		double hillScale(double frac) {
+			return Math.max(12, c * frac);
+		}
+
+		/**
+		 * Raw ground height for the theme (in blocks, as a real number). Designed areas (dais, temple, lake, ramparts,
+		 * decks, paths) take their height from {@link #fixedHeight} instead.
+		 */
 		double rawHeight(int ax, int az) {
+			double m = maxHill();
+			return switch (t) {
+				// rolling hills: warped fBm, pushed down so a good part of the ground is flat meadow
+				case MEADOW -> (warped(ax, az, hillScale(0.7), 1) - 0.45) * 2.6 * m;
+				// dunes: ridged noise stretched along z, so the crests run across the arena like wind-blown sand
+				case DESERT -> (ridged(ax * 0.6, az * 1.2, hillScale(0.8), 2) - 0.6) * 2.4 * m;
+				case SNOW -> (warped(ax, az, hillScale(0.75), 3) - 0.45) * 2.4 * m;
+				// broken volcanic ground: finer fBm
+				case NETHER -> (fbm(ax, az, hillScale(0.5), 4, 4) - 0.48) * 2.2 * m;
+				case END -> (warped(ax, az, hillScale(0.6), 5) - 0.48) * 2.0 * m;
+				case COLOSSEUM, CASTLE, TILES -> 0;
+			};
+		}
+
+		/** Designed heights (not natural ground), or -1 where the ground is natural. */
+		int fixedHeight(int ax, int az) {
 			double d = Math.sqrt(ax * ax + az * az);
 			return switch (t) {
 				case COLOSSEUM -> {
 					double r = Math.max(2.5, c * 0.16);
 					yield d < r ? 2 : d < r + 1.6 ? 1 : 0;
 				}
-				case CASTLE -> ax >= c - 5 && az >= c - 5 ? 3 : 0;                         // ramparts in the corners
-				case MEADOW -> nearPond(ax, az, f(0.5), c * 0.14) ? 0 : 3.4 * noise(ax, az, 7, 1) - 0.9;
-				case DESERT -> ax <= 4 && az <= 4 ? 1 : nearPond(ax, az, f(0.72), c * 0.13) ? 0
-					: 3.2 * noise(ax, az, 6, 2) - 0.7;                                       // the temple platform, the oasis
-				case SNOW -> d < c * 0.3 + 1 ? 0 : 3.0 * noise(ax, az, 8, 3) - 0.6;        // the frozen lake stays flat
-				case NETHER -> 2.8 * noise(ax, az, 5, 4) - 0.5;
-				case END -> ax <= 1 || az <= 1 ? 0 : 2.4 * noise(ax, az, 7, 5) - 0.4;      // flat cross-shaped paths
-				case TILES -> az >= c - 4 ? 2 : az >= c - 6 ? 1 : 0;                      // raised side decks
+				case CASTLE -> ax >= c - 5 && az >= c - 5 ? 3 : 0;                 // ramparts in the corners
+				case TILES -> az >= c - 4 ? 2 : az >= c - 6 ? 1 : 0;              // raised side decks
+				case DESERT -> ax <= 4 && az <= 4 ? 1 : nearPond(ax, az, f(0.72), c * 0.13) ? 0 : -1; // temple, oasis
+				case MEADOW -> nearPond(ax, az, f(0.5), c * 0.14) ? 0 : -1;
+				case SNOW -> d < c * 0.3 + 1 ? 0 : -1;                             // the frozen lake
+				case END -> ax <= 1 || az <= 1 ? 0 : -1;                           // cross-shaped paths
+				case NETHER -> d < 3.5 ? 0 : -1;                                   // the plaza round the centre
 			};
 		}
 
@@ -276,18 +440,54 @@ record Arena(int half, int height, Theme theme) {
 			return Math.sqrt(ax * ax + dz * dz) < Math.max(2, r) + 2.5;
 		}
 
+		/** The real-valued ground before it is cut into blocks (used for slope-based materials). */
+		double[][] hf;
+
 		void heights() {
+			int n = c + 1;
+			hf = new double[n][n];
+			boolean[][] locked = new boolean[n][n];
 			for (int ax = 0; ax <= c; ax++) {
 				for (int az = 0; az <= c; az++) {
+					int fixed = fixedHeight(ax, az);
+					if (onSpawnPad(ax, az)) fixed = 0;
+					if (fixed >= 0) {
+						hf[ax][az] = fixed;
+						locked[ax][az] = true;
+						continue;
+					}
 					// hills fade out round the spawn pads, so nobody starts in a pit
 					double pad = Math.hypot(Math.max(0, Math.max(c - 7 - ax, ax - (c - 1))), Math.max(0, az - 3));
-					double raw = rawHeight(ax, az);
-					if (t != Theme.CASTLE && t != Theme.TILES) raw *= Math.min(1, pad / 4.0);
-					int v = (int) Math.floor(raw);
-					hq[ax][az] = onSpawnPad(ax, az) ? 0 : Math.max(0, Math.min(3, v));
+					hf[ax][az] = Math.max(0, rawHeight(ax, az) * Math.min(1, pad / 5.0));
 				}
 			}
-			// smooth: never more than one block up from a neighbour (walkable, and the bot can always jump it)
+			// thermal erosion: wherever the ground is steeper than the angle of repose (one block per block),
+			// a quarter of the excess slides to the lower neighbour; repeated, cliffs settle into natural slopes
+			double talus = 0.9;
+			for (int it = 0; it < 60; it++) {
+				double[][] delta = new double[n][n];
+				for (int ax = 0; ax <= c; ax++) {
+					for (int az = 0; az <= c; az++) {
+						if (locked[ax][az]) continue;
+						int[][] nb = {{ax - 1, az}, {ax + 1, az}, {ax, az - 1}, {ax, az + 1}};
+						for (int[] q : nb) {
+							int nx = Math.abs(q[0]), nz = Math.abs(q[1]); // the mirror image across the axis
+							if (nx > c || nz > c) continue;
+							double diff = hf[ax][az] - hf[nx][nz];
+							if (diff > talus) {
+								double move = 0.25 * (diff - talus) / 2;
+								delta[ax][az] -= move;
+								if (!locked[nx][nz]) delta[nx][nz] += move;
+							}
+						}
+					}
+				}
+				for (int ax = 0; ax <= c; ax++) for (int az = 0; az <= c; az++) hf[ax][az] += delta[ax][az];
+			}
+			for (int ax = 0; ax <= c; ax++) {
+				for (int az = 0; az <= c; az++) hq[ax][az] = Math.max(0, Math.min(maxHill(), (int) Math.round(hf[ax][az])));
+			}
+			// cut into blocks: never more than one block up from a neighbour (walkable, and the bot can always jump it)
 			boolean again = true;
 			while (again) {
 				again = false;
@@ -295,8 +495,8 @@ record Arena(int half, int height, Theme theme) {
 					for (int az = 0; az <= c; az++) {
 						int min = Integer.MAX_VALUE;
 						int[][] nb = {{ax - 1, az}, {ax + 1, az}, {ax, az - 1}, {ax, az + 1}};
-						for (int[] n : nb) {
-							int nx = Math.abs(n[0]), nz = Math.abs(n[1]); // the mirror image across the axis
+						for (int[] q : nb) {
+							int nx = Math.abs(q[0]), nz = Math.abs(q[1]);
 							if (nx > c || nz > c) continue;
 							min = Math.min(min, hq[nx][nz]);
 						}
@@ -309,12 +509,33 @@ record Arena(int half, int height, Theme theme) {
 			}
 		}
 
-		BlockState under(int depth) {
+		/** How steep the natural ground is here (blocks per block, before it was cut into blocks). */
+		double slope(int ax, int az) {
+			double m = 0;
+			int[][] nb = {{ax - 1, az}, {ax + 1, az}, {ax, az - 1}, {ax, az + 1}};
+			for (int[] q : nb) {
+				int nx = Math.abs(q[0]), nz = Math.abs(q[1]);
+				if (nx > c || nz > c) continue;
+				m = Math.max(m, Math.abs(hf[ax][az] - hf[nx][nz]));
+			}
+			return m;
+		}
+
+		/** The ground below the surface; deeper down pockets of other stone (seen when crystals dig craters). */
+		BlockState under(int x, int y, int z, int depth) {
+			double v = depth > 3 ? noise3(Math.abs(x), y, Math.abs(z), 5, 61) : 0;
+			double w = depth > 3 ? noise3(Math.abs(x) + 31, y, Math.abs(z) + 17, 4, 62) : 0;
 			return switch (t) {
-				case MEADOW, CASTLE, SNOW -> depth <= 2 ? s(Blocks.DIRT) : s(Blocks.STONE);
-				case DESERT, COLOSSEUM -> s(Blocks.SANDSTONE);
-				case NETHER -> s(Blocks.NETHERRACK);
-				case END -> s(Blocks.END_STONE);
+				case MEADOW, CASTLE, SNOW -> {
+					if (depth <= 2) yield s(Blocks.DIRT);
+					if (v > 0.74) yield depth > 10 ? s(Blocks.TUFF) : s(Blocks.ANDESITE);
+					if (w > 0.8) yield s(Blocks.DIORITE);
+					yield depth <= 10 ? s(Blocks.STONE) : s(Blocks.DEEPSLATE);
+				}
+				case DESERT, COLOSSEUM -> depth <= 2 ? s(Blocks.SAND) : v > 0.76 ? s(Blocks.SMOOTH_SANDSTONE) : depth > 12 && w > 0.7
+					? s(Blocks.TERRACOTTA) : s(Blocks.SANDSTONE);
+				case NETHER -> v > 0.72 ? s(Blocks.BLACKSTONE) : w > 0.8 ? s(Blocks.BASALT) : s(Blocks.NETHERRACK);
+				case END -> v > 0.8 && depth > 6 ? s(Blocks.OBSIDIAN) : s(Blocks.END_STONE);
 				case TILES -> s(Blocks.SMOOTH_STONE);
 			};
 		}
@@ -322,8 +543,9 @@ record Arena(int half, int height, Theme theme) {
 		BlockState floor(int x, int z, int h) {
 			int ax = Math.abs(x), az = Math.abs(z);
 			double d = Math.sqrt(ax * ax + az * az);
-			double v = noise(ax, az, 4, 11), v2 = noise(ax + 50, az + 50, 5, 12);
+			double v = warped(ax, az, 6, 11), v2 = warped(ax + 50, az + 50, 7, 12);
 			int n = hash(ax, az, 13);
+			double sl = hf == null ? 0 : slope(ax, az);
 			return switch (t) {
 				case COLOSSEUM -> {
 					double r = Math.max(2.5, c * 0.16);
@@ -339,29 +561,39 @@ record Arena(int half, int height, Theme theme) {
 					if (v > 0.68) yield s(Blocks.MOSSY_STONE_BRICKS);
 					yield n < 8 ? s(Blocks.CRACKED_STONE_BRICKS) : s(Blocks.STONE_BRICKS);
 				}
-				case MEADOW -> az <= 1 && h == 0 && n < 92 ? s(Blocks.DIRT_PATH)
-					: v > 0.8 ? s(Blocks.COARSE_DIRT) : s(Blocks.GRASS_BLOCK);
+				case MEADOW -> {
+					// a worn path where it is flat, bare rock and gravel on the steepest slopes, dry patches
+					if (az <= 1 && h == 0 && n < 92) yield s(Blocks.DIRT_PATH);
+					if (sl > 0.75) yield n < 50 ? s(Blocks.STONE) : n < 80 ? s(Blocks.ANDESITE) : s(Blocks.GRAVEL);
+					if (sl > 0.55 && n < 35) yield s(Blocks.COARSE_DIRT);
+					yield v > 0.72 ? s(Blocks.COARSE_DIRT) : v2 > 0.74 ? s(Blocks.PODZOL) : s(Blocks.GRASS_BLOCK);
+				}
 				case DESERT -> {
 					if (ax <= 4 && az <= 4) yield ax <= 1 && az <= 1 ? s(Blocks.CHISELED_SANDSTONE) : s(Blocks.CUT_SANDSTONE);
-					yield v > 0.74 ? s(Blocks.SANDSTONE) : s(Blocks.SAND);
+					// sandstone shows on the windward slopes, red sand in the dune hollows
+					if (sl > 0.7) yield s(Blocks.SANDSTONE);
+					yield v > 0.74 ? s(Blocks.SMOOTH_SANDSTONE) : v2 > 0.78 && h == 0 ? s(Blocks.SANDSTONE) : s(Blocks.SAND);
 				}
 				case SNOW -> {
 					double r = c * 0.3;
 					if (d < r) yield s(Blocks.PACKED_ICE);
 					if (d < r + 1) yield n < 50 ? s(Blocks.PACKED_ICE) : s(Blocks.SNOW_BLOCK);
+					// snow does not stay on the steepest slopes
+					if (sl > 0.8) yield n < 60 ? s(Blocks.STONE) : s(Blocks.ANDESITE);
 					yield s(Blocks.SNOW_BLOCK);
 				}
 				case NETHER -> {
 					if (d < 1.5) yield s(Blocks.SHROOMLIGHT);
 					if (d < 3.5) yield s(Blocks.POLISHED_BLACKSTONE_BRICKS);
-					if (h >= 2) yield s(Blocks.SMOOTH_BASALT);
-					yield v > 0.6 ? s(Blocks.CRIMSON_NYLIUM) : v < 0.25 ? s(Blocks.SOUL_SOIL) : s(Blocks.BLACKSTONE);
+					if (sl > 0.75 || h >= 3) yield n < 60 ? s(Blocks.BASALT) : s(Blocks.SMOOTH_BASALT);
+					yield v > 0.58 ? s(Blocks.CRIMSON_NYLIUM) : v2 > 0.7 ? s(Blocks.SOUL_SOIL) : n < 6 ? s(Blocks.GILDED_BLACKSTONE) : s(Blocks.BLACKSTONE);
 				}
 				case END -> {
 					if (d < 1.5) yield s(Blocks.PURPUR_PILLAR);
 					if (d < 3) yield s(Blocks.PURPUR_BLOCK);
 					if (ax <= 1 || az <= 1) yield s(Blocks.END_STONE_BRICKS);
-					yield s(Blocks.END_STONE);
+					if (sl > 0.75 && n < 40) yield s(Blocks.OBSIDIAN);
+					yield v > 0.78 ? s(Blocks.END_STONE_BRICKS) : s(Blocks.END_STONE);
 				}
 				case TILES -> {
 					if (h > 0) yield az == c - 6 || az == c - 4 ? s(Blocks.QUARTZ_PILLAR) : s(Blocks.SMOOTH_QUARTZ);
@@ -378,7 +610,7 @@ record Arena(int half, int height, Theme theme) {
 		/** Small walk-through things on the floor: flowers, grass, dead bushes, roots. */
 		BlockState decor(int ax, int az) {
 			int n = hash(az + 7, ax + 3, 21);
-			double v = noise(ax + 20, az + 20, 3.5, 22);
+			double v = warped(ax + 20, az + 20, 5, 22);
 			return switch (t) {
 				case MEADOW -> v > 0.7 ? (n < 30 ? s(Blocks.POPPY) : n < 55 ? s(Blocks.DANDELION) : n < 70 ? s(Blocks.CORNFLOWER)
 					: n < 80 ? s(Blocks.OXEYE_DAISY) : null) : n < 12 ? s(Blocks.SHORT_GRASS) : null;
@@ -394,8 +626,8 @@ record Arena(int half, int height, Theme theme) {
 				for (int z = -c; z <= c; z++) {
 					int h = hAt(x, z);
 					int surf = FLOOR_Y + h;
-					p.set(x, BOTTOM_Y, z, s(Blocks.BEDROCK));
-					for (int y = BOTTOM_Y + 1; y < surf; y++) p.set(x, y, z, under(surf - y));
+					p.set(x, bottomY, z, s(Blocks.BEDROCK));
+					for (int y = bottomY + 1; y < surf; y++) p.set(x, y, z, under(x, y, z, surf - y));
 					BlockState fl = floor(x, z, h);
 					p.set(x, surf, z, fl);
 					int ax = Math.abs(x), az = Math.abs(z);
@@ -460,8 +692,9 @@ record Arena(int half, int height, Theme theme) {
 					int ax = Math.abs(x), az = Math.abs(z);
 					if (Math.max(ax, az) != wr) continue;
 					int along = ax == wr ? z : x;
-					p.set(x, BOTTOM_Y, z, s(Blocks.BEDROCK));
-					for (int y = BOTTOM_Y + 1; y <= FLOOR_Y; y++) p.set(x, y, z, under(FLOOR_Y + 1 - y));
+					p.set(x, bottomY, z, s(Blocks.BEDROCK));
+					// the top few blocks look like the ground; deeper down a barrier, so nobody digs out under the wall
+					for (int y = bottomY + 1; y <= FLOOR_Y; y++) p.set(x, y, z, FLOOR_Y - y < 3 ? under(x, y, z, FLOOR_Y + 1 - y) : s(Blocks.BARRIER));
 					for (int dy = 1; dy <= wh; dy++) p.set(x, FLOOR_Y + dy, z, wallBlock(along, dy, ax, az));
 					int y = FLOOR_Y + wh + 1;
 					BlockState top = wallTop(along);
@@ -489,39 +722,39 @@ record Arena(int half, int height, Theme theme) {
 							// stands rising away from the arena: seats and steps, a rim, outer columns
 							int seatTop = FLOOR_Y + wh - 2 + d;
 							if (d <= 6) {
-								column(x, BOTTOM_Y, seatTop - 1, z, s(Blocks.SANDSTONE));
+								column(x, bottomY, seatTop - 1, z, s(Blocks.SANDSTONE));
 								p.set(x, seatTop, z, d % 2 == 1 ? color(Blocks.DYED_TERRACOTTA, DyeColor.ORANGE) : s(Blocks.SMOOTH_SANDSTONE));
 							} else if (d == 7) {
-								column(x, BOTTOM_Y, FLOOR_Y + wh + 6, z, s(Blocks.CUT_SANDSTONE));
+								column(x, bottomY, FLOOR_Y + wh + 6, z, s(Blocks.CUT_SANDSTONE));
 							} else if (Math.floorMod(along, 6) == 0 && !corner) {
-								column(x, BOTTOM_Y, FLOOR_Y + wh + 9, z, s(Blocks.SMOOTH_SANDSTONE));
+								column(x, bottomY, FLOOR_Y + wh + 9, z, s(Blocks.SMOOTH_SANDSTONE));
 								p.set(x, FLOOR_Y + wh + 10, z, s(Blocks.LANTERN));
 							}
 						}
 						case CASTLE -> {
-							p.set(x, BOTTOM_Y, z, s(Blocks.STONE));
+							p.set(x, bottomY, z, s(Blocks.STONE));
 							if (d <= 2) { // the moat
-								column(x, BOTTOM_Y + 1, FLOOR_Y - 3, z, s(Blocks.DIRT));
+								column(x, bottomY + 1, FLOOR_Y - 3, z, s(Blocks.DIRT));
 								column(x, FLOOR_Y - 2, FLOOR_Y - 1, z, s(Blocks.WATER));
 							} else {
-								column(x, BOTTOM_Y + 1, FLOOR_Y - 1, z, s(Blocks.DIRT));
+								column(x, bottomY + 1, FLOOR_Y - 1, z, s(Blocks.DIRT));
 								p.set(x, FLOOR_Y - 1 + (d >= 6 ? 1 : 0), z, s(Blocks.GRASS_BLOCK));
 							}
 						}
 						case MEADOW, SNOW -> {
 							boolean snow = t == Theme.SNOW;
-							int g = FLOOR_Y + (int) Math.floor(2.5 * noise(ax, az, 5, 31) + d * 0.25);
-							column(x, BOTTOM_Y, g - 1, z, s(Blocks.DIRT));
+							int g = FLOOR_Y + (int) Math.floor(4 * warped(ax, az, 9, 31) - 1 + d * 0.3);
+							column(x, bottomY, g - 1, z, s(Blocks.DIRT));
 							p.set(x, g, z, snow ? s(Blocks.SNOW_BLOCK) : s(Blocks.GRASS_BLOCK));
 							if (!snow && hash(ax, az, 32) < 15) p.set(x, g + 1, z, s(Blocks.SHORT_GRASS));
 						}
 						case DESERT -> {
-							int g = FLOOR_Y + (int) Math.floor(3.5 * noise(ax, az, 6, 33) + d * 0.35);
-							column(x, BOTTOM_Y, g - 2, z, s(Blocks.SANDSTONE));
+							int g = FLOOR_Y + (int) Math.floor(5 * ridged(ax * 0.7, az * 1.4, 10, 33) - 2 + d * 0.4);
+							column(x, bottomY, g - 2, z, s(Blocks.SANDSTONE));
 							column(x, g - 1, g, z, s(Blocks.SAND));
 						}
 						case NETHER -> {
-							column(x, BOTTOM_Y, FLOOR_Y - 1, z, s(Blocks.NETHERRACK));
+							column(x, bottomY, FLOOR_Y - 1, z, s(Blocks.NETHERRACK));
 							double v = noise(ax, az, 4, 34);
 							if (v < 0.32 && d >= 2) p.set(x, FLOOR_Y, z, s(Blocks.LAVA));
 							else p.set(x, FLOOR_Y, z, v > 0.75 ? s(Blocks.CRIMSON_NYLIUM) : s(Blocks.NETHERRACK));
@@ -534,7 +767,7 @@ record Arena(int half, int height, Theme theme) {
 						case TILES -> {
 							// stands: gray seats and quartz steps, sea lanterns, a glass rail on top
 							int seatTop = FLOOR_Y + Math.min(d, 6);
-							column(x, BOTTOM_Y, seatTop - 1, z, s(Blocks.SMOOTH_STONE));
+							column(x, bottomY, seatTop - 1, z, s(Blocks.SMOOTH_STONE));
 							p.set(x, seatTop, z, d >= 7 ? s(Blocks.QUARTZ_BLOCK) : d % 2 == 1 ? color(Blocks.CONCRETE, DyeColor.GRAY)
 								: Math.floorMod(along, 8) == 0 ? s(Blocks.SEA_LANTERN) : s(Blocks.SMOOTH_QUARTZ));
 							if (d == OUTSIDE) p.set(x, seatTop + 1, z, color(Blocks.STAINED_GLASS, DyeColor.WHITE));
@@ -557,21 +790,18 @@ record Arena(int half, int height, Theme theme) {
 				}
 				case MEADOW, SNOW -> {
 					boolean snow = t == Theme.SNOW;
-					// a ring of trees on a loose grid outside the wall
-					for (int a = 0; a <= p.r - 2; a += 4) {
-						for (int out = wr + 3; out <= p.r - 2; out += 4) {
-							int jit = hash(a, out, 36) % 3 - 1;
-							int h = 5 + hash(a, out, 38) % 3;
-							boolean birch = hash(a, out, 39) < 35;
-							int aa = Math.max(0, a + jit);
-							for (int[] q : new int[][]{{out, aa}, {aa, out}}) {
-								sym(q[0], q[1], (x, z) -> {
-									int g = topSolid(x, z) + 1;
-									if (snow) spruce(x, g, z, h + 1);
-									else oak(x, g, z, h, birch ? Blocks.BIRCH_LOG : Blocks.OAK_LOG, birch ? Blocks.BIRCH_LEAVES : Blocks.OAK_LEAVES);
-								});
-							}
-						}
+					// a wood outside the wall, Poisson-spaced
+					for (double[] q : poisson(0, p.r - 2, 4.2, 9001L + c + t.ordinal())) {
+						int ax = (int) Math.round(q[0]), az = (int) Math.round(q[1]);
+						if (Math.max(ax, az) < wr + 2 || Math.min(ax, az) < 1 && Math.max(ax, az) < wr + 3) continue;
+						int roll = hash(ax, az, 39);
+						int h = 5 + roll % 3;
+						boolean birch = roll < 35;
+						sym(ax, az, (x, z) -> {
+							int g = topSolid(x, z) + 1;
+							if (snow) spruce(x, g, z, h + 1);
+							else oak(x, g, z, h, birch ? Blocks.BIRCH_LOG : Blocks.OAK_LOG, birch ? Blocks.BIRCH_LEAVES : Blocks.OAK_LEAVES);
+						});
 					}
 				}
 				case DESERT -> {
@@ -610,7 +840,7 @@ record Arena(int half, int height, Theme theme) {
 		}
 
 		int topSolid(int x, int z) {
-			for (int y = p.top - 1; y > BOTTOM_Y; y--) {
+			for (int y = p.top - 1; y > bottomY; y--) {
 				BlockState st = p.get(x, y, z);
 				if (!st.isAir() && !st.is(Blocks.SHORT_GRASS) && !(st.getBlock() instanceof LeavesBlock)) return y;
 			}
@@ -622,7 +852,7 @@ record Arena(int half, int height, Theme theme) {
 				for (int dz = -radius - 1; dz <= radius + 1; dz++) {
 					double d = Math.sqrt(dx * dx + dz * dz);
 					if (d > radius + 0.5) continue;
-					column(x + dx, BOTTOM_Y + 1, top, z + dz, hash(Math.abs(x + dx), Math.abs(z + dz), 43) < 18
+					column(x + dx, bottomY + 1, top, z + dz, hash(Math.abs(x + dx), Math.abs(z + dz), 43) < 18
 						? s(Blocks.MOSSY_STONE_BRICKS) : s(Blocks.STONE_BRICKS));
 					// battlements round the rim
 					if (d > radius - 0.5 && Math.floorMod(dx + dz, 2) == 0) p.set(x + dx, top + 1, z + dz, s(Blocks.STONE_BRICKS));
@@ -740,6 +970,46 @@ record Arena(int half, int height, Theme theme) {
 
 		// ------------------------------------------------------------ cover and landmarks inside
 
+		/**
+		 * Natural scatter: Poisson disk points (at least r apart) in one quarter of the arena, kept off the spawn pads,
+		 * the lane between them, the wall and the theme's landmarks, then mirrored into the other quarters.
+		 * place gets the spot and a roll 0..99 (the same for all four mirror images) to pick what grows there.
+		 */
+		void scatter(double r, int seed, java.util.function.BiPredicate<Integer, Integer> landmarkFree, Placer place) {
+			// the big arenas (mace, crystal, long range) stay open: objects further apart
+			double spacing = r * (c >= 32 ? 1.6 : c >= 22 ? 1.25 : 1.0);
+			for (double[] q : poisson(3, c - 3, spacing, seed * 1_000_003L + c * 31L + t.ordinal())) {
+				int ax = (int) Math.round(q[0]), az = (int) Math.round(q[1]);
+				if (az < 5 || ax < 3 || ax > c - 3 || az > c - 3) continue;
+				if (Math.hypot(ax - (c - 4), az) < 7) continue;          // the spawn pad
+				if (!landmarkFree.test(ax, az)) continue;
+				int roll = hash(ax, az, seed);
+				sym(ax, az, (x, z) -> place.at(x, z, roll));
+			}
+		}
+
+		interface Placer {
+			void at(int x, int z, int roll);
+		}
+
+		/** Away from the middle (dais, temple, keep, plaza, arch) by at least r blocks. */
+		static java.util.function.BiPredicate<Integer, Integer> awayFromCentre(double r) {
+			return (ax, az) -> Math.hypot(ax, az) > r;
+		}
+
+		/** A forest mask: where trees grow in groups rather than one by one. */
+		boolean wooded(int ax, int az, int seed) {
+			return warped(ax, az, c * 0.5, seed) > (c >= 32 ? 0.56 : 0.47);
+		}
+
+		void bush(int x, int z, Block leaf, int roll) {
+			int y = groundY(x, z);
+			p.set(x, y, z, leaves(leaf));
+			if (roll % 3 == 0) p.set(x, y + 1, z, leaves(leaf));
+			int sx = x > 0 ? 1 : -1;
+			if (roll % 2 == 0) p.set(x + sx, groundY(x + sx, z), z, leaves(leaf));
+		}
+
 		void features() {
 			switch (t) {
 				case COLOSSEUM -> {
@@ -749,13 +1019,14 @@ record Arena(int half, int height, Theme theme) {
 					sym(tx, tz, (x, z) -> pillar(x, z, 5, s(Blocks.CHISELED_SANDSTONE), s(Blocks.SMOOTH_SANDSTONE), s(Blocks.CUT_SANDSTONE)));
 					sym(tz, tx, (x, z) -> pillar(x, z, 2, s(Blocks.CHISELED_SANDSTONE), s(Blocks.SMOOTH_SANDSTONE), null));
 					sym(tz + 2, tx - 1, (x, z) -> pillar(x, z, 1, null, s(Blocks.SMOOTH_SANDSTONE), null));
-					if (c >= 22) {
-						// low broken walls further out on the big arenas
-						int w = f(0.82);
-						for (int i = 0; i < 3; i++) {
-							sym(f(0.45) + i, w, (x, z) -> pillar(x, z, 1 + hash(Math.abs(x), Math.abs(z), 47) % 2, null, s(Blocks.SANDSTONE), null));
+					// fallen drums and sand heaps scattered across the floor
+					scatter(7, 47, (ax, az) -> Math.abs(Math.hypot(ax, az) - rc) > 2.5 && Math.hypot(ax, az) > c * 0.25, (x, z, roll) -> {
+						if (roll < 45) pillar(x, z, 1, null, s(Blocks.SMOOTH_SANDSTONE), null);
+						else if (roll < 70) {
+							pillar(x, z, 1, null, s(Blocks.SAND), null);
+							pillar(x + (x > 0 ? 1 : -1), z, 1, null, s(Blocks.SAND), null);
 						}
-					}
+					});
 				}
 				case CASTLE -> {
 					// the ruined keep: four walls with doorways on both axes
@@ -771,13 +1042,28 @@ record Arena(int half, int height, Theme theme) {
 						pillar(x + (x > 0 ? 1 : -1), z, 2, null, s(Blocks.HAY_BLOCK), null);
 					});
 					sym(0, f(0.72), this::well);
+					// rubble and broken stretches of wall lying about the courtyard
+					int kk = k;
+					scatter(7, 48, (ax, az) -> Math.max(ax, az) > kk + 3 && Math.hypot(ax, az - f(0.72)) > 4 && !(ax >= c - 6 && az >= c - 6)
+						&& Math.hypot(ax - f(0.55), az - f(0.5)) > 3, (x, z, roll) -> {
+						if (roll < 40) wallColumn(x, z, 1 + roll % 2);
+						else if (roll < 65) pillar(x, z, 1, null, s(Blocks.MOSSY_COBBLESTONE), null);
+					});
 				}
 				case MEADOW -> {
 					sym(0, f(0.5), (x, z) -> pond(x, z, Math.max(2, c * 0.14), false));
-					sym(f(0.3), f(0.62), (x, z) -> oak(x, groundY(x, z), z, 5, Blocks.OAK_LOG, Blocks.OAK_LEAVES));
-					sym(f(0.82), f(0.6), (x, z) -> oak(x, groundY(x, z), z, 6, Blocks.BIRCH_LOG, Blocks.BIRCH_LEAVES));
+					// trees in groves (forest mask), rocks and bushes in the open, all Poisson-spaced
+					int pz = f(0.5);
+					double pr = Math.max(2, c * 0.14) + 3;
+					scatter(6, 49, (ax, az) -> Math.hypot(ax, az - pz) > pr, (x, z, roll) -> {
+						int ax = Math.abs(x), az = Math.abs(z);
+						if (wooded(ax, az, 70)) {
+							boolean birch = roll < 30;
+							oak(x, groundY(x, z), z, 4 + roll % 3, birch ? Blocks.BIRCH_LOG : Blocks.OAK_LOG, birch ? Blocks.BIRCH_LEAVES : Blocks.OAK_LEAVES);
+						} else if (roll < 40) boulder(x, z, 49 + roll);
+						else if (roll < 75) bush(x, z, Blocks.OAK_LEAVES, roll);
+					});
 					sym(f(0.4), 2, (x, z) -> boulder(x, z, 49));
-					sym(f(0.65), f(0.3), (x, z) -> boulder(x, z, 50));
 				}
 				case DESERT -> {
 					// the oasis with a palm
@@ -790,37 +1076,46 @@ record Arena(int half, int height, Theme theme) {
 						p.set(x, groundY(x, 3) + 5, 3, s(Blocks.SMOOTH_SANDSTONE));
 						p.set(x, groundY(x, -3) + 5, -3, s(Blocks.SMOOTH_SANDSTONE));
 					}
-					// broken L-shaped walls
-					int w = f(0.58);
-					for (int i = 0; i < 3; i++) {
-						int q = i;
-						sym(w + q, w, (x, z) -> pillar(x, z, q == 0 ? 3 : 2 - hash(Math.abs(x), Math.abs(z), 51) % 2, null, s(Blocks.SANDSTONE), null));
-						if (q > 0) sym(w, w + q, (x, z) -> pillar(x, z, 2, null, s(Blocks.SANDSTONE), null));
-					}
+					// half-buried ruins and dead bushes among the dunes
+					int oz2 = oz;
+					double orr = Math.max(2, c * 0.13) + 4;
+					scatter(6.5, 51, (ax, az) -> Math.max(ax, az) > 6 && Math.hypot(ax, az - oz2) > orr, (x, z, roll) -> {
+						if (roll < 30) pillar(x, z, 1 + roll % 3, null, roll % 2 == 0 ? s(Blocks.SANDSTONE) : s(Blocks.CUT_SANDSTONE), null);
+						else if (roll < 50) {
+							int sx = x > 0 ? 1 : -1;
+							for (int i = 0; i < 3; i++) pillar(x + sx * i, z, i == 1 ? 2 : 1, null, s(Blocks.SANDSTONE), null);
+						} else if (roll < 75) p.set(x, groundY(x, z), z, s(Blocks.DEAD_BUSH));
+					});
 				}
 				case SNOW -> {
-					sym(f(0.55), f(0.55), (x, z) -> iceSpike(x, z, 7));
-					sym(f(0.82), f(0.3), (x, z) -> iceSpike(x, z, 4));
-					sym(f(0.32), f(0.82), (x, z) -> spruce(x, groundY(x, z), z, 6));
-					sym(f(0.86), f(0.8), (x, z) -> spruce(x, groundY(x, z), z, 5));
-					// snow-covered rocks
-					sym(f(0.42), f(0.4), (x, z) -> {
-						boulder(x, z, 53);
-						int sx = x > 0 ? 1 : -1, sz = z > 0 ? 1 : -1;
-						for (int[] o : new int[][]{{0, 0}, {sx, 0}, {0, sz}}) {
-							int y = topSolid(x + o[0], z + o[1]) + 1;
-							p.set(x + o[0], y, z + o[1], s(Blocks.SNOW_BLOCK));
+					// spruce woods, ice spikes and snowy rocks round the frozen lake
+					double lake = c * 0.3 + 3;
+					scatter(6, 53, awayFromCentre(lake), (x, z, roll) -> {
+						int ax = Math.abs(x), az = Math.abs(z);
+						if (wooded(ax, az, 71)) spruce(x, groundY(x, z), z, 5 + roll % 3);
+						else if (roll < 40) iceSpike(x, z, 3 + roll % 5);
+						else if (roll < 70) {
+							boulder(x, z, 53 + roll);
+							int sx = x > 0 ? 1 : -1, sz = z > 0 ? 1 : -1;
+							for (int[] o : new int[][]{{0, 0}, {sx, 0}, {0, sz}}) p.set(x + o[0], topSolid(x + o[0], z + o[1]) + 1, z + o[1], s(Blocks.SNOW_BLOCK));
 						}
 					});
 				}
 				case NETHER -> {
-					sym(f(0.58), f(0.62), (x, z) -> fungus(x, groundY(x, z), z, 6, 2));
+					// crimson fungi in groves, basalt columns and blackstone rubble elsewhere
+					scatter(6, 54, awayFromCentre(6), (x, z, roll) -> {
+						int ax = Math.abs(x), az = Math.abs(z);
+						if (wooded(ax, az, 72)) fungus(x, groundY(x, z), z, 4 + roll % 3, 2);
+						else if (roll < 50) {
+							pillar(x, z, 2 + roll % 3, null, s(Blocks.BASALT), null);
+							pillar(x + (x > 0 ? 1 : -1), z, 1 + roll % 2, null, s(Blocks.BASALT), null);
+						} else if (roll < 70) pillar(x, z, 1 + roll % 2, s(Blocks.POLISHED_BLACKSTONE_BRICKS), s(Blocks.GILDED_BLACKSTONE), null);
+					});
 					sym(f(0.38), 3, (x, z) -> {
 						pillar(x, z, 3, null, s(Blocks.BASALT), null);
 						pillar(x + (x > 0 ? 1 : -1), z, 2, null, s(Blocks.BASALT), null);
 						pillar(x, z + (z > 0 ? 1 : -1), 4, null, s(Blocks.BASALT), null);
 					});
-					sym(f(0.8), f(0.35), (x, z) -> pillar(x, z, 2, s(Blocks.POLISHED_BLACKSTONE_BRICKS), s(Blocks.GILDED_BLACKSTONE), null));
 					// posts round the centre with soul lanterns
 					sym(3, 3, (x, z) -> {
 						pillar(x, z, 2, null, s(Blocks.POLISHED_BLACKSTONE_BRICKS), null);
@@ -828,10 +1123,11 @@ record Arena(int half, int height, Theme theme) {
 					});
 				}
 				case END -> {
-					sym(f(0.55), f(0.55), (x, z) -> endSpike(x, groundY(x, z), z, 6));
-					sym(f(0.84), f(0.3), (x, z) -> endSpike(x, groundY(x, z), z, 3));
-					sym(f(0.3), f(0.78), (x, z) -> chorus(x, z, 4));
-					sym(f(0.7), f(0.86), (x, z) -> chorus(x, z, 3));
+					// obsidian spikes of different heights and chorus plants, Poisson-spaced
+					scatter(7, 55, (ax, az) -> Math.hypot(ax, az) > 6 && ax > 3 && az > 4, (x, z, roll) -> {
+						if (roll < 40) endSpike(x, groundY(x, z), z, 3 + roll % 5);
+						else if (roll < 80) chorus(x, z, 3 + roll % 3);
+					});
 					// the purpur arch over the middle, across the path between the spawns
 					sym(0, 3, (x, z) -> pillar(x, z, 4, null, s(Blocks.PURPUR_PILLAR), null));
 					for (int z = -3; z <= 3; z++) p.set(0, groundY(0, z) + 4, z, s(Blocks.PURPUR_BLOCK));
@@ -914,7 +1210,7 @@ record Arena(int half, int height, Theme theme) {
 		void connect() {
 			for (int x = -p.r; x <= p.r; x++) {
 				for (int z = -p.r; z <= p.r; z++) {
-					for (int y = BOTTOM_Y; y <= p.top; y++) {
+					for (int y = bottomY; y <= p.top; y++) {
 						BlockState st = p.get(x, y, z);
 						if (st.getBlock() instanceof CrossCollisionBlock) {
 							p.set(x, y, z, st
