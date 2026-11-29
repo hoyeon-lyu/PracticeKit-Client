@@ -154,6 +154,7 @@ public final class BotBrain {
 			tactic.reset();
 			episode.reset();
 		}
+		if (dodgeCreeper(level, self, s)) return;
 		if (retaliate(level, self, s)) return;
 		if (target == null) {
 			stopUsing(self);
@@ -732,6 +733,73 @@ public final class BotBrain {
 	}
 
 	/** A mob (zombie, skeleton...) hit us and the player isn't close: deal with the mob first. */
+	private net.minecraft.world.entity.monster.Creeper creeperSeen;
+	private int creeperReact;
+
+	/**
+	 * Creepers near the bot. One coming for it (not swelling yet) is met with hits, like a player kills creepers.
+	 * One swelling or lit next to it: the bot hits it away when it can (a lit one cannot be stopped, so not that one)
+	 * and backs off out of the worst of the blast (creeper explosions hurt up to 6 blocks, most within 3).
+	 * All of it after the usual reaction time. The player comes first unless the creeper is about to blow.
+	 * The bot's own creepers are left to the creeper kit's tactic, which keeps clear of its lit ones.
+	 */
+	private boolean dodgeCreeper(ServerLevel level, Mannequin self, BotSettings s) {
+		String own = PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID();
+		net.minecraft.world.entity.monster.Creeper threat = null;
+		double best = 6.0;
+		for (var c : level.getEntitiesOfClass(net.minecraft.world.entity.monster.Creeper.class, self.getBoundingBox().inflate(6.0),
+			c -> c.isAlive() && !c.entityTags().contains(own))) {
+			double d = self.distanceTo(c);
+			boolean danger = c.isIgnited() || (c.getSwellDir() > 0 && d < 6.0) || (c.getTarget() == self && d < 5.0);
+			if (danger && d < best) {
+				best = d;
+				threat = c;
+			}
+		}
+		if (threat == null) {
+			// a creeper that stopped swelling for a moment (it was hit) is still the same one: no new reaction time
+			if (creeperSeen != null && (!creeperSeen.isAlive() || self.distanceTo(creeperSeen) > 10)) creeperSeen = null;
+			return false;
+		}
+		boolean lit = threat.isIgnited();
+		boolean blowing = lit || threat.getSwellDir() > 0;
+		if (!blowing && target != null && self.distanceTo(target) < Math.min(best, 4.0)) return false; // the player first
+		if (threat != creeperSeen) {
+			creeperSeen = threat;
+			creeperReact = sampleReaction(s, self.getRandom());
+			stats.inc("creeper_seen");
+		}
+		if (creeperReact > 0) {
+			creeperReact--;
+			return false;
+		}
+		if (blowing && best > 5.0) return false; // far enough from the blast
+		if (creeperReact == 0) {
+			creeperReact = -1; // counted once per creeper
+			stats.inc("creeper_react");
+		}
+		holdWeapon(self, s);
+		aim(self, s, threat);
+		double reachD = Math.sqrt(threat.getBoundingBox().distanceToSqr(self.getEyePosition()));
+		if (!lit && ticksSinceAttack >= cooldownTicks(self) && reachD <= s.reach && yawError(self, threat) < 35F && self.hasLineOfSight(threat)) {
+			self.setSprinting(true); // a sprint hit knocks it farther away
+			Compat.swing(self, InteractionHand.MAIN_HAND);
+			hit(level, self, threat, self.getMainHandItem(), 1F, false);
+			ticksSinceAttack = 0;
+			stats.inc("creeper_hit");
+		}
+		if (blowing) {
+			Walker.steer(self, self.position().subtract(threat.position()), 1F); // back off out of the blast
+			self.setSprinting(true);
+			stats.inc("creeper_backoff_ticks");
+		} else if (reachD > s.reach - 0.3) {
+			Walker.steer(self, threat.position().subtract(self.position()), 1F); // meet it with a hit
+			self.setSprinting(reachD > 2.5);
+		}
+		if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+		return true;
+	}
+
 	private boolean retaliate(ServerLevel level, Mannequin self, BotSettings s) {
 		net.minecraft.world.entity.LivingEntity attacker = self.getLastHurtByMob();
 		if (!(attacker instanceof net.minecraft.world.entity.Mob mob) || !mob.isAlive()) return false;

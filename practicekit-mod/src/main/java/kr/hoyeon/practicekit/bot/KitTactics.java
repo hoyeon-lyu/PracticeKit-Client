@@ -1352,6 +1352,7 @@ final class KitTactics {
 				if (creeper == null) return false;
 				creeper.snapTo(top.x, p.getY(), top.z, self.getYRot() + 180F, 0F);
 				if (!level.noCollision(creeper)) continue;
+				creeper.addTag(PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID()); // never turns on its own bot
 				BotInventory.remove(s.inventory, Items.CREEPER_SPAWN_EGG, 1);
 				level.addFreshEntity(creeper);
 				b.lookAt(self, s, top, 0F, 0F);

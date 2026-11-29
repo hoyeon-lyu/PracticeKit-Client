@@ -2,6 +2,9 @@ package kr.hoyeon.practicekit.bot;
 
 /** Implemented on every mannequin by MannequinMixin. */
 public interface PracticeBotHolder {
+	/** Entity tag on a creeper a bot spawned from its egg: this prefix + the bot's UUID. That creeper never targets its bot. */
+	String CREEPER_OWNER_TAG = "practicekit.owner.";
+
 	BotSettings practicekit$getSettings();
 
 	void practicekit$setSettings(BotSettings settings);
