@@ -241,6 +241,7 @@ public final class BotCommands {
 				String.format(Locale.ROOT, "%.0f %.0f %.0f", m.getX(), m.getY(), m.getZ()),
 				s.level, s.kit + (Persona.find(s.persona) != null ? " (" + Persona.find(s.persona).name() + ")" : ""),
 				String.format(Locale.ROOT, "%.1f", m.getHealth()),
+				s.food + "/20",
 				h.practicekit$getBrain().status(m, s)));
 		}
 		ctx.getSource().sendSuccess(() -> msg, false);

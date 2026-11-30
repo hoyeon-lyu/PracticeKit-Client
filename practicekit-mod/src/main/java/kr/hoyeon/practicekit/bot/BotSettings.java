@@ -88,6 +88,10 @@ public final class BotSettings {
 	/** 0..1, how cleanly it pulls off moves that can go wrong: pearl throws, water/wind landings, climbing pearls. */
 	public float precision = 0.8F;
 	public float flickBack = 0.65F; // share of big turns that overshoot and get pulled back
+	// 1.10: the food bar (see Hunger) - runtime state, saved with the bot
+	public int food = 20;
+	public float saturation = 5F;
+	public float exhaustion = 0F;
 	/** Camera targets at this level: yaw p90 (deg/s), direction changes/s, pitch p90 (AimTuner), flicks/min (BotBrain#aim); null = off. */
 	public float[] aimTargets;
 
@@ -248,6 +252,9 @@ public final class BotSettings {
 		if (utility != p.utility) o.putFloat("Utility", utility);
 		if (totemTicks != p.totemTicks) o.putInt("TotemTicks", totemTicks);
 		if (precision != p.precision) o.putFloat("Precision", precision);
+		o.putInt("Food", food);
+		o.putFloat("Saturation", saturation);
+		o.putFloat("Exhaustion", exhaustion);
 		if (followRange != p.followRange) o.putFloat("FollowRange", followRange);
 		if (targetCreative != p.targetCreative) o.putBoolean("TargetCreative", targetCreative);
 		if (canMine != p.canMine) o.putBoolean("CanMine", canMine);
@@ -301,6 +308,9 @@ public final class BotSettings {
 		s.utility = clamp(i.getFloatOr("Utility", s.utility), 0F, 1F);
 		s.totemTicks = Math.max(1, i.getIntOr("TotemTicks", s.totemTicks));
 		s.precision = clamp(i.getFloatOr("Precision", s.precision), 0F, 1F);
+		s.food = Math.max(0, Math.min(20, i.getIntOr("Food", s.food)));
+		s.saturation = clamp(i.getFloatOr("Saturation", s.saturation), 0F, 20F);
+		s.exhaustion = clamp(i.getFloatOr("Exhaustion", s.exhaustion), 0F, 40F);
 		s.followRange = clamp(i.getFloatOr("FollowRange", s.followRange), 2F, 128F);
 		s.targetCreative = i.getBooleanOr("TargetCreative", s.targetCreative);
 		s.canMine = i.getBooleanOr("CanMine", s.canMine);

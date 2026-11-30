@@ -118,6 +118,8 @@ final class MaceTactic implements Tactic {
 			self.zza = 1F;
 			self.setSprinting(true);
 			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+			// a charge that connects costs food like a player's stab (0.1 exhaustion per hit, 1.11)
+			if (t.hurtTime == t.hurtDuration - 1) Hunger.exhaust(s, 0.1F);
 			if (charge == 0 || dist < 1.5) {
 				self.stopUsingItem();
 				charge = 0;
@@ -126,14 +128,18 @@ final class MaceTactic implements Tactic {
 			return true;
 		}
 		// spear: Lunge jab to dash into range (the lunge impulse fires on every jab)
-		if (spear && lungeCooldown <= 0 && horiz > 3.2 && horiz < 7.5 && self.onGround() && s.utility >= 0.4F
+		// (1.11: like a player, only with more than 6 food - the jab's dash needs it - and it costs food: see below)
+		if (spear && lungeCooldown <= 0 && horiz > 3.2 && horiz < 7.5 && self.onGround() && s.utility >= 0.4F && s.food >= 7
 			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR))
 			&& Kits.hasEnch(self.getMainHandItem(), Enchantments.LUNGE)) {
 			PiercingWeapon pw = self.getMainHandItem().get(DataComponents.PIERCING_WEAPON);
 			if (pw != null && b.yawError(self, t) < 12F) {
 				BotBrain.stopShield(self);
 				self.setXRot(0F);
+				int lunge = Kits.enchLevel(self.getMainHandItem(), Enchantments.LUNGE);
 				pw.attack(self, EquipmentSlot.MAINHAND);
+				// vanilla Lunge: 4 exhaustion per level (players only - so the bot's food bar gets it here), and the stab 0.1
+				Hunger.exhaust(s, 4F * lunge + 0.1F);
 				b.stats.inc("lunge");
 				b.ticksSinceAttack = 0;
 				lungeCooldown = 20 - Math.round(8 * s.utility);

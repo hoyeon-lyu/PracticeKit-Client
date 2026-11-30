@@ -124,6 +124,7 @@ public final class Kits {
 		s.style = styleOf(kit);
 		s.restyle();
 		s.inventory.clear();
+		Hunger.fill(s); // a fresh kit comes with a full food bar, like the player's
 		Layout l = layout(level, kit);
 		EquipmentSlot[] armorSlots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 		for (int i = 0; i < 4; i++) bot.setItemSlot(armorSlots[i], l.armor[i].copy());
@@ -503,6 +504,15 @@ public final class Kits {
 	}
 
 	/** True when the stack carries the given enchantment (any level). */
+	/** The level of an enchantment on an item (0 when it has none). */
+	public static int enchLevel(ItemStack s, ResourceKey<Enchantment> key) {
+		var ench = s.getOrDefault(net.minecraft.core.component.DataComponents.ENCHANTMENTS, net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY);
+		for (Holder<Enchantment> h : ench.keySet()) {
+			if (h.is(key)) return ench.getLevel(h);
+		}
+		return 0;
+	}
+
 	public static boolean hasEnch(ItemStack s, ResourceKey<Enchantment> key) {
 		for (Holder<Enchantment> h : s.getOrDefault(net.minecraft.core.component.DataComponents.ENCHANTMENTS,
 			net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY).keySet()) {

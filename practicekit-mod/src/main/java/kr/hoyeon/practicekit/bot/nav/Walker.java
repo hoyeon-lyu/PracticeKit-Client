@@ -85,10 +85,21 @@ public final class Walker {
 		BlockPos feet = self.blockPosition();
 
 		// detect being stuck
+		boolean replanNow = false;
 		if (now % 20 == 0) {
-			if (pos.distanceToSqr(lastPos) < 0.25 && mining == null) stuck++;
-			else stuck = 0;
+			if (pos.distanceToSqr(lastPos) < 0.25 && mining == null) {
+				stuck++;
+				replanNow = true; // 1.11: a second without moving: plan again from where it really is (and hop)
+				if (self.onGround()) self.setJumping(true);
+			} else {
+				stuck = 0;
+			}
 			lastPos = pos;
+		}
+		// knocked off the path (a hit, a pearl, water): plan again instead of walking back to a node behind it
+		if (index < path.size()) {
+			BlockPos n = path.get(index);
+			if (sq(n.getX() + 0.5 - pos.x) + sq(n.getZ() + 0.5 - pos.z) > 9 || Math.abs(n.getY() - pos.y) > 3) replanNow = true;
 		}
 		if (stuck >= 2 && allowDig && digMode <= 0) {
 			digMode = 100;
@@ -105,7 +116,7 @@ public final class Walker {
 
 		// (re)plan
 		boolean goalMoved = plannedGoal == null || plannedGoal.distSqr(goalBlock) > 9;
-		if (goalMoved || now - plannedAt > 40 || index >= path.size()) {
+		if (goalMoved || replanNow || now - plannedAt > 40 || index >= path.size()) {
 			BlockPos clamped = clampGoal(feet, goalBlock, 40);
 			path = Nav.find(level, feet, clamped, 1.5);
 			index = path.size() > 1 ? 1 : 0;
@@ -120,6 +131,7 @@ public final class Walker {
 		}
 
 		Vec3 next;
+		boolean leap = false, climbing = false;
 		if (index < path.size()) {
 			BlockPos n = path.get(index);
 			next = Vec3.atBottomCenterOf(n);
@@ -127,18 +139,63 @@ public final class Walker {
 				index++;
 				if (index < path.size()) next = Vec3.atBottomCenterOf(path.get(index));
 			}
-			if (index < path.size() && path.get(index).getY() > feet.getY() && self.onGround()) self.setJumping(true);
+			// 1.11: cut corners - head for the farthest of the next few nodes it can walk to in a straight line
+			if (self.onGround() && !self.isInWater()) {
+				for (int k = Math.min(path.size() - 1, index + 4); k > index; k--) {
+					if (!jumpStep(k) && !jumpStep(index) && Nav.straightWalk(level, pos, path.get(k))) {
+						index = k;
+						next = Vec3.atBottomCenterOf(path.get(k));
+						break;
+					}
+				}
+			}
+			if (index < path.size()) {
+				BlockPos nb = path.get(index);
+				leap = jumpStep(index);
+				climbing = nb.getX() == feet.getX() && nb.getZ() == feet.getZ() && nb.getY() != feet.getY();
+				if (nb.getY() > feet.getY() && self.onGround()) self.setJumping(true);
+				// on a ladder with the path going up (straight up, or the exit at the top): keep climbing
+				if (self.onClimbable() && nb.getY() >= feet.getY() && (climbing || nb.getY() > feet.getY() || self.horizontalCollision)) {
+					climbing = nb.getY() > feet.getY() || climbing;
+					self.setJumping(true);
+				}
+			}
 		} else {
 			next = goal;
 		}
-		if (lookAlong) turnTo.accept(yawTo(pos, next));
+		if (lookAlong || leap) turnTo.accept(yawTo(pos, next));
 		Vec3 dir = next.subtract(pos);
-		steer(self, dir, 1F);
+		if (climbing && next.y > pos.y) {
+			// up a ladder: push toward where the climb leads (into the wall the ladder hangs on), which keeps it on
+			for (int k = index + 1; k < path.size(); k++) {
+				BlockPos q = path.get(k);
+				if (q.getX() != feet.getX() || q.getZ() != feet.getZ()) {
+					dir = Vec3.atBottomCenterOf(q).subtract(pos);
+					break;
+				}
+			}
+			steer(self, dir, 1F);
+		} else if (!climbing || dir.horizontalDistanceSqr() > 0.04) {
+			steer(self, dir, 1F);
+		}
 		if (self.horizontalCollision && self.onGround()) self.setJumping(true);
 		if (self.isInWater()) self.setJumping(next.y + 0.2 > pos.y || self.horizontalCollision);
 		boolean straight = Math.abs(Mth.wrapDegrees(yawTo(pos, next) - self.getYRot())) < 35;
-		self.setSprinting(sprint && straight && !self.isInWater());
+		self.setSprinting((sprint || leap) && straight && !self.isInWater());
+		if (leap && self.onGround()) {
+			// a gap jump: sprint to the edge and jump off it (when the ground ahead runs out)
+			Vec3 ahead = pos.add(dir.horizontal().normalize().scale(0.55));
+			if (!Nav.solid(level, BlockPos.containing(ahead.x, pos.y - 0.5, ahead.z))) self.setJumping(true);
+		}
 		return true;
+	}
+
+	/** The path's step into node i is a jump over a gap (more than one block across). */
+	private boolean jumpStep(int i) {
+		if (i <= 0 || i >= path.size()) return false;
+		BlockPos a = path.get(i - 1), b = path.get(i);
+		int dx = Math.abs(a.getX() - b.getX()), dz = Math.abs(a.getZ() - b.getZ());
+		return dx >= 2 || dz >= 2;
 	}
 
 	private static BlockPos clampGoal(BlockPos from, BlockPos to, int max) {
@@ -236,6 +293,7 @@ public final class Walker {
 			level.destroyBlockProgress(self.getId(), p, -1);
 			lastDrops = Block.getDrops(state, level, p, level.getBlockEntity(p), self, tool);
 			level.destroyBlock(p, false, self);
+			if (!tool.isEmpty()) tool.getItem().mineBlock(tool, level, state, p, self); // the tool wears, like a player's (1.10)
 			mining = null;
 			progress = 0;
 			return true;

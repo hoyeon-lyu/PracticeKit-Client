@@ -74,6 +74,26 @@ public abstract class MannequinMixin extends Avatar implements PracticeBotHolder
 		}
 	}
 
+	/**
+	 * 1.10: a practice bot's armor wears like a player's (vanilla only does this for players): the damage of every hit
+	 * is spread over the four pieces, and a helmet takes falling blocks. Public, as in 26.3 (26.2 has it protected).
+	 */
+	@Override
+	public void hurtArmor(net.minecraft.world.damagesource.DamageSource source, float damage) {
+		if (practicekit$settings != null) {
+			this.doHurtEquipment(source, damage, net.minecraft.world.entity.EquipmentSlot.FEET, net.minecraft.world.entity.EquipmentSlot.LEGS,
+				net.minecraft.world.entity.EquipmentSlot.CHEST, net.minecraft.world.entity.EquipmentSlot.HEAD);
+		} else {
+			super.hurtArmor(source, damage);
+		}
+	}
+
+	@Override
+	public void hurtHelmet(net.minecraft.world.damagesource.DamageSource source, float damage) {
+		if (practicekit$settings != null) this.doHurtEquipment(source, damage, net.minecraft.world.entity.EquipmentSlot.HEAD);
+		else super.hurtHelmet(source, damage);
+	}
+
 	/** LivingEntity#serverAiStep is empty; mannequins never override it, so this adds the bot brain. */
 	@Override
 	protected void serverAiStep() {

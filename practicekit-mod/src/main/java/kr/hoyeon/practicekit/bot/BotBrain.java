@@ -56,6 +56,9 @@ import java.util.function.Consumer;
 public final class BotBrain {
 	final Walker walker = new Walker();
 	public final BotStats stats = new BotStats();
+	/** 1.10: the food bar, and Mending with bottles o' enchanting. */
+	final Hunger hunger = new Hunger();
+	final Mending mending = new Mending();
 	final Mobility mobility = new Mobility(); // 1.9: pearl, wind charge and cobweb techniques for every kit
 	final Farming farming = new Farming();
 	private Player target;
@@ -121,9 +124,14 @@ public final class BotBrain {
 			return;
 		}
 		tickInner(self, s);
-		if (self.level() instanceof ServerLevel level && s.enabled && self.isAlive()) {
-			unstick(level, self, s);
-			voidGuard(level, self);
+		if (self.level() instanceof ServerLevel level && self.isAlive()) {
+			if (s.enabled) {
+				unstick(level, self, s);
+				voidGuard(level, self);
+			}
+			// after the moves of this tick: hunger costs (and no sprinting at 6 food or less), orbs for Mending
+			hunger.tick(level, self, s, stats);
+			mending.absorb(level, self, stats);
 		}
 	}
 
@@ -135,11 +143,6 @@ public final class BotBrain {
 		if (potionCooldown > 0) potionCooldown--;
 		if (goldenHeadCooldown > 0) goldenHeadCooldown--;
 		if (giveUpTicks > 0) giveUpTicks--;
-		// steak healing (see finishEating): one health every half second, like saturated regeneration
-		if (steakHeal > 0 && self.tickCount % 10 == 0 && self.isAlive() && self.getHealth() < self.getMaxHealth()) {
-			self.heal(1F);
-			steakHeal -= 1F;
-		}
 		self.xxa = 0F;
 		self.zza = 0F;
 		self.setJumping(false);
@@ -204,9 +207,15 @@ public final class BotBrain {
 		if (dodgeCreeper(level, self, s)) return;
 		if (retaliate(level, self, s)) return;
 		if (target == null) {
-			stopUsing(self);
-			self.setSprinting(false);
 			walker.stopMining(level, self);
+			self.setSprinting(false);
+			// nobody around: top up the food bar and mend the gear (1.10)
+			if (!eating && hungry(s, false) && hasSteak(self, s)) {
+				startEating(self, s, Items.COOKED_BEEF);
+				return;
+			}
+			if (mending.tick(level, self, s, stats, true)) return;
+			stopUsing(self);
 			return;
 		}
 
@@ -233,6 +242,11 @@ public final class BotBrain {
 			return;
 		}
 		if (heal(level, self, s, dist)) return;
+		// worn Mending gear: bottles at the feet once clear of the enemy (1.10)
+		if (mending.tick(level, self, s, stats, !inDanger(self, s, target, dist) && dist > 6.0)) {
+			retreat(self);
+			return;
+		}
 		if (escape(level, self, s, target, dist)) return;
 		if (climb(level, self, s, target, dist)) return;
 		if (buffs(level, self, s)) return;
@@ -777,7 +791,10 @@ public final class BotBrain {
 		if (!aimed) stats.inc("aim_miss");
 		if (piercing != null) {
 			if (aimed && random.nextFloat() < s.hitChance) {
+				int lunge = s.food >= 7 ? Kits.enchLevel(weapon, net.minecraft.world.item.enchantment.Enchantments.LUNGE) : 0;
 				piercing.attack(self, EquipmentSlot.MAINHAND);
+				// a stab costs food like a player's (1.11): 0.1, plus Lunge's 4 per level when it dashes (more than 6 food)
+				Hunger.exhaust(s, 0.1F + 4F * lunge);
 				stats.inc("spear_jab");
 			} else {
 				Compat.swing(self, InteractionHand.MAIN_HAND);
@@ -1043,7 +1060,7 @@ public final class BotBrain {
 			}).thenComparingDouble(q -> q.distToCenterSqr(self.position())));
 			for (int i = 0; i < Math.min(10, spots.size()); i++) {
 				Vec3 to = Vec3.atBottomCenterOf(spots.get(i)).add(0, 0.1, 0);
-				Float pitch = clearPitch(level, self, to, 1.5F, inherit);
+				Float pitch = clearPitch(level, self, to, 1.5F, inherit, true);
 				if (pitch != null && pearlAt(level, self, s, to, pitch)) {
 					stats.inc("void_pearl");
 					voidRescueCooldown = 30; // let it fly
@@ -1074,6 +1091,7 @@ public final class BotBrain {
 			}
 			BlockPos exit = nearestDryGround(level, self.blockPosition(), 4);
 			if (exit == null) exit = nearestDryGround(level, self.blockPosition(), 9);
+			if (fluidPearl(level, self, s, exit, true)) return true;
 			if (exit != null) Walker.steer(self, Vec3.atBottomCenterOf(exit).subtract(self.position()), 1F);
 			self.setJumping(true);
 			self.setSprinting(false);
@@ -1089,6 +1107,7 @@ public final class BotBrain {
 				shore = nearestDryGround(level, self.blockPosition(), 10);
 				shoreTimer = 10;
 			}
+			if (fluidPearl(level, self, s, shore, false)) return true;
 			if (shore != null) {
 				Vec3 to = Vec3.atBottomCenterOf(shore).subtract(self.position());
 				face(self, Walker.yawTo(self.position(), Vec3.atBottomCenterOf(shore)), Math.max(30F, s.turnSpeed));
@@ -1101,6 +1120,7 @@ public final class BotBrain {
 		} else {
 			shore = null;
 		}
+		if (!self.isInWater() && !self.isInLava()) fluidLimit = -1;
 		// cobweb: cut it with the sword like a player would
 		BlockPos feet = self.blockPosition();
 		BlockPos web = level.getBlockState(feet).is(net.minecraft.world.level.block.Blocks.COBWEB) ? feet
@@ -1136,6 +1156,56 @@ public final class BotBrain {
 
 	private BlockPos shore;
 	private int shoreTimer;
+	private int fluidPearlCooldown, fluidLimit = -1;
+
+	/**
+	 * Out of water or lava with a pearl (1.10) when walking out would take longer than 0.2-0.4 s (picked once per
+	 * dip): the time is the way to the nearest dry ground at swimming speed (water ~0.1 block/tick, lava ~0.04), plus
+	 * a moment to climb out when the bank is higher. The pearl is aimed by tracing its flight (with the bot's own
+	 * drift) onto the top of dry ground - the bank first, then other ground up to 12 blocks away, never next to lava.
+	 */
+	private boolean fluidPearl(ServerLevel level, Mannequin self, BotSettings s, BlockPos exit, boolean lava) {
+		if (fluidPearlCooldown > 0) {
+			fluidPearlCooldown--;
+			return false;
+		}
+		if (pearlCooldown > 20 || !BotInventory.has(s.inventory, Items.ENDER_PEARL)) return false; // vanilla: 1 s between pearls
+		if (fluidLimit < 0) fluidLimit = 4 + self.getRandom().nextInt(5); // 0.2 to 0.4 s
+		double est = Double.MAX_VALUE;
+		if (exit != null) {
+			Vec3 to = Vec3.atBottomCenterOf(exit);
+			double speed = lava ? 0.04 : self.isSprinting() ? 0.15 : 0.1;
+			est = to.subtract(self.position()).horizontalDistance() / speed + (exit.getY() > self.getY() + 0.5 ? 5 : 0);
+		}
+		if (est <= fluidLimit) return false;
+		java.util.ArrayList<BlockPos> spots = new java.util.ArrayList<>();
+		if (exit != null) spots.add(exit);
+		BlockPos from = self.blockPosition();
+		for (BlockPos p : BlockPos.betweenClosed(from.offset(-12, -2, -12), from.offset(12, 4, 12))) {
+			if (!Nav.solid(level, p.below()) || !level.getFluidState(p).isEmpty() || !level.getBlockState(p).isAir()
+				|| !level.getBlockState(p.above()).isAir() || Nav.danger(level.getBlockState(p.below()))) continue;
+			boolean nearLava = false;
+			for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+				if (level.getFluidState(p.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) nearLava = true;
+			}
+			if (!nearLava) spots.add(p.immutable());
+		}
+		spots.sort(java.util.Comparator.comparingDouble(q -> q.distToCenterSqr(self.position())));
+		int tried = 0;
+		for (BlockPos q : spots) {
+			if (++tried > 10) break;
+			Vec3 to = Vec3.atBottomCenterOf(q).add(0, 0.1, 0);
+			Float pitch = clearPitch(level, self, to, 1.5F, self.getDeltaMovement(), true);
+			if (pitch != null && pearlAt(level, self, s, to, pitch)) {
+				stats.inc(lava ? "lava_pearl" : "water_pearl");
+				fluidPearlCooldown = 40;
+				return true;
+			}
+		}
+		fluidPearlCooldown = 10;
+		stats.inc("fluid_no_pearl");
+		return false;
+	}
 
 	private static BlockPos nearestDryGround(ServerLevel level, BlockPos from, int r) {
 		BlockPos best = null;
@@ -1303,11 +1373,25 @@ public final class BotBrain {
 		List<ItemStack> tools = new ArrayList<>();
 		tools.add(ItemStack.EMPTY);
 		tools.add(self.getMainHandItem());
+		boolean pick = false, axe = false, shovel = false;
 		for (ItemStack st : s.inventory) {
 			if (st.is(ItemTags.PICKAXES) || st.is(ItemTags.AXES) || st.is(ItemTags.SHOVELS) || st.is(ItemTags.SWORDS)) tools.add(st);
 		}
+		for (ItemStack st : tools) {
+			pick |= st.is(ItemTags.PICKAXES);
+			axe |= st.is(ItemTags.AXES);
+			shovel |= st.is(ItemTags.SHOVELS);
+		}
+		// 1.11: no tool of a kind in the inventory: an iron one is taken out for it (see mineFor)
+		if (!pick) tools.add(SPARE_TOOLS.get(0));
+		if (!axe) tools.add(SPARE_TOOLS.get(1));
+		if (!shovel) tools.add(SPARE_TOOLS.get(2));
 		return tools;
 	}
+
+	/** The iron tools a stuck bot falls back on when it carries none of that kind (1.11). Never handed out as is. */
+	private static final List<ItemStack> SPARE_TOOLS = List.of(new ItemStack(Items.IRON_PICKAXE), new ItemStack(Items.IRON_AXE),
+		new ItemStack(Items.IRON_SHOVEL));
 
 	/** Looks for a way out by breaking blocks; starts it when one is worth it. Low levels misjudge sometimes. */
 	private boolean planBreakout(ServerLevel level, Mannequin self, BotSettings s, BlockPos goal) {
@@ -1343,8 +1427,18 @@ public final class BotBrain {
 		return true;
 	}
 
+	/**
+	 * Breaks a block with the best tool it has: the tool comes out of the inventory into the right hand first
+	 * (1.11: and when it has no tool of that kind, it takes out an iron one), and wears like a player's.
+	 */
 	private void mineFor(ServerLevel level, Mannequin self, BotSettings s, BlockPos p, List<ItemStack> tools) {
 		ItemStack tool = Breakout.bestTool(level, p, tools);
+		for (ItemStack w : SPARE_TOOLS) {
+			if (tool == w) {
+				BotInventory.add(s.inventory, w.copy());
+				stats.inc("spare_tool");
+			}
+		}
 		if (!tool.isEmpty()) BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> ItemStack.isSameItemSameComponents(st, tool));
 		Vec3 c = Vec3.atCenterOf(p);
 		self.setYRot(Walker.yawTo(self.position(), c));
@@ -1467,6 +1561,7 @@ public final class BotBrain {
 		float total = base + magic + bonus;
 		boolean sprintHit = self.isSprinting() && charge > 0.9F;
 		boolean hurt = t.hurtServer(level, source, total);
+		if (((PracticeBotHolder) self).practicekit$getSettings() instanceof BotSettings bs) Hunger.exhaust(bs, 0.1F); // a swing costs food, like a player's
 		if (!hurt) return;
 		float kb = EnchantmentHelper.modifyKnockback(level, weapon, t, source, (float) self.getAttributeValue(Attributes.ATTACK_KNOCKBACK)) / 2F;
 		if (sprintHit) kb += 0.5F;
@@ -1538,9 +1633,13 @@ public final class BotBrain {
 		}
 		// golden apples and steak (1.9): get out of danger first, eat once clear (potions above don't wait)
 		boolean apples = BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE);
-		boolean wantApple = self.getHealth() <= s.eatBelow && apples;
-		// steak (pot guide: "eat your steak when you have distance"): a few hearts down, apples saved for real trouble
-		boolean wantSteak = !wantApple && steakHeal <= 0 && self.getHealth() <= self.getMaxHealth() - 6F && hasSteak(self, s);
+		// 1.10: as little time eating as it can - no apple while the last one is still working (regeneration or
+		// absorption up) unless it is really low; steak only for the food bar (8 food fits, or regeneration needs it)
+		float hp = self.getHealth();
+		boolean lastApple = self.hasEffect(MobEffects.REGENERATION) || self.getAbsorptionAmount() >= 2F;
+		boolean wantApple = hp <= s.eatBelow && apples && (!lastApple || hp <= 6F);
+		// steak (pot guide: "eat your steak when you have distance")
+		boolean wantSteak = !wantApple && hungry(s, hp <= self.getMaxHealth() - 6F) && hasSteak(self, s);
 		if (!wantApple && !wantSteak) {
 			disengageTicks = 0;
 			return false;
@@ -1703,12 +1802,11 @@ public final class BotBrain {
 	 * is taken. Null when none does.
 	 */
 	private static Float clearPitch(ServerLevel level, Mannequin self, Vec3 to, float speed) {
-		return clearPitch(level, self, to, speed, Vec3.ZERO);
+		return clearPitch(level, self, to, speed, Vec3.ZERO, false);
 	}
 
 	/** Same, for a throw in the air: the pearl also carries the thrower's own motion (`inherit`). */
-	private static Float clearPitch(ServerLevel level, Mannequin self, Vec3 to, float speed, Vec3 inherit) {
-		boolean rescue = inherit != Vec3.ZERO;
+	private static Float clearPitch(ServerLevel level, Mannequin self, Vec3 to, float speed, Vec3 inherit, boolean rescue) {
 		Vec3 from = self.getEyePosition().subtract(0, 0.1, 0);
 		float yaw = Walker.yawTo(self.position(), to);
 		double fx = -Mth.sin(yaw * Mth.DEG_TO_RAD), fz = Mth.cos(yaw * Mth.DEG_TO_RAD);
@@ -1721,8 +1819,10 @@ public final class BotBrain {
 			Vec3 pos = from;
 			for (int tick = 0; tick < 100; tick++) {
 				Vec3 next = pos.add(fx * vh + ix, vy, fz * vh + iz);
-				ix *= 0.99;
-				iz *= 0.99;
+				// a pearl in water slows down hard (x0.8 a tick instead of x0.99): throws from a lake fall short
+				double drag = level.getFluidState(BlockPos.containing(pos)).is(net.minecraft.tags.FluidTags.WATER) ? 0.8 : 0.99;
+				ix *= drag;
+				iz *= drag;
 				var hit = level.clip(new net.minecraft.world.level.ClipContext(pos, next,
 					net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
 				if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) {
@@ -1741,8 +1841,8 @@ public final class BotBrain {
 					break;
 				}
 				pos = next;
-				vh *= 0.99;
-				vy = vy * 0.99 - 0.03;
+				vh *= drag;
+				vy = vy * drag - 0.03;
 				if (pos.y < to.y - 30) break;
 			}
 		}
@@ -1772,7 +1872,13 @@ public final class BotBrain {
 
 	private int disengageTicks, giveUpTicks;
 	/** Health still to come back from a steak: a mannequin has no hunger bar, so a player's saturation healing is copied. */
-	private float steakHeal;
+	/**
+	 * Worth a steak (1.10): 12 food or less (all 8 points fit), or 14 or less when hurt (back to the 18 that heals),
+	 * or 6 or less (no sprinting) - never a nearly full bar.
+	 */
+	static boolean hungry(BotSettings s, boolean hurt) {
+		return s.food <= 12 || hurt && s.food <= 14;
+	}
 
 	private static boolean hasSteak(Mannequin self, BotSettings s) {
 		return self.getOffhandItem().is(Items.COOKED_BEEF) || BotInventory.has(s.inventory, Items.COOKED_BEEF);
@@ -2052,6 +2158,7 @@ public final class BotBrain {
 		eatingHand = hand;
 		eatingFood = food;
 		eatingCount = self.getItemInHand(hand).getCount();
+		eatStart = self.tickCount;
 		self.startUsingItem(hand);
 		eating = true;
 		stats.inc(food == Items.COOKED_BEEF ? "steak" : "gapple");
@@ -2059,14 +2166,17 @@ public final class BotBrain {
 
 	private InteractionHand eatingHand = InteractionHand.MAIN_HAND;
 	private Item eatingFood = Items.GOLDEN_APPLE;
-	private int eatingCount;
+	private int eatingCount, eatStart;
 
 	private void finishEating(Mannequin self, BotSettings s) {
 		eating = false;
 		ItemStack held = self.getItemInHand(eatingHand);
 		boolean eaten = held.getCount() < eatingCount || held.isEmpty();
-		// a steak eaten in full: the saturation a player would get heals 8 health over the next seconds
-		if (eatingFood == Items.COOKED_BEEF && eaten) steakHeal = 8F;
+		// eaten in full: the food's nutrition and saturation go on the food bar (Hunger heals from there)
+		if (eaten) {
+			Hunger.eat(s, eatingFood == Items.COOKED_BEEF ? Items.COOKED_BEEF : Items.GOLDEN_APPLE);
+			stats.add("eat_ticks", Math.max(0, self.tickCount - eatStart));
+		}
 		ItemStack main = self.getMainHandItem();
 		// put leftover food back and pick the weapon up again
 		if (!main.isEmpty() && (main.is(Items.GOLDEN_APPLE) || main.is(Items.ENCHANTED_GOLDEN_APPLE) || main.is(Items.COOKED_BEEF))) {
