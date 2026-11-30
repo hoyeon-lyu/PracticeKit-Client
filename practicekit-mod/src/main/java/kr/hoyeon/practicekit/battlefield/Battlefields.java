@@ -91,10 +91,18 @@ public final class Battlefields {
 			LEVELS.clear();
 			server = null;
 		});
-		ServerTickEvents.END_SERVER_TICK.register(s -> tick());
-		ServerLivingEntityEvents.ALLOW_DEATH.register(Battlefields::allowDeath);
-		ServerLivingEntityEvents.AFTER_DEATH.register(Battlefields::afterDeath);
-		ServerPlayConnectionEvents.DISCONNECT.register((handler, s) -> onLogout(handler.getPlayer()));
+		// 1.10: every hook is guarded - a bug in a battlefield stops that match, never the server
+		ServerTickEvents.END_SERVER_TICK.register(s -> guarded("tick", Battlefields::tick));
+		ServerLivingEntityEvents.ALLOW_DEATH.register((e, source, amount) -> {
+			try {
+				return allowDeath(e, source, amount);
+			} catch (RuntimeException ex) {
+				PracticeKit.LOGGER.error("Battlefield death check failed; the death goes on as normal", ex);
+				return true;
+			}
+		});
+		ServerLivingEntityEvents.AFTER_DEATH.register((e, source) -> guarded("after death", () -> afterDeath(e, source)));
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, s) -> guarded("logout", () -> onLogout(handler.getPlayer())));
 	}
 
 	// ------------------------------------------------------------------ lookup
@@ -676,22 +684,65 @@ public final class Battlefields {
 		if (!PENDING.isEmpty()) {
 			for (UUID id : List.copyOf(PENDING)) {
 				ServerPlayer p = online(id);
-				if (p != null && p.tickCount >= 5 && !isJoined(p)) restore(p);
+				if (p != null && p.tickCount >= 5 && !isJoined(p)) {
+					try {
+						restore(p);
+					} catch (RuntimeException e) {
+						PENDING.remove(id); // don't fail on it every tick; the backup file stays for the next login
+						PracticeKit.LOGGER.error("Battlefield: restoring {} failed", p.getName().getString(), e);
+					}
+				}
 			}
 		}
-		for (Battlefield bf : ALL.values()) {
+		for (Battlefield bf : List.copyOf(ALL.values())) {
 			if (!bf.inMatch()) continue;
+			try {
+				tickMatch(bf);
+			} catch (RuntimeException e) {
+				failed(bf, e);
+			}
+		}
+	}
+
+	/** Runs a hook; an error is logged instead of taking the server down. */
+	private static void guarded(String what, Runnable r) {
+		try {
+			r.run();
+		} catch (RuntimeException e) {
+			PracticeKit.LOGGER.error("Battlefield {} failed", what, e);
+		}
+	}
+
+	/** A match hit a bug: it is stopped without a result and everyone goes back as before (1.10). */
+	private static void failed(Battlefield bf, RuntimeException e) {
+		PracticeKit.LOGGER.error("Battlefield {}: the match stopped after an error", bf.name, e);
+		List<ServerPlayer> told = new ArrayList<>();
+		for (UUID id : bf.participants()) {
+			ServerPlayer p = online(id);
+			if (p != null) told.add(p);
+		}
+		try {
+			abort(bf);
+		} catch (RuntimeException e2) {
+			PracticeKit.LOGGER.error("Battlefield {}: stopping it failed too", bf.name, e2);
+			bf.phase = Battlefield.Phase.WAITING;
+		}
+		for (ServerPlayer p : told) p.sendSystemMessage(Component.translatable("battlefield.practicekit.crashed", e.toString()));
+	}
+
+	private static void tickMatch(Battlefield bf) {
+		{
 			ServerLevel level = level(bf);
 			if (level == null) {
 				abort(bf);
-				continue;
+				return;
 			}
 			if (bf.phase == Battlefield.Phase.ENDING) {
 				if (--bf.timer <= 0) {
 					if (bf.seriesOver) finish(bf);
 					else startRound(bf);
 				}
-				continue;
+				return;
 			}
 			// somebody gone (logged out, /tp, nether portal...) loses
 			UUID gone = null;
@@ -704,7 +755,7 @@ public final class Battlefields {
 			}
 			if (gone != null) {
 				lose(bf, gone, online(gone) == null ? "battlefield.practicekit.reason.disconnect" : "battlefield.practicekit.reason.left", true);
-				continue;
+				return;
 			}
 			if (bf.natural() && bf.bot != null && bf.bot.tickCount % 20 == 0) {
 				// a natural world is too big to keep loaded: the chunks round the bot (players load their own)

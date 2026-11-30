@@ -48,7 +48,13 @@ public final class PracticeKit implements ModInitializer {
 			kr.hoyeon.practicekit.net.FakeLag.jitterMs = 0;
 		});
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
-			if (server.getTickCount() % 1200 == 0) kr.hoyeon.practicekit.bot.Learner.save();
+			if (server.getTickCount() % 1200 == 0) {
+				try {
+					kr.hoyeon.practicekit.bot.Learner.save();
+				} catch (RuntimeException e) {
+					LOGGER.error("Saving the bots' learning failed", e); // never takes the server down (1.10)
+				}
+			}
 		});
 	}
 }
