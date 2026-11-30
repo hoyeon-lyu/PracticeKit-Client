@@ -28,7 +28,7 @@ import java.util.Optional;
  */
 final class Mending {
 	/** Starts topping up when a Mending piece it wears or holds is down to this share of its durability... */
-	static final float START = 0.45F;
+	static final float START = 0.6F;
 	/** ...and keeps throwing until every one is back to this. */
 	static final float DONE = 0.95F;
 

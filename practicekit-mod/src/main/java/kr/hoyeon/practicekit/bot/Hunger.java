@@ -29,6 +29,7 @@ final class Hunger {
 	}
 
 	static void fill(BotSettings s) {
+		s.spareTools = 0; // a fresh kit (Kits.apply) - its spare tools can be taken out again
 		s.food = 20;
 		s.saturation = 5F;
 		s.exhaustion = 0F;

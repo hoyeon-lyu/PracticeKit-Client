@@ -37,6 +37,13 @@ public final class Walker {
 	/** How far (blocks) the best walking path ends from the goal: big when the goal is up a cliff it can't climb. */
 	public double pathGap;
 	public long pathGapAt = -1000;
+	/** Deepest drop it will take (BotBrain sets it from the bot's health: a long drop costs hearts). */
+	public int maxDrop = 3;
+
+	/** Where the current path ends (the closest it can walk to the goal), or null. */
+	public BlockPos pathEnd() {
+		return path.isEmpty() ? null : path.get(path.size() - 1);
+	}
 
 	public void reset() {
 		pathGap = 0;
@@ -118,7 +125,7 @@ public final class Walker {
 		boolean goalMoved = plannedGoal == null || plannedGoal.distSqr(goalBlock) > 9;
 		if (goalMoved || replanNow || now - plannedAt > 40 || index >= path.size()) {
 			BlockPos clamped = clampGoal(feet, goalBlock, 40);
-			path = Nav.find(level, feet, clamped, 1.5);
+			path = Nav.find(level, feet, clamped, 1.5, maxDrop);
 			index = path.size() > 1 ? 1 : 0;
 			BlockPos end = path.isEmpty() ? feet : path.get(path.size() - 1);
 			pathGap = Math.sqrt(end.distSqr(clamped));

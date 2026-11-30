@@ -225,7 +225,7 @@ public final class BotBrain {
 			return;
 		}
 		farming.reset();
-		walker.stopMining(level, self);
+		if (towerState == 0) walker.stopMining(level, self); // (a tower in progress may be digging)
 		pointTrackers(level, self, s);
 		aim(self, s, target);
 		if (reactionLeft > 0) {
@@ -242,13 +242,22 @@ public final class BotBrain {
 			return;
 		}
 		if (heal(level, self, s, dist)) return;
-		// worn Mending gear: bottles at the feet once clear of the enemy (1.10)
-		if (mending.tick(level, self, s, stats, !inDanger(self, s, target, dist) && dist > 6.0)) {
+		// worn Mending gear (armor first of all): bottles at the feet whenever it has a moment (1.12: mid-fight too,
+		// like players do - a few blocks of room is enough, and when the armor is nearly gone even less)
+		boolean closing = target.getKnownMovement().horizontalDistanceSqr() > 0.01
+			&& target.getKnownMovement().dot(self.position().subtract(target.position())) > 0;
+		float worn = Mending.worst(self);
+		boolean room = dist > 4.5 && !(closing && dist < 6.5) || worn < 0.25F && dist > 3.2;
+		if (mending.tick(level, self, s, stats, room)) {
 			retreat(self);
 			return;
 		}
 		if (escape(level, self, s, target, dist)) return;
+		// a long drop costs hearts: deeper the healthier it is (fall damage is the drop minus 3)
+		float hpNow = self.getHealth();
+		walker.maxDrop = hpNow >= 14F ? 8 : hpNow >= 10F ? 6 : hpNow >= 7F ? 4 : 3;
 		if (climb(level, self, s, target, dist)) return;
+		if (tower(level, self, s, target)) return;
 		if (buffs(level, self, s)) return;
 		if (mobility.tick(this, level, self, s, target, dist)) return;
 		if (tactic.tick(this, level, self, s, target, dist)) return;
@@ -890,6 +899,18 @@ public final class BotBrain {
 	/** Ticks left of a pearl back from the void in flight: once it lands, the outward momentum is dropped. */
 	private int voidPearlPending;
 
+	/** How far down the first thing to stand on (or water) is in this column (up to 16). */
+	static int dropBelow(ServerLevel level, double x, double z, int fromY) {
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+		int bx = Mth.floor(x), bz = Mth.floor(z);
+		for (int d = 0; d <= 16; d++) {
+			p.set(bx, fromY - d, bz);
+			if (!level.getFluidState(p).isEmpty()) return d;
+			if (!level.getBlockState(p).getCollisionShape(level, p).isEmpty()) return d - 1 < 0 ? 0 : d;
+		}
+		return 99;
+	}
+
 	/** No block at all in this column from `fromY` down to the bottom of the world. */
 	static boolean voidColumn(ServerLevel level, double x, double z, int fromY) {
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
@@ -931,8 +952,13 @@ public final class BotBrain {
 		dx /= len;
 		dz /= len;
 		int fromY = self.blockPosition().getY();
+		// 1.12: fighting up on something (a tree, a pillar, a ledge) with them at its own height: no stepping off
+		// into a fall deeper than 4 blocks either (the path, which may plan such a drop, isn't used up close)
+		boolean sameLevel = target != null && target.isAlive() && Math.abs(target.getY() - self.getY()) < 1.5
+			&& self.distanceTo(target) < 8 && walker.pathEnd() == null;
 		for (double ahead : new double[]{0.6, 1.4}) {
-			if (voidColumn(level, self.getX() + dx * ahead, self.getZ() + dz * ahead, fromY)) {
+			if (voidColumn(level, self.getX() + dx * ahead, self.getZ() + dz * ahead, fromY)
+				|| sameLevel && dropBelow(level, self.getX() + dx * ahead, self.getZ() + dz * ahead, fromY) > 4) {
 				self.zza = 0F;
 				self.xxa = 0F;
 				self.setSprinting(false);
@@ -1382,10 +1408,11 @@ public final class BotBrain {
 			axe |= st.is(ItemTags.AXES);
 			shovel |= st.is(ItemTags.SHOVELS);
 		}
-		// 1.11: no tool of a kind in the inventory: an iron one is taken out for it (see mineFor)
-		if (!pick) tools.add(SPARE_TOOLS.get(0));
-		if (!axe) tools.add(SPARE_TOOLS.get(1));
-		if (!shovel) tools.add(SPARE_TOOLS.get(2));
+		// 1.11: no tool of a kind in the inventory: an iron one is taken out for it (see mineFor) - once per kit
+		// and kind (1.12: items are finite; when that tool breaks, it's gone)
+		if (!pick && (s.spareTools & 1) == 0) tools.add(SPARE_TOOLS.get(0));
+		if (!axe && (s.spareTools & 2) == 0) tools.add(SPARE_TOOLS.get(1));
+		if (!shovel && (s.spareTools & 4) == 0) tools.add(SPARE_TOOLS.get(2));
 		return tools;
 	}
 
@@ -1431,11 +1458,13 @@ public final class BotBrain {
 	 * Breaks a block with the best tool it has: the tool comes out of the inventory into the right hand first
 	 * (1.11: and when it has no tool of that kind, it takes out an iron one), and wears like a player's.
 	 */
-	private void mineFor(ServerLevel level, Mannequin self, BotSettings s, BlockPos p, List<ItemStack> tools) {
+	private boolean mineFor(ServerLevel level, Mannequin self, BotSettings s, BlockPos p, List<ItemStack> tools) {
 		ItemStack tool = Breakout.bestTool(level, p, tools);
-		for (ItemStack w : SPARE_TOOLS) {
+		for (int i = 0; i < SPARE_TOOLS.size(); i++) {
+			ItemStack w = SPARE_TOOLS.get(i);
 			if (tool == w) {
 				BotInventory.add(s.inventory, w.copy());
+				s.spareTools |= 1 << i;
 				stats.inc("spare_tool");
 			}
 		}
@@ -1444,7 +1473,148 @@ public final class BotBrain {
 		self.setYRot(Walker.yawTo(self.position(), c));
 		self.setYHeadRot(self.getYRot());
 		self.setXRot((float) -(Mth.atan2(c.y - self.getEyeY(), Math.sqrt(Mth.square(c.x - self.getX()) + Mth.square(c.z - self.getZ()))) * Mth.RAD_TO_DEG));
-		if (walker.mineTick(level, self, p, self.getMainHandItem())) stats.inc("breakout_broken");
+		if (walker.mineTick(level, self, p, self.getMainHandItem())) {
+			stats.inc("breakout_broken");
+			return true;
+		}
+		return false;
+	}
+
+	// ------------------------------------------------------------------ up and down (1.12)
+
+	private int towerState, towerAge, towerCooldown, towerNeed;
+	private BlockPos towerFrom;
+
+	/** A block it can pillar with: a full, solid cube that doesn't fall (dirt, cobblestone, planks, logs...). */
+	private static boolean pillarBlock(ItemStack st) {
+		if (!(st.getItem() instanceof net.minecraft.world.item.BlockItem bi)) return false;
+		BlockState b = bi.getBlock().defaultBlockState();
+		return b.isCollisionShapeFullBlock(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+			&& !(bi.getBlock() instanceof net.minecraft.world.level.block.FallingBlock)
+			&& !b.hasBlockEntity() && !b.is(net.minecraft.world.level.block.Blocks.TNT) && !b.is(net.minecraft.world.level.block.Blocks.OBSIDIAN)
+			&& !b.is(net.minecraft.world.level.block.Blocks.RESPAWN_ANCHOR) && !b.is(net.minecraft.world.level.block.Blocks.GLOWSTONE);
+	}
+
+	private static int pillarBlocks(Mannequin self, BotSettings s) {
+		int n = pillarBlock(self.getMainHandItem()) ? self.getMainHandItem().getCount() : 0;
+		for (ItemStack st : s.inventory) if (pillarBlock(st)) n += st.getCount();
+		return n;
+	}
+
+	/**
+	 * Getting up to someone above it when no walk leads there - on a tree, a hill, the rim of a ravine (1.12, every
+	 * level: getting around is not a skill). Once it stands where the path ends (as close below them as it can
+	 * walk), it pillars up like a player: jump, place a block under its feet at the top of the jump, again, until it
+	 * is level with them - breaking leaves or anything else over its head. Blocks come from its kit (cobblestone,
+	 * planks...); when it has too few, it digs some nearby ground first (dirt, stone, logs) with its best tool, and
+	 * keeps what drops. Pearls and wind charges (climb) go first at the levels that know them.
+	 */
+	private boolean tower(ServerLevel level, Mannequin self, BotSettings s, Player t) {
+		if (towerCooldown > 0) towerCooldown--;
+		double dy = t.getY() - self.getY();
+		if (towerState == 0) {
+			if (towerCooldown > 0 || dy < 1.9 || dy > 24 || !self.onGround() || self.isInWater() || self.isInLava()) return false;
+			boolean noPath = walker.pathGap > 2.5 && level.getGameTime() - walker.pathGapAt < 60 || stuckTicks >= 40;
+			BlockPos end = walker.pathEnd();
+			boolean atEnd = end == null || Vec3.atBottomCenterOf(end).distanceTo(self.position()) < 1.6;
+			double hd = t.position().subtract(self.position()).horizontalDistance();
+			if (!noPath || !atEnd || hd > 24) return false;
+			towerNeed = (int) Math.ceil(dy - 0.2);
+			if (pillarBlocks(self, s) >= towerNeed) towerState = 2;
+			else if (Farming.mayMine(level, s)) towerState = 1;
+			else {
+				towerCooldown = 100;
+				return false;
+			}
+			towerAge = 0;
+			towerFrom = self.blockPosition();
+			stats.inc("tower_start");
+		}
+		if (++towerAge > 600 || dy < 0.6 && self.onGround() || dy > 26 || self.isInWater()) {
+			if (dy < 0.6) stats.inc("tower_done");
+			towerState = 0;
+			towerCooldown = 40;
+			walker.reset();
+			walker.stopMining(level, self);
+			return false;
+		}
+		self.setSprinting(false);
+		self.zza = 0F;
+		self.xxa = 0F;
+		BlockPos feet = self.blockPosition();
+		if (towerState == 1) {
+			// dig a few blocks of nearby ground (not the one under us, not the column we will climb)
+			if (pillarBlocks(self, s) >= towerNeed) {
+				towerState = 2;
+				walker.stopMining(level, self);
+				return true;
+			}
+			BlockPos best = null;
+			double bestD = 99;
+			for (BlockPos q : BlockPos.betweenClosed(feet.offset(-2, -1, -2), feet.offset(2, 1, 2))) {
+				if (q.getX() == feet.getX() && q.getZ() == feet.getZ()) continue;
+				BlockState st = level.getBlockState(q);
+				if (st.isAir() || !Walker.breakable(level, q) || st.getDestroySpeed(level, q) > 3F) continue;
+				Item drop = st.getBlock().asItem();
+				if (st.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK) || st.is(net.minecraft.tags.BlockTags.DIRT)) drop = Items.DIRT;
+				if (st.is(net.minecraft.world.level.block.Blocks.STONE)) drop = Items.COBBLESTONE;
+				if (!pillarBlock(new ItemStack(drop))) continue;
+				// never dig the floor next to us that we stand on the edge of, nor open a hole into lava
+				if (q.getY() < feet.getY() && Math.abs(q.getX() - feet.getX()) + Math.abs(q.getZ() - feet.getZ()) <= 1) continue;
+				double d = self.getEyePosition().distanceTo(Vec3.atCenterOf(q));
+				if (d < bestD && d <= 4.3) {
+					bestD = d;
+					best = q.immutable();
+				}
+			}
+			if (best == null) {
+				stats.inc("tower_no_blocks");
+				towerState = 0;
+				towerCooldown = 100;
+				return false;
+			}
+			if (mineFor(level, self, s, best, breakTools(self, s))) {
+				for (ItemStack d : walker.lastDrops) if (pillarBlock(d)) BotInventory.add(s.inventory, d.copy());
+				stats.inc("tower_dug");
+			}
+			return true;
+		}
+		// pillar: something over the head first (leaves, a branch): break it - the jump needs two blocks above the
+		// head (a jump peaks 1.25 up)
+		BlockPos over = Nav.solid(level, feet.above(2)) ? feet.above(2) : feet.above(3);
+		if (Nav.solid(level, over)) {
+			if (!Walker.breakable(level, over)) {
+				towerState = 0;
+				towerCooldown = 100;
+				return false;
+			}
+			mineFor(level, self, s, over, breakTools(self, s));
+			return true;
+		}
+		walker.stopMining(level, self);
+		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, BotBrain::pillarBlock)) {
+			towerState = Farming.mayMine(level, s) ? 1 : 0;
+			towerNeed = Math.max(1, (int) Math.ceil(dy - 0.2));
+			return true;
+		}
+		// stay on the middle of the block, look down, jump; place under the feet at the top of the jump
+		Vec3 c = Vec3.atBottomCenterOf(feet);
+		if (c.subtract(self.position()).horizontalDistanceSqr() > 0.02) Walker.steer(self, c.subtract(self.position()), 0.5F);
+		self.setXRot(Mth.approachDegrees(self.getXRot(), 85F, 30F));
+		if (self.onGround()) {
+			self.setJumping(true);
+			return true;
+		}
+		BlockPos spot = BlockPos.containing(self.getX(), self.getY() - 1.0, self.getZ());
+		if (self.getY() - spot.getY() >= 1.0 && level.getBlockState(spot).canBeReplaced() && Nav.solid(level, spot.below())) {
+			ItemStack held = self.getMainHandItem();
+			if (held.getItem() instanceof net.minecraft.world.item.BlockItem bi
+				&& place(level, self, spot, bi.getBlock().defaultBlockState())) {
+				held.shrink(1);
+				stats.inc("tower_block");
+			}
+		}
+		return true;
 	}
 
 	/** One tick of a break-out plan: break the next block in reach, else walk on to the next cell. */
@@ -1760,14 +1930,14 @@ public final class BotBrain {
 				climbCooldown = 60;
 				return true;
 			}
-			if (pitch == null && hd < dy + 4 && climbBacks++ < 3) {
+			// (1.12: no angle from here and a pearl catch would do it: that first, backing off only otherwise)
+			if (pitch == null && hd < dy + 4 && !canPearlCatch(level, self, s, dy, hd) && climbBacks++ < 3) {
 				climbBack = 12 + (int) Math.min(16, dy);
 				return true;
 			}
 		}
-		// 2. a pearl catch straight up when they are high above and close
-		if (s.level >= 160 && dy >= 6 && hd <= 10 && s.usePearls && BotInventory.has(s.inventory, Items.ENDER_PEARL)
-			&& BotInventory.has(s.inventory, Items.WIND_CHARGE)) {
+		// 2. a pearl catch straight up when they are high above and close (1.12: from level 120, 5 blocks up)
+		if (canPearlCatch(level, self, s, dy, hd)) {
 			boolean open = true;
 			for (int k = 2; k <= Math.min(24, dy + 8); k++) if (Nav.solid(level, self.blockPosition().above(k))) open = false;
 			if (open) {
@@ -1794,6 +1964,14 @@ public final class BotBrain {
 			return true;
 		}
 		return false;
+	}
+
+	/** A pearl catch fits: level 120+, a pearl and a wind charge, them 5+ blocks up within 12, open sky above. */
+	private boolean canPearlCatch(ServerLevel level, Mannequin self, BotSettings s, double dy, double hd) {
+		if (s.level < 120 || dy < 5 || hd > 12 || !s.usePearls || pearlCooldown > 0 || !BotInventory.has(s.inventory, Items.ENDER_PEARL)
+			|| !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		for (int k = 2; k <= Math.min(24, dy + 8); k++) if (Nav.solid(level, self.blockPosition().above(k))) return false;
+		return true;
 	}
 
 	/**

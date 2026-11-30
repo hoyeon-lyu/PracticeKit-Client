@@ -68,6 +68,7 @@ public final class Nav {
 		final ServerLevel level;
 		final Long2IntOpenHashMap cache;
 		final BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+		int maxDrop = 3;
 
 		Grid(ServerLevel level, boolean cached) {
 			this.level = level;
@@ -139,7 +140,16 @@ public final class Nav {
 
 	/** Finds a walking path from start to (near) goal. Empty when start itself is not standable. */
 	public static List<BlockPos> find(ServerLevel level, BlockPos start, BlockPos goal, double reachDist) {
+		return find(level, start, goal, reachDist, 3);
+	}
+
+	/**
+	 * maxDrop: the deepest drop onto solid ground it accepts (3 is free; every block deeper costs a heart of fall
+	 * damage, so it is used only when it saves a long way round - down from a tree, off a ledge).
+	 */
+	public static List<BlockPos> find(ServerLevel level, BlockPos start, BlockPos goal, double reachDist, int maxDrop) {
 		Grid grid = new Grid(level, true);
+		grid.maxDrop = Math.max(3, Math.min(12, maxDrop));
 		if (!grid.standable(start)) {
 			// a little lenient: the bot can be on a slab edge or half in a block
 			if (grid.standable(start.above())) start = start.above();
@@ -199,14 +209,16 @@ public final class Nav {
 			push(cur, up, cost + 0.8 + g.extra(up), goal, open, best);
 			return true;
 		}
-		// drop down: up to three blocks, or deeper into water (it breaks the fall)
+		// drop down: up to three blocks free, deeper (to maxDrop) for a heart a block, any depth into water
 		if (g.clear(side) && cost < 1.2) {
-			for (int dy = 1; dy <= 8; dy++) {
+			for (int dy = 1; dy <= Math.max(8, g.maxDrop); dy++) {
 				BlockPos down = side.below(dy);
 				if (g.is(down.above(), SOLID | DANGER) && dy > 1) break;
 				if (g.standable(down)) {
-					if (dy > 3 && !g.is(down, WATER)) break;
-					push(cur, down, cost + 0.3 * dy + g.extra(down), goal, open, best);
+					boolean wet = g.is(down, WATER);
+					if (dy > g.maxDrop && !wet) break;
+					double hurt = wet ? 0 : Math.max(0, dy - 3) * 3.0;
+					push(cur, down, cost + 0.3 * dy + hurt + g.extra(down), goal, open, best);
 					return true;
 				}
 				if (g.is(down, DANGER)) break;

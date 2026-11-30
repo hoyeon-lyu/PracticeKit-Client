@@ -92,6 +92,8 @@ public final class BotSettings {
 	public int food = 20;
 	public float saturation = 5F;
 	public float exhaustion = 0F;
+	/** Spare iron tools already taken out (bits: pickaxe, axe, shovel) - once per kit (1.12). */
+	public int spareTools;
 	/** Camera targets at this level: yaw p90 (deg/s), direction changes/s, pitch p90 (AimTuner), flicks/min (BotBrain#aim); null = off. */
 	public float[] aimTargets;
 
@@ -255,6 +257,7 @@ public final class BotSettings {
 		o.putInt("Food", food);
 		o.putFloat("Saturation", saturation);
 		o.putFloat("Exhaustion", exhaustion);
+		if (spareTools != 0) o.putInt("SpareTools", spareTools);
 		if (followRange != p.followRange) o.putFloat("FollowRange", followRange);
 		if (targetCreative != p.targetCreative) o.putBoolean("TargetCreative", targetCreative);
 		if (canMine != p.canMine) o.putBoolean("CanMine", canMine);
@@ -311,6 +314,7 @@ public final class BotSettings {
 		s.food = Math.max(0, Math.min(20, i.getIntOr("Food", s.food)));
 		s.saturation = clamp(i.getFloatOr("Saturation", s.saturation), 0F, 20F);
 		s.exhaustion = clamp(i.getFloatOr("Exhaustion", s.exhaustion), 0F, 40F);
+		s.spareTools = i.getIntOr("SpareTools", 0);
 		s.followRange = clamp(i.getFloatOr("FollowRange", s.followRange), 2F, 128F);
 		s.targetCreative = i.getBooleanOr("TargetCreative", s.targetCreative);
 		s.canMine = i.getBooleanOr("CanMine", s.canMine);
