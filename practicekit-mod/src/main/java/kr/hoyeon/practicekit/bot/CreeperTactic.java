@@ -23,7 +23,7 @@ import static kr.hoyeon.practicekit.bot.KitTactics.*;
  * Creeper (MCPVP): the kit's spawn eggs hatch creepers that are already lit (1.15, like the player's), so a creeper
  * goes on the far side of the target and the bot hits the target back into it, or one goes down right in front and
  * a sword hit sends it flying at them (launch); then it steps out of the blast (radius 3, 30-tick fuse). The kit's
- * TNT is placed burning too (1 s fuse, 1.15.1): next to a target stuck in a cobweb or cornered, then the bot gets clear.
+ * TNT is placed burning too (2 s fuse, 1.15.2): next to a target stuck in a cobweb or cornered, then the bot gets clear.
  */
 final class CreeperTactic implements Tactic {
 	private final List<net.minecraft.world.entity.monster.Creeper> mine = new ArrayList<>();
@@ -40,7 +40,7 @@ final class CreeperTactic implements Tactic {
 		if (cooldown > 0) cooldown--;
 		if (tntCooldown > 0) tntCooldown--;
 		mine.removeIf(c -> c.isRemoved() || !c.isAlive());
-		// 1.15.1: our own TNT goes off after 1 second - get clear at once (no reaction time: we lit it)
+		// 1.15.1: our own TNT goes off quickly (2 s since 1.15.2) - get clear at once (no reaction time: we lit it)
 		if (myTnt != null && myTnt.isRemoved()) myTnt = null;
 		if (myTnt != null && self.distanceTo(myTnt) < 6.5) {
 			Walker.steer(self, self.position().subtract(myTnt.position()).multiply(1, 0, 1), 1F);
@@ -132,7 +132,7 @@ final class CreeperTactic implements Tactic {
 	 * blast afterwards.
 	 */
 	private boolean placeTnt(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
-		// 1.15.1: a 1-second fuse - only from 3 blocks or more, so there is time to get out of the blast
+		// 1.15.1: a short fuse - only from 3 blocks or more, so there is time to get out of the blast
 		if (tntCooldown > 0 || b.actionCooldown > 0 || dist > 4.6 || dist < 3.0 || s.utility < 0.4F) return false;
 		if (BotInventory.count(s.inventory, Kits::isLitTnt) == 0) return false;
 		BlockPos tf = t.blockPosition();
