@@ -14,7 +14,7 @@ import net.minecraft.world.level.gameevent.GameEvent;
 /**
  * Kit items that behave differently from their vanilla selves (1.15, MCPVP Creeper): the kit's TNT goes down
  * already lit - a primed TNT appears where the block would have been placed and one TNT is used up (not in
- * creative). The kit's creeper eggs need nothing here: their entity data hatches the creeper lit.
+ * creative). 1.15.1: it goes off after 1 second (Kits.LIT_TNT_FUSE), like on PvP practice servers, not after 4. The kit's creeper eggs need nothing here: their entity data hatches the creeper lit.
  */
 public final class KitItems {
 	private KitItems() {
@@ -31,6 +31,7 @@ public final class KitItems {
 				|| !level.mayInteract(player, pos)) return InteractionResult.FAIL;
 			if (level instanceof ServerLevel server) {
 				PrimedTnt tnt = new PrimedTnt(server, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, player);
+				tnt.setFuse(Kits.LIT_TNT_FUSE);
 				server.addFreshEntity(tnt);
 				server.playSound(null, tnt.getX(), tnt.getY(), tnt.getZ(), SoundEvents.TNT_PRIMED, SoundSource.BLOCKS, 1F, 1F);
 				server.gameEvent(player, GameEvent.PRIME_FUSE, pos);

@@ -23,7 +23,7 @@ import static kr.hoyeon.practicekit.bot.KitTactics.*;
  * Creeper (MCPVP): the kit's spawn eggs hatch creepers that are already lit (1.15, like the player's), so a creeper
  * goes on the far side of the target and the bot hits the target back into it, or one goes down right in front and
  * a sword hit sends it flying at them (launch); then it steps out of the blast (radius 3, 30-tick fuse). The kit's
- * TNT is placed burning too: next to a target stuck in a cobweb or cornered, then the bot gets clear.
+ * TNT is placed burning too (1 s fuse, 1.15.1): next to a target stuck in a cobweb or cornered, then the bot gets clear.
  */
 final class CreeperTactic implements Tactic {
 	private final List<net.minecraft.world.entity.monster.Creeper> mine = new ArrayList<>();
@@ -31,6 +31,7 @@ final class CreeperTactic implements Tactic {
 	private net.minecraft.world.entity.monster.Creeper launch;
 	private int launchTicks;
 	private int tntCooldown, draw;
+	private net.minecraft.world.entity.item.PrimedTnt myTnt;
 
 	public void reset() {
 	}
@@ -39,6 +40,14 @@ final class CreeperTactic implements Tactic {
 		if (cooldown > 0) cooldown--;
 		if (tntCooldown > 0) tntCooldown--;
 		mine.removeIf(c -> c.isRemoved() || !c.isAlive());
+		// 1.15.1: our own TNT goes off after 1 second - get clear at once (no reaction time: we lit it)
+		if (myTnt != null && myTnt.isRemoved()) myTnt = null;
+		if (myTnt != null && self.distanceTo(myTnt) < 6.5) {
+			Walker.steer(self, self.position().subtract(myTnt.position()).multiply(1, 0, 1), 1F);
+			self.setSprinting(true);
+			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+			return true;
+		}
 		// a creeper we just set down for a launch: hit it at the target once it stands (creeper guide "launch")
 		if (launch != null) {
 			if (launch.isRemoved() || !launch.isAlive() || ++launchTicks > 12) {
@@ -123,7 +132,8 @@ final class CreeperTactic implements Tactic {
 	 * blast afterwards.
 	 */
 	private boolean placeTnt(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
-		if (tntCooldown > 0 || b.actionCooldown > 0 || dist > 4.6 || dist < 1.8 || s.utility < 0.4F) return false;
+		// 1.15.1: a 1-second fuse - only from 3 blocks or more, so there is time to get out of the blast
+		if (tntCooldown > 0 || b.actionCooldown > 0 || dist > 4.6 || dist < 3.0 || s.utility < 0.4F) return false;
 		if (BotInventory.count(s.inventory, Kits::isLitTnt) == 0) return false;
 		BlockPos tf = t.blockPosition();
 		boolean webbed = level.getBlockState(tf).is(net.minecraft.world.level.block.Blocks.COBWEB)
@@ -142,12 +152,14 @@ final class CreeperTactic implements Tactic {
 		Vec3 away = t.position().subtract(self.position());
 		away = new Vec3(away.x, 0, away.z).normalize();
 		for (BlockPos spot : new BlockPos[]{BlockPos.containing(t.position().add(away.scale(0.9))), tf.east(), tf.west(), tf.north(), tf.south()}) {
-			if (spot.closerThan(self.blockPosition(), 1.5) || !Nav.solid(level, spot.below())) continue;
+			if (Vec3.atBottomCenterOf(spot).distanceTo(self.position()) < 2.8 || !Nav.solid(level, spot.below())) continue;
 			if (!level.getBlockState(spot).canBeReplaced()) continue;
 			Vec3 c = Vec3.atBottomCenterOf(spot);
 			if (self.getEyePosition().distanceTo(c) > 4.8 || !BotBrain.canSee(level, self, c.add(0, 0.5, 0), spot)) continue;
 			if (BotInventory.remove(s.inventory, Kits::isLitTnt, 1) != 1) return false;
 			var tnt = new net.minecraft.world.entity.item.PrimedTnt(level, c.x, spot.getY(), c.z, self);
+			tnt.setFuse(Kits.LIT_TNT_FUSE);
+			myTnt = tnt;
 			level.addFreshEntity(tnt);
 			level.playSound(null, tnt.getX(), tnt.getY(), tnt.getZ(), SoundEvents.TNT_PRIMED, SoundSource.BLOCKS, 1F, 1F);
 			b.lookAt(self, s, c, 0F, 0F);

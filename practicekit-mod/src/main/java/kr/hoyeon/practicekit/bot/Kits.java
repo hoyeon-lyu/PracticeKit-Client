@@ -47,6 +47,11 @@ public final class Kits {
 
 	/** Tag on kit TNT: placed already lit (see KitItems). */
 	public static final String LIT_TNT_TAG = "practicekit_lit";
+	/**
+	 * 1.15.1: kit TNT explodes 1 second after it is placed (vanilla TNT: 4 s), the fuse PvP practice servers use for
+	 * creeper PvP (e.g. the G1axPracticeTNT plugin: "ignite when placed with a 1-second fuse").
+	 */
+	public static final int LIT_TNT_FUSE = 20;
 
 	static {
 		DESCRIPTIONS.put("none", "맨손");
@@ -64,7 +69,7 @@ public final class Kits {
 		// MCPVP subtiers
 		DESCRIPTIONS.put("tnt_cart", "카트 [MCPVP Cart]: 화염 무한 활, TNT 수레 11 + 상자 2개(54), 레일 64, 원목 128, 거미줄 64, 진주 64");
 		DESCRIPTIONS.put("diamond", "다이아 SMP [MCPVP Diamond SMP]: 화염 검·도끼, 거미줄 48, 진주 12, 물 4, 힘 14·신속 3·화염저항 3, 후렴과 3, 왼손 방패");
-		DESCRIPTIONS.put("creeper", "크리퍼 [MCPVP Creeper]: 사슬 갑옷, 돌 검, 불붙은 크리퍼 알 256·불붙는 TNT 32, 활·석궁·구속/고통 화살, 바람 충전 포션");
+		DESCRIPTIONS.put("creeper", "크리퍼 [MCPVP Creeper]: 사슬 갑옷, 돌 검, 불붙은 크리퍼 알 256·1초 만에 터지는 TNT 32, 활·석궁·구속/고통 화살, 바람 충전 포션");
 		DESCRIPTIONS.put("bow", "활 [MCPVP Bow]: 발사체 보호 I 철 + 무한 활·화살 1");
 		DESCRIPTIONS.put("elytra", "겉날개 [MCPVP Elytra]: 겉날개만 착용, 검·고통 화살 장전 석궁 2·화염 무한 활, 폭죽 52, 돌풍구, 토템 4, 힘 10");
 		DESCRIPTIONS.put("debuff", "디버프 [MCPVP Debuff]: 보라 가죽 갑옷, 나무 검·석궁, 투척 고통·독·구속, 마시는 치유·재생·신속, 왼손 황금 당근");
