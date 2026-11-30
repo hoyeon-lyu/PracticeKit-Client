@@ -497,7 +497,8 @@ public final class Kits {
 			case "trident" -> s.is(Items.TRIDENT) && !hasEnch(s, Enchantments.RIPTIDE);
 			case "custom" -> s.is(net.minecraft.tags.ItemTags.SWORDS) || s.is(net.minecraft.tags.ItemTags.AXES)
 				|| s.has(net.minecraft.core.component.DataComponents.PIERCING_WEAPON);
-			case "spear_mace" -> s.is(Items.NETHERITE_SPEAR);
+			// 1.13: the sword is the close-range weapon, the spear one for its reach band (see BotBrain#pickMelee)
+			case "spear_mace" -> s.is(Items.NETHERITE_SPEAR) || s.is(net.minecraft.tags.ItemTags.SWORDS);
 			case "none" -> false;
 			default -> s.is(net.minecraft.tags.ItemTags.SWORDS);
 		};

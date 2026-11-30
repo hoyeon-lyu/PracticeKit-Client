@@ -128,6 +128,7 @@ public final class BotBrain {
 			if (s.enabled) {
 				unstick(level, self, s);
 				voidGuard(level, self);
+				dripstoneGuard(level, self);
 			}
 			// after the moves of this tick: hunger costs (and no sprinting at 6 food or less), orbs for Mending
 			hunger.tick(level, self, s, stats);
@@ -501,6 +502,9 @@ public final class BotBrain {
 		ItemStack main = self.getMainHandItem();
 		if (main.is(Items.SHIELD) && self.isUsingItem()) return; // blocking with a main-hand shield right now
 		if (Kits.isPrimaryWeapon(s.weaponKit(), main)) return;
+		// a blade first when the kit has one (the spear only comes out for its reach or a dash: pickMelee)
+		if (BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> Kits.isPrimaryWeapon(s.weaponKit(), st)
+			&& (st.is(ItemTags.SWORDS) || st.is(ItemTags.AXES)))) return;
 		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> Kits.isPrimaryWeapon(s.weaponKit(), st))) {
 			// kit has no weapon: anything sword- or axe-like, else empty hand
 			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.SWORDS) || st.is(ItemTags.AXES))) {
@@ -508,6 +512,46 @@ public final class BotBrain {
 					BotInventory.add(s.inventory, main.copy());
 					self.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
 				}
+			}
+		}
+	}
+
+	/**
+	 * The melee weapon for this distance (1.13), with every melee weapon it carries in mind - sword, axe, spear:
+	 * the spear only while they stand in its reach band (out past sword reach, not inside its minimum reach), a
+	 * blade (the sword, else the axe) any closer. Switching resets the swing charge like a player's hotbar change,
+	 * and the bands overlap a little so it doesn't flicker between them. A spear dash (lunge, charge) is the
+	 * tactics' business and is not touched here.
+	 */
+	private void pickMelee(Mannequin self, BotSettings s, double reach) {
+		if (self.isUsingItem()) return;
+		ItemStack main = self.getMainHandItem();
+		boolean mainSpear = main.has(DataComponents.PIERCING_WEAPON);
+		boolean mainBlade = main.is(ItemTags.SWORDS) || main.is(ItemTags.AXES);
+		if (!mainSpear && !mainBlade) return; // a mace, a bow, a tool... the tactic in charge holds those
+		ItemStack spear = mainSpear ? main : ItemStack.EMPTY;
+		boolean sword = main.is(ItemTags.SWORDS), axe = main.is(ItemTags.AXES);
+		for (ItemStack st : s.inventory) {
+			if (spear.isEmpty() && st.has(DataComponents.PIERCING_WEAPON)) spear = st;
+			sword |= st.is(ItemTags.SWORDS);
+			axe |= st.is(ItemTags.AXES);
+		}
+		if (spear.isEmpty() || !sword && !axe) return; // one kind of melee weapon: nothing to choose
+		var range = self.getAttackRangeWith(spear);
+		double min = range.effectiveMinRange(self), max = range.effectiveMaxRange(self);
+		boolean band = mainSpear
+			? reach >= min + 0.05 && reach <= max && reach > s.reach - 0.15
+			: reach >= min + 0.25 && reach <= max - 0.1 && reach > s.reach + 0.15;
+		if (band && !mainSpear) {
+			if (BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.has(DataComponents.PIERCING_WEAPON))) {
+				ticksSinceAttack = 0;
+				stats.inc("pick_spear");
+			}
+		} else if (!band && mainSpear) {
+			boolean useSword = sword;
+			if (BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> useSword ? st.is(ItemTags.SWORDS) : st.is(ItemTags.AXES))) {
+				ticksSinceAttack = 0;
+				stats.inc("pick_blade");
 			}
 		}
 	}
@@ -530,6 +574,10 @@ public final class BotBrain {
 	 */
 	void melee(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist, boolean move) {
 		RandomSource random = self.getRandom();
+		pickMelee(self, s, reachTo(self, t));
+		// watch how the player moves up close (MoveLearner's human prior)
+		if (s.learn) MoveLearner.watch(s.style, t, self, reachTo(self, t), t.getAttackStrengthScale(0F) > 0.9F,
+			ticksSinceAttack >= cooldownTicks(self));
 		int cooldown = cooldownTicks(self);
 		int needTicks = Math.max(1, Math.round(cooldown * s.swingTiming) + swingJitter);
 		boolean ready = ticksSinceAttack >= needTicks;
@@ -572,6 +620,10 @@ public final class BotBrain {
 			boolean wantSprint = s.sprint && dist > 2.0 && !sprintResetPending && sTap <= 0;
 			if (useNav) {
 				walker.tick(level, self, t.position(), Math.max(1.0, s.reach - 0.8), wantSprint, false, false, ItemStack.EMPTY, turner(self, s));
+				if (walker.loops != seenLoops) {
+					seenLoops = walker.loops;
+					stats.inc("path_loop"); // went round in circles: that stretch is avoided and another way planned
+				}
 				self.setSprinting(wantSprint && self.isSprinting());
 			} else {
 				walker.reset();
@@ -655,6 +707,29 @@ public final class BotBrain {
 						case BAIT -> forward = ready ? 1F : (reach < s.reach + 1.0 ? -1F : 0F);
 						default -> {
 						}
+					}
+				}
+				if (!special && s.learn && sTap <= 0 && stillJump <= 0 && reach < 5) {
+					// learned footwork (MoveLearner): in a share of the plain moments, more as it learns
+					MoveLearner.Episode me = moveEpisode;
+					if (--me.timer <= 0 || me.state < 0) {
+						int st = MoveLearner.state(reach, ready, targetCharged);
+						if (me.state >= 0 && me.action >= 0) {
+							float dealt = me.targetHp - (t.getHealth() + t.getAbsorptionAmount());
+							float taken = me.selfHp - (self.getHealth() + self.getAbsorptionAmount());
+							MoveLearner.update(s.style, me.state, me.action, Mth.clamp(dealt - taken, -10F, 10F), st);
+						}
+						me.state = st;
+						me.timer = MoveLearner.DECIDE_EVERY;
+						me.targetHp = t.getHealth() + t.getAbsorptionAmount();
+						me.selfHp = self.getHealth() + self.getAbsorptionAmount();
+						me.action = random.nextFloat() < 0.25F + 0.45F * MoveLearner.confidence(s.style)
+							? MoveLearner.choose(s.style, st, s) : -1;
+						if (me.action >= 0) stats.inc("footwork_" + MoveLearner.NAMES[me.action]);
+					}
+					if (me.action >= 0) {
+						forward = MoveLearner.MOVES[me.action][0];
+						side = MoveLearner.MOVES[me.action][1] * (side != 0F ? Math.abs(side) : 1F);
 					}
 				}
 				self.zza = forward;
@@ -852,6 +927,8 @@ public final class BotBrain {
 	// ------------------------------------------------------------------ learning
 
 	final Learner.Episode episode = new Learner.Episode();
+	final MoveLearner.Episode moveEpisode = new MoveLearner.Episode();
+	private int seenLoops;
 
 	private static float hp(net.minecraft.world.entity.LivingEntity e) {
 		return Math.max(0F, e.getHealth()) + e.getAbsorptionAmount();
@@ -898,6 +975,29 @@ public final class BotBrain {
 	private int voidRescueCooldown;
 	/** Ticks left of a pearl back from the void in flight: once it lands, the outward momentum is dropped. */
 	private int voidPearlPending;
+
+	/**
+	 * No jumping over pointed dripstone (1.13): landing on an upward tip hurts far more than the fall (vanilla adds
+	 * 2.5 blocks to the fall and doubles it), so a jump - crits, sprint jumps, hops - is cancelled while there is
+	 * a tip under it or where the jump would come down (its own spot and the two blocks it is heading for).
+	 */
+	private void dripstoneGuard(ServerLevel level, Mannequin self) {
+		if (!self.onGround() || self.isInWater() || self.isInLava()) return;
+		Vec3 v = self.getDeltaMovement();
+		Vec3 dir = v.horizontalDistanceSqr() > 1e-4 ? v.horizontal().normalize() : Vec3.ZERO;
+		BlockPos feet = self.blockPosition();
+		for (double ahead : new double[]{0, 1, 2}) {
+			for (int dy = 0; dy >= -1; dy--) {
+				BlockPos p = BlockPos.containing(self.getX() + dir.x * ahead, feet.getY() + dy, self.getZ() + dir.z * ahead);
+				BlockState st = level.getBlockState(p);
+				if (st.is(net.minecraft.world.level.block.Blocks.POINTED_DRIPSTONE)
+					&& st.getValue(net.minecraft.world.level.block.PointedDripstoneBlock.TIP_DIRECTION) == net.minecraft.core.Direction.UP) {
+					self.setJumping(false);
+					return;
+				}
+			}
+		}
+	}
 
 	/** How far down the first thing to stand on (or water) is in this column (up to 16). */
 	static int dropBelow(ServerLevel level, double x, double z, int fromY) {

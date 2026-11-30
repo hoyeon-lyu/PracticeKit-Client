@@ -34,7 +34,8 @@ import java.util.PriorityQueue;
 public final class Nav {
 	public static final int MAX_NODES = 4000;
 
-	private static final int SOLID = 1, DANGER = 2, WATER = 4, CLIMB = 8, FLOOR = 16, TALL = 32, LAVA = 64, SLOW = 128, DONE = 256;
+	private static final int SOLID = 1, DANGER = 2, WATER = 4, CLIMB = 8, FLOOR = 16, TALL = 32, LAVA = 64, SLOW = 128, DONE = 256,
+		DRIP = 512;
 
 	private Nav() {
 	}
@@ -69,6 +70,7 @@ public final class Nav {
 		final Long2IntOpenHashMap cache;
 		final BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
 		int maxDrop = 3;
+		it.unimi.dsi.fastutil.longs.LongSet avoid;
 
 		Grid(ServerLevel level, boolean cached) {
 			this.level = level;
@@ -92,6 +94,7 @@ public final class Nav {
 			if (s.getFluidState().is(FluidTags.LAVA) || s.is(BlockTags.FIRE)) f |= LAVA;
 			if (s.is(BlockTags.FENCES) || s.is(BlockTags.WALLS) || s.is(BlockTags.FENCE_GATES)) f |= TALL;
 			if (s.is(Blocks.SOUL_SAND) || s.is(Blocks.HONEY_BLOCK) || s.is(Blocks.SLIME_BLOCK)) f |= SLOW;
+			if (s.is(Blocks.POINTED_DRIPSTONE)) f |= DRIP;
 			if (cache != null) cache.put(p.asLong(), f);
 			return f;
 		}
@@ -124,6 +127,8 @@ public final class Nav {
 			double c = 0;
 			if (is(p, WATER)) c += 1.6;
 			if (is(p.below(), SLOW)) c += 0.6;
+			if (is(p, DRIP) || is(p.below(), DRIP)) c += 4.0; // pointed dripstone: no stepping (or jumping) on tips
+			if (avoid != null && avoid.contains(p.asLong())) c += 6.0; // a stretch it kept going round in (Walker)
 			for (Direction d : Direction.Plane.HORIZONTAL) {
 				BlockPos n = p.relative(d);
 				if (is(n, LAVA) || is(n.below(), LAVA)) {
@@ -148,8 +153,15 @@ public final class Nav {
 	 * damage, so it is used only when it saves a long way round - down from a tree, off a ledge).
 	 */
 	public static List<BlockPos> find(ServerLevel level, BlockPos start, BlockPos goal, double reachDist, int maxDrop) {
+		return find(level, start, goal, reachDist, maxDrop, null);
+	}
+
+	/** avoid: cells to keep off if there is any other way (each costs 6 more). */
+	public static List<BlockPos> find(ServerLevel level, BlockPos start, BlockPos goal, double reachDist, int maxDrop,
+			it.unimi.dsi.fastutil.longs.LongSet avoid) {
 		Grid grid = new Grid(level, true);
 		grid.maxDrop = Math.max(3, Math.min(12, maxDrop));
+		grid.avoid = avoid;
 		if (!grid.standable(start)) {
 			// a little lenient: the bot can be on a slab edge or half in a block
 			if (grid.standable(start.above())) start = start.above();

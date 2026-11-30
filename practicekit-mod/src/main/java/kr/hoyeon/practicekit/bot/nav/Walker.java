@@ -103,6 +103,9 @@ public final class Walker {
 			}
 			lastPos = pos;
 		}
+		// 1.13: going round in circles - the same few blocks again and again without getting any closer: those
+		// blocks are kept off (cost) for a while and another way is planned
+		if (loopCheck(level, feet, goalBlock, distGoal, now)) replanNow = true;
 		// knocked off the path (a hit, a pearl, water): plan again instead of walking back to a node behind it
 		if (index < path.size()) {
 			BlockPos n = path.get(index);
@@ -125,7 +128,7 @@ public final class Walker {
 		boolean goalMoved = plannedGoal == null || plannedGoal.distSqr(goalBlock) > 9;
 		if (goalMoved || replanNow || now - plannedAt > 40 || index >= path.size()) {
 			BlockPos clamped = clampGoal(feet, goalBlock, 40);
-			path = Nav.find(level, feet, clamped, 1.5, maxDrop);
+			path = Nav.find(level, feet, clamped, 1.5, maxDrop, avoid.isEmpty() ? null : avoid.keySet());
 			index = path.size() > 1 ? 1 : 0;
 			BlockPos end = path.isEmpty() ? feet : path.get(path.size() - 1);
 			pathGap = Math.sqrt(end.distSqr(clamped));
@@ -194,6 +197,53 @@ public final class Walker {
 			Vec3 ahead = pos.add(dir.horizontal().normalize().scale(0.55));
 			if (!Nav.solid(level, BlockPos.containing(ahead.x, pos.y - 0.5, ahead.z))) self.setJumping(true);
 		}
+		return true;
+	}
+
+	// ------------------------------------------------------------------ loops (1.13)
+
+	/** Recent cells it walked into, with the time it entered them (oldest first). */
+	private final java.util.ArrayDeque<long[]> visits = new java.util.ArrayDeque<>();
+	/** Cells to keep off, and until when. */
+	private final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap avoid = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
+	private BlockPos lastCell, bestGoalPos;
+	private double bestGoalDist = Double.MAX_VALUE;
+	private long bestGoalAt;
+	public int loops;
+
+	/**
+	 * True when the walk has looped: in the last 20 seconds it entered some cell 3+ times, and hasn't got closer
+	 * to the goal for 6 seconds. The cells of that loop are then avoided for 15 seconds (twice as long on a second
+	 * loop) - so the next plan has to find another way, and gives the old one back if there is none.
+	 */
+	private boolean loopCheck(ServerLevel level, BlockPos feet, BlockPos goal, double distGoal, long now) {
+		avoid.long2LongEntrySet().removeIf(e -> e.getLongValue() < now);
+		if (bestGoalPos == null || bestGoalPos.distSqr(goal) > 16) { // a new goal (they moved off): start over
+			bestGoalPos = goal;
+			bestGoalDist = distGoal;
+			bestGoalAt = now;
+		}
+		if (distGoal < bestGoalDist - 1.0) {
+			bestGoalDist = distGoal;
+			bestGoalAt = now;
+		}
+		if (feet.equals(lastCell)) return false;
+		lastCell = feet;
+		visits.addLast(new long[]{feet.asLong(), now});
+		while (!visits.isEmpty() && visits.peekFirst()[1] < now - 400) visits.removeFirst();
+		if (now - bestGoalAt < 120 || visits.size() < 12) return false;
+		it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap n = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+		boolean looped = false;
+		for (long[] v : visits) if (n.addTo(v[0], 1) >= 2) looped = true;
+		if (!looped) return false;
+		loops++;
+		long until = now + (loops > 1 ? 600 : 300);
+		for (it.unimi.dsi.fastutil.longs.Long2IntMap.Entry e : n.long2IntEntrySet()) {
+			if (e.getIntValue() >= 2 && !BlockPos.of(e.getLongKey()).equals(feet)) avoid.put(e.getLongKey(), until);
+		}
+		visits.clear();
+		bestGoalAt = now; // give the new way a fair go
+		bestGoalDist = distGoal;
 		return true;
 	}
 

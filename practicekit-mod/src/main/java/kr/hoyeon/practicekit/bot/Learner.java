@@ -87,6 +87,7 @@ public final class Learner {
 	// ------------------------------------------------------------------ persistence
 
 	public static synchronized void load(MinecraftServer server) {
+		MoveLearner.load(server); // 1.13: the learned footwork lives next to the stances
 		TABLES.clear();
 		UPDATES.clear();
 		dirty = false;
@@ -112,6 +113,7 @@ public final class Learner {
 	}
 
 	public static synchronized void save() {
+		MoveLearner.save();
 		if (!dirty || file == null) return;
 		List<String> lines = new ArrayList<>();
 		lines.add("# PracticeKit learned stances: style state " + String.join(" ", names()));
@@ -135,6 +137,7 @@ public final class Learner {
 	}
 
 	public static synchronized void reset(String style) {
+		MoveLearner.reset(style);
 		if (style == null) {
 			TABLES.clear();
 			UPDATES.clear();
@@ -163,6 +166,7 @@ public final class Learner {
 			for (int a = 0; a < ACTIONS; a++) b.append(' ').append(Stance.values()[a]).append('=').append(pref[a]);
 			out.add(b.toString());
 		});
+		out.addAll(MoveLearner.stats());
 		return out;
 	}
 
