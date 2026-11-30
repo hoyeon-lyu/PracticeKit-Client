@@ -21,7 +21,7 @@ public final class PracticeKit implements ModInitializer {
 	public static final List<String> LEVEL_SUGGESTIONS = new ArrayList<>();
 
 	static {
-		for (int i = BotSettings.MIN_LEVEL; i <= BotSettings.MAX_LEVEL; i += 20) LEVEL_SUGGESTIONS.add(Integer.toString(i));
+		for (int i = BotSettings.MIN_LEVEL; i <= BotSettings.MAX_LEVEL; i += 50) LEVEL_SUGGESTIONS.add(Integer.toString(i));
 		LEVEL_SUGGESTIONS.addAll(List.of("easy", "normal", "hard", "veryhard", "max",
 			"lt5", "ht5", "lt4", "ht4", "lt3", "ht3", "lt2", "ht2", "lt1", "ht1"));
 	}

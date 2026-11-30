@@ -70,7 +70,7 @@ final class UhcTactic implements Tactic {
 		// "drain" - their escape water taken away with an empty bucket - from 200 / 240
 		BlockPos tf = t.blockPosition();
 		boolean webbed = level.getBlockState(tf).is(Blocks.COBWEB) || level.getBlockState(tf.above()).is(Blocks.COBWEB);
-		if (webbed && s.level >= 200 && webCooldown <= 40 && dist <= 4.5 && BotInventory.has(s.inventory, Items.COBWEB)) {
+		if (webbed && s.level >= 500 && webCooldown <= 40 && dist <= 4.5 && BotInventory.has(s.inventory, Items.COBWEB)) {
 			BlockPos top = level.getBlockState(tf.above()).is(Blocks.COBWEB) ? tf.above(2) : tf.above();
 			if (level.getBlockState(top).isAir() && BotBrain.place(level, self, top, Blocks.COBWEB.defaultBlockState())) {
 				BotInventory.remove(s.inventory, Items.COBWEB, 1);
@@ -79,7 +79,7 @@ final class UhcTactic implements Tactic {
 				return true;
 			}
 		}
-		if (s.level >= 240 && dist <= 4.5 && BotInventory.has(s.inventory, Items.BUCKET)) {
+		if (s.level >= 580 && dist <= 4.5 && BotInventory.has(s.inventory, Items.BUCKET)) {
 			for (BlockPos q : new BlockPos[]{tf, tf.above(), tf.above(2), tf.north(), tf.south(), tf.east(), tf.west()}) {
 				if (!level.getFluidState(q).is(FluidTags.WATER) || !level.getFluidState(q).isSource() || q.equals(water)) continue;
 				if (self.getEyePosition().distanceTo(Vec3.atCenterOf(q)) > 4.8) continue;

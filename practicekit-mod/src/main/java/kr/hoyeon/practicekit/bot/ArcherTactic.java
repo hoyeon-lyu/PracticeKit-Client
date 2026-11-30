@@ -60,7 +60,7 @@ final class ArcherTactic implements Tactic {
 		// bow guide: dodge an active shot - their bow is fully drawn and aimed at us, so change direction now
 		// (and keep moving afterwards: stopping after a dodge is what gets shot)
 		if (dodgeCooldown > 0) dodgeCooldown--;
-		if (s.level >= 120 && dodgeCooldown <= 0 && t.isUsingItem() && t.getUseItem().is(Items.BOW) && t.getTicksUsingItem() >= 16
+		if (s.level >= 340 && dodgeCooldown <= 0 && t.isUsingItem() && t.getUseItem().is(Items.BOW) && t.getTicksUsingItem() >= 16
 			&& self.hasLineOfSight(t) && BotSettings.tech(level.getRandom(), 0.25F + 0.5F * s.utility)) {
 			strafe = -strafe;
 			strafeTimer = 8 + level.getRandom().nextInt(7);
@@ -81,7 +81,7 @@ final class ArcherTactic implements Tactic {
 		float lat = (float) t.getKnownMovement().dot(side);
 		boolean flipped = Math.signum(lat) != Math.signum(lastLat) && Math.abs(lat) > 0.05F;
 		lastLat = lat;
-		if (draw == need && s.level >= 240 && hold == 0 && level.getRandom().nextFloat() < 0.35F) hold = 14;
+		if (draw == need && s.level >= 580 && hold == 0 && level.getRandom().nextFloat() < 0.35F) hold = 14;
 		if (hold > 0 && draw >= need) {
 			if (--hold > 0 && !flipped) return BowUse.tick(b, level, self, s, lead(t, dist), false, () -> draw++, d -> draw = d);
 			if (flipped) b.stats.inc("bow_bait");

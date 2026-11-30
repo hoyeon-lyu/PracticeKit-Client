@@ -30,6 +30,11 @@ import java.util.concurrent.ThreadLocalRandom;
  * The pick is a softmax over the learned value plus the log of the human prior, so with little experience it moves
  * like the player it watched, and with more it keeps what pays. The coded techniques (S-tap, spacing, crits, counter
  * strafe, the stance Learner) stay in charge; this only fills the plain strafing moments (BotBrain#melee).
+ * <p>
+ * 1.14, feedback: a fresh bot moves exactly as before (the coded footwork of 1.13); only after it has watched the
+ * player for a while (30 s of close fighting) does what it saw start to feed back, growing with what it watched:
+ * the player's own rhythm (how often they turn their strafe around, how often they just stand) retunes the coded
+ * strafing (see feedback), and the learned picks take a growing share of the plain moments.
  */
 public final class MoveLearner {
 	/** Footwork options: forward and sideways input held for one decision. */
@@ -44,6 +49,11 @@ public final class MoveLearner {
 	private static final Map<String, float[][]> Q = new TreeMap<>();
 	private static final Map<String, float[][]> PRIOR = new TreeMap<>();
 	private static final Map<String, long[]> COUNTS = new TreeMap<>(); // [0] watched ticks, [1] own decisions
+	/** Per style: [0] lateral samples, [1] strafe turn-arounds, [2] still ticks (the player's rhythm, 1.14). */
+	private static final Map<String, long[]> RHYTHM = new TreeMap<>();
+	private static final Map<java.util.UUID, Integer> LAST_SIDE = new java.util.HashMap<>();
+	/** Close-fight ticks to watch before any of it feeds back (30 s). */
+	static final int WARMUP = 600;
 	private static boolean dirty;
 	private static Path file;
 
@@ -67,10 +77,23 @@ public final class MoveLearner {
 		return COUNTS.computeIfAbsent(style, k -> new long[2]);
 	}
 
-	/** How much it has learned for this style: 0 (nothing) to 1 (plenty watched and tried). */
+	/** How much it has learned for this style: 0 (nothing, or still warming up) to 1 (plenty watched and tried). */
 	static synchronized float confidence(String style) {
 		long[] c = counts(style);
-		return (float) Math.min(1.0, c[0] / 3000.0 + c[1] / 1500.0);
+		if (c[0] < WARMUP) return 0F;
+		return (float) Math.min(1.0, (c[0] - WARMUP) / 3000.0 + c[1] / 1500.0);
+	}
+
+	/**
+	 * The player's rhythm to feed back into the coded strafing: {weight 0..1, ticks between strafe turn-arounds,
+	 * share of time standing still}. Weight 0 (play exactly as coded) until the warm-up is watched.
+	 */
+	static synchronized float[] feedback(String style) {
+		long[] r = RHYTHM.get(style);
+		float w = Math.min(0.8F, confidence(style));
+		if (r == null || r[0] < 200 || w <= 0F) return new float[]{0F, 0F, 0F};
+		float run = r[1] > 0 ? (float) r[0] / r[1] : 40F;
+		return new float[]{w, Math.max(4F, Math.min(60F, run)), Math.max(0F, Math.min(0.5F, (float) r[2] / r[0]))};
 	}
 
 	/** One tick of watching the player (their frame: toward the bot is forward). */
@@ -87,6 +110,14 @@ public final class MoveLearner {
 		for (int i = 0; i < ACTIONS; i++) if (MOVES[i][0] == fi && MOVES[i][1] == si) a = i;
 		prior(style)[state(reach, playerReady, botReady)][a] += 1F;
 		counts(style)[0]++;
+		// rhythm: strafe turn-arounds and standing still
+		long[] r = RHYTHM.computeIfAbsent(style, k -> new long[3]);
+		r[0]++;
+		if (si == 0 && fi == 0) r[2]++;
+		if (si != 0) {
+			Integer last = LAST_SIDE.put(p.getUUID(), si);
+			if (last != null && last != si) r[1]++;
+		}
 		dirty = true;
 	}
 
@@ -126,6 +157,7 @@ public final class MoveLearner {
 		Q.clear();
 		PRIOR.clear();
 		COUNTS.clear();
+		RHYTHM.clear();
 		dirty = false;
 		file = server.getWorldPath(LevelResource.ROOT).resolve("practicekit").resolve("movement.txt");
 		if (!Files.isRegularFile(file)) return;
@@ -134,6 +166,10 @@ public final class MoveLearner {
 				String[] p = line.trim().split("\\s+");
 				if (p.length < 3 || p[0].startsWith("#")) continue;
 				String style = p[0];
+				if (p[1].equals("r") && p.length >= 5) {
+					RHYTHM.put(style, new long[]{Long.parseLong(p[2]), Long.parseLong(p[3]), Long.parseLong(p[4])});
+					continue;
+				}
 				if (p[1].equals("n")) {
 					counts(style)[0] = Long.parseLong(p[2]);
 					if (p.length > 3) counts(style)[1] = Long.parseLong(p[3]);
@@ -158,6 +194,8 @@ public final class MoveLearner {
 		for (String style : COUNTS.keySet()) {
 			long[] c = counts(style);
 			lines.add(style + " n " + c[0] + " " + c[1]);
+			long[] r = RHYTHM.get(style);
+			if (r != null) lines.add(style + " r " + r[0] + " " + r[1] + " " + r[2]);
 			for (String kind : new String[]{"q", "p"}) {
 				float[][] t = kind.equals("q") ? q(style) : prior(style);
 				for (int st = 0; st < STATES; st++) {
@@ -179,6 +217,8 @@ public final class MoveLearner {
 	}
 
 	public static synchronized void reset(String style) {
+		if (style == null) RHYTHM.clear();
+		else RHYTHM.remove(style);
 		if (style == null) {
 			Q.clear();
 			PRIOR.clear();
@@ -201,8 +241,11 @@ public final class MoveLearner {
 			for (int st = 0; st < STATES; st++) for (int a = 0; a < ACTIONS; a++) mid[a] += prior(style)[st][a];
 			int top = 0;
 			for (int a = 1; a < ACTIONS; a++) if (mid[a] > mid[top]) top = a;
+			float[] fb = feedback(style);
 			out.add(style + " footwork: watched " + c[0] + " ticks, tried " + c[1] + ", player mostly " + NAMES[top]
-				+ String.format(Locale.ROOT, " (%.0f%%)", 100 * mid[top] / Math.max(1F, sum(mid))));
+				+ String.format(Locale.ROOT, " (%.0f%%)", 100 * mid[top] / Math.max(1F, sum(mid)))
+				+ (fb[0] > 0 ? String.format(Locale.ROOT, ", feedback %.0f%%: turns every %.0f ticks, still %.0f%%", 100 * fb[0], fb[1], 100 * fb[2])
+					: c[0] < WARMUP ? ", watching (" + c[0] + "/" + WARMUP + ")" : ""));
 		}
 		return out;
 	}

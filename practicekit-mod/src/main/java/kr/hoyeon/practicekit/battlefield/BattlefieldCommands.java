@@ -115,7 +115,7 @@ public final class BattlefieldCommands {
 					.then(Commands.argument("customkit", BoolArgumentType.bool())
 						.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
 							BoolArgumentType.getBool(ctx, "customkit"), null))
-						// the bot's level (bot battles): 0-400 or a tier name
+						// the bot's level (bot battles): 0-1000 or a tier name
 						.then(Commands.argument("botlevel", StringArgumentType.word())
 							.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
 							.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
@@ -201,7 +201,7 @@ public final class BattlefieldCommands {
 			return 0;
 		}
 		if (!checkRule(src, rounds, wins)) return 0;
-		int botLevel = 200;
+		int botLevel = 500;
 		String personaText = personaArg(ctx);
 		Persona.P persona = null;
 		if (personaText != null) {
@@ -216,6 +216,7 @@ public final class BattlefieldCommands {
 			}
 		}
 		if ("-".equals(levelText)) levelText = null; // no level given (player battles that set a seed)
+		if (persona != null && levelText == null) botLevel = persona.level(); // 1.14: the character's own level
 		if (levelText != null) {
 			if (!opp.equalsIgnoreCase("bot")) {
 				src.sendFailure(Component.translatable("battlefield.practicekit.not_bot"));

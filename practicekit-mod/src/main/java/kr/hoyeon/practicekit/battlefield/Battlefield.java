@@ -171,7 +171,9 @@ public final class Battlefield {
 			Battlefield bf = new Battlefield(name, type, UUID.fromString(t.getStringOr("Owner", "")), t.getStringOr("OwnerName", "?"),
 				opp.isEmpty() ? null : UUID.fromString(opp), t.getStringOr("OpponentName", "bot"), t.getIntOr("BotLevel", 200));
 			// saves from before the 0-400 re-division kept the bot's level on 0-100
-			if (t.getIntOr("BotLevelScale", 100) == 100) bf.botLevel = kr.hoyeon.practicekit.bot.BotSettings.from100(bf.botLevel);
+			int scale = t.getIntOr("BotLevelScale", 100);
+			if (scale == 100) bf.botLevel = kr.hoyeon.practicekit.bot.BotSettings.from100(bf.botLevel);
+			else if (scale == 400) bf.botLevel = kr.hoyeon.practicekit.bot.BotSettings.from400(bf.botLevel); // 1.9-1.13
 			String persona = t.getStringOr("Persona", "");
 			bf.persona = persona.isEmpty() ? null : persona;
 			bf.ownerWins = t.getIntOr("OwnerWins", 0);

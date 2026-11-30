@@ -18,21 +18,27 @@ import java.util.Map;
  *  - SpokeIsHere: "considered weak in PvP, relies on his exploits" -> every trick in the kit at full rate,
  *    plainer melee;
  *  - FlameFrags: the "Immortal Demon", a combat master -> faster reactions and totems, every melee technique on.
- * The level stays what the command says (a level 100 Wemmbu is still a level 100 bot); the persona only shapes
+ * 1.14: each character also has its own level, read from the same descriptions, on the 0-1000 scale - used when the
+ * command gives none, so "as Wemmbu" fights like Wemmbu would:
+ *  - FlameFrags 930: the "Immortal Demon", the combat master - past the video players (900);
+ *  - Wemmbu 860: "one of the strongest", HT1 - the top tier band;
+ *  - ParrotX2 620: "incredible aim" but "one of the weaker members" - a mid-tier fighter (LT2-HT2) with top aim;
+ *  - SpokeIsHere 460: "weak in PvP, relies on his exploits" - a low-mid tier fighter (HT3-) carried by tricks.
+ * A level given in the command still wins (a level 300 Wemmbu is a level 300 bot); the persona then only shapes
  * how that level plays. The camera of Wemmbu and FlameFrags follows the persona fights of the 1.9 study.
  */
 public final class Persona {
-	public record P(String id, String name, String kit, String note) {
+	public record P(String id, String name, String kit, String note, int level) {
 	}
 
 	private static final Map<String, P> BY_ID = new LinkedHashMap<>();
 	private static final Map<String, String> ALIASES = new LinkedHashMap<>();
 
 	static {
-		add(new P("parrotx2", "ParrotX2", "netherite", "aim"), "parrot");
-		add(new P("wemmbu", "Wemmbu", "elytra_mace", "mace"), "wemmbu");
-		add(new P("spokeishere", "SpokeIsHere", "netherite", "exploits"), "spoke");
-		add(new P("flamefrags", "FlameFrags", "netherite", "combat"), "flame");
+		add(new P("parrotx2", "ParrotX2", "netherite", "aim", 620), "parrot");
+		add(new P("wemmbu", "Wemmbu", "elytra_mace", "mace", 860), "wemmbu");
+		add(new P("spokeishere", "SpokeIsHere", "netherite", "exploits", 460), "spoke");
+		add(new P("flamefrags", "FlameFrags", "netherite", "combat", 930), "flame");
 	}
 
 	private static void add(P p, String alias) {

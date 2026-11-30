@@ -61,7 +61,7 @@ final class CreeperTactic implements Tactic {
 			}
 		}
 		// rebound: their creeper is next to us, between us and them - send it back (creeper guide), from 200
-		if (s.level >= 200 && b.ticksSinceAttack >= BotBrain.cooldownTicks(self)) {
+		if (s.level >= 500 && b.ticksSinceAttack >= BotBrain.cooldownTicks(self)) {
 			for (var c : level.getEntitiesOfClass(net.minecraft.world.entity.monster.Creeper.class, self.getBoundingBox().inflate(3.0))) {
 				if (mine.contains(c) || c.entityTags().contains(PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID())) continue;
 				Vec3 toC = c.position().subtract(self.position()), toT = t.position().subtract(self.position());
@@ -75,7 +75,7 @@ final class CreeperTactic implements Tactic {
 		boolean eggs = BotInventory.has(s.inventory, Items.CREEPER_SPAWN_EGG);
 		if (!eggs || cooldown > 0 || b.actionCooldown > 0 || !self.hasLineOfSight(t)) return false;
 		// launch: a lit creeper right in front, then a sword hit sends it flying at them (from 120)
-		if (s.level >= 120 && dist > 4.5 && dist < 8 && t.onGround() && flintFor(self, s) && BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility)) {
+		if (s.level >= 340 && dist > 4.5 && dist < 8 && t.onGround() && flintFor(self, s) && BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility)) {
 			Vec3 toward = t.position().subtract(self.position());
 			toward = new Vec3(toward.x, 0, toward.z).normalize();
 			BlockPos spot = BlockPos.containing(self.position().add(toward.scale(1.3)));

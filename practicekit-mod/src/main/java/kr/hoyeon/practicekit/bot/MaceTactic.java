@@ -242,7 +242,7 @@ final class MaceTactic implements Tactic {
 		if (!boosted && (catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !self.hasLineOfSight(t)
 			|| !BotInventory.has(s.inventory, Items.ENDER_PEARL) || BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) < 2
 			|| Nav.solid(level, self.blockPosition().above(2)))) return false;
-		if (!boosted && s.level >= 240 && horiz < 6.5 && BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) >= 3
+		if (!boosted && s.level >= 580 && horiz < 6.5 && BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) >= 3
 			&& level.getRandom().nextFloat() < 0.5F) {
 			boolean open = true;
 			for (int dy = 3; dy <= 14; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) open = false;

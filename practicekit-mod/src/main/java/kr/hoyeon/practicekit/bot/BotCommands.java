@@ -25,7 +25,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * /practicebot spawn [count 1-100] [level 0-400 | easy|normal|hard|veryhard|max | lt5..ht1] [kit] [skin | as <Name>]
+ * /practicebot spawn [count 1-100] [level 0-1000 | easy|normal|hard|veryhard|pro|max | lt5..ht1] [kit] [skin | as <Name>]
+ *   (with "as <Name>" and no level, the character's own level: see Persona)
  * /practicebot spawn [count [level [kit]]] as <ParrotX2|Wemmbu|SpokeIsHere|FlameFrags>  (Unstable SMP, see Persona)
  * /bot ... is the same command.
  * /practicebot kits | list | clear | skins | stats [reset] | learning ...
@@ -41,7 +42,7 @@ public final class BotCommands {
 			.suggests((c, b) -> SharedSuggestionProvider.suggest(Persona.names(), b))
 			.executes(ctx -> {
 				int count = part >= 1 ? IntegerArgumentType.getInteger(ctx, "count") : 1;
-				String level = part >= 2 ? StringArgumentType.getString(ctx, "level") : "normal";
+				String level = part >= 2 ? StringArgumentType.getString(ctx, "level") : null; // none: the character's own
 				String kit = part >= 3 ? StringArgumentType.getString(ctx, "kit") : null;
 				return spawnAs(ctx, count, level, kit, StringArgumentType.getString(ctx, "persona"));
 			}));
@@ -137,7 +138,7 @@ public final class BotCommands {
 			ctx.getSource().sendFailure(Component.translatable("command.practicekit.unknown_persona", personaText, String.join(", ", Persona.names())));
 			return 0;
 		}
-		return spawn(ctx, count, levelText, kitText != null ? kitText : p.kit(), p.name(), p);
+		return spawn(ctx, count, levelText != null ? levelText : Integer.toString(p.level()), kitText != null ? kitText : p.kit(), p.name(), p);
 	}
 
 	private static List<Mannequin> bots(ServerLevel level) {

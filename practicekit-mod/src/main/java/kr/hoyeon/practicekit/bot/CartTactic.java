@@ -53,12 +53,12 @@ final class CartTactic implements Tactic {
 		}
 
 		// block cart (cart guide): someone else's cart is set up next to us - a block between us takes the blast
-		if (s.level >= 200 && b.actionCooldown <= 0 && blockCart(b, level, self, s)) return true;
+		if (s.level >= 500 && b.actionCooldown <= 0 && blockCart(b, level, self, s)) return true;
 
 		BlockPos spot = t.blockPosition();
 		// double cart (cart guide): a cart threw them up; the next cart goes where they come down
 		boolean landing = false;
-		if (s.level >= 280 && !t.onGround() && t.getKnownMovement().y < 0.1 && t.getY() - self.getY() > 1.5 && dist < 6) {
+		if (s.level >= 660 && !t.onGround() && t.getKnownMovement().y < 0.1 && t.getY() - self.getY() > 1.5 && dist < 6) {
 			BlockPos land = landingSpot(level, t);
 			if (land != null) {
 				spot = land;

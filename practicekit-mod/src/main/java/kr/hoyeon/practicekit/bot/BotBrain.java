@@ -89,11 +89,11 @@ public final class BotBrain {
 	private KitTactics.Tactic tactic;
 	private int sTap;
 	private int lastHurtTime;
-	// 1.9 study techniques (sword guides, tier 1 / 2 lectures); levels on the 0-400 scale
+	// 1.9 study techniques (sword guides, tier 1 / 2 lectures); levels on the 0-1000 scale (1.14: old x2 + 100)
 	// (each 20 levels sooner since the "a little more technique" pass)
-	static final int LV_SHIELD_FLASH = 100, LV_PUNISH_HEAL = 100, LV_AD_FLIP = 120, LV_KB_HOLD = 140, LV_MOMENTUM_BREAK = 140,
-			LV_HIT_THEN_GAP = 160, LV_S_HOLD = 180, LV_SHIELD_WINDOW = 180, LV_DOUBLE_CRIT = 200, LV_STANDING_CRIT = 220,
-			LV_DELAY_HIT = 240;
+	static final int LV_SHIELD_FLASH = 300, LV_PUNISH_HEAL = 300, LV_AD_FLIP = 340, LV_KB_HOLD = 380, LV_MOMENTUM_BREAK = 380,
+			LV_HIT_THEN_GAP = 420, LV_S_HOLD = 460, LV_SHIELD_WINDOW = 460, LV_DOUBLE_CRIT = 500, LV_STANDING_CRIT = 540,
+			LV_DELAY_HIT = 580;
 	private int stillJump;                  // ticks of a straight-up crit jump (no forward drift)
 	private int doubleCritArm, standingCritArm, kbHoldTicks, delayLeft, sHoldCooldown, momentumBreak, jrCheck;
 	private boolean jrWasGround, healDeferred, delayedThisSwing;
@@ -176,7 +176,7 @@ public final class BotBrain {
 
 		if (eating) {
 			// the enemy is back in reach early in the bite: stop and fight (from level 120; a nearly finished bite goes on)
-			if (self.isUsingItem() && target != null && s.level >= 120 && self.getTicksUsingItem() < 16
+			if (self.isUsingItem() && target != null && s.level >= 340 && self.getTicksUsingItem() < 16
 				&& !"crystal".equals(s.style) && reachTo(self, target) < s.reach + 0.5 && target.getAttackStrengthScale(0F) > 0.8F) {
 				cancelEating(self, s);
 				disengageTicks = 0;
@@ -676,9 +676,22 @@ public final class BotBrain {
 							strafeDir = random.nextBoolean() ? 1F : -1F;
 							// top players change direction about 3 times a second (2026 study): shorter runs up top
 							int span = Math.max(8, Math.round(28 - 18 * BotSettings.elite(s.level)));
-							strafeTimer = 6 + random.nextInt(span);
+							// 1.14 feedback: once it has watched this player long enough, their rhythm pulls the runs
+							// (and the share of standing still) toward their own
+							float[] fb = s.learn ? MoveLearner.feedback(s.style) : new float[]{0F, 0F, 0F};
+							float meanRun = 6 + span / 2F, still = 0.12F;
+							// 1.14 community study: up top the runs and the pauses follow the clips of this kit's players
+							KitProfile.P kp = KitProfile.of(s.kit, s.style);
+							float el = BotSettings.elite(s.level);
+							meanRun += (kp.strafeRun() - meanRun) * el;
+							still += (0.12F * kp.calm() / 0.5F - still) * el;
+							if (fb[0] > 0) {
+								meanRun = (1 - fb[0]) * meanRun + fb[0] * fb[1];
+								still = (1 - fb[0]) * still + fb[0] * fb[2];
+							}
+							strafeTimer = Math.max(3, Math.round(meanRun * (0.5F + random.nextFloat())));
 							// uneven like a real player: speeds vary and now and then they just stand still
-							strafeMag = random.nextFloat() < 0.12F ? 0F : 0.5F + 0.5F * random.nextFloat();
+							strafeMag = random.nextFloat() < still ? 0F : 0.5F + 0.5F * random.nextFloat();
 						}
 						side = strafeDir * strafeMag;
 					}
@@ -723,8 +736,9 @@ public final class BotBrain {
 						me.timer = MoveLearner.DECIDE_EVERY;
 						me.targetHp = t.getHealth() + t.getAbsorptionAmount();
 						me.selfHp = self.getHealth() + self.getAbsorptionAmount();
-						me.action = random.nextFloat() < 0.25F + 0.45F * MoveLearner.confidence(s.style)
-							? MoveLearner.choose(s.style, st, s) : -1;
+						// none at all while it is still watching (the 1.13 footwork as it was), then a growing share
+						float conf = MoveLearner.confidence(s.style);
+						me.action = conf > 0F && random.nextFloat() < 0.15F + 0.55F * conf ? MoveLearner.choose(s.style, st, s) : -1;
 						if (me.action >= 0) stats.inc("footwork_" + MoveLearner.NAMES[me.action]);
 					}
 					if (me.action >= 0) {
@@ -841,7 +855,7 @@ public final class BotBrain {
 		double weaponReach = piercing != null ? self.getAttackRangeWith(weapon).effectiveMaxRange(self) : s.reach;
 		// spear reach swap (spear guides): the sword's hit with the spear's 4.5-block reach, swapping on the click
 		boolean reachSwap = false;
-		if (piercing == null && s.level >= 160 && ready && reach > s.reach && reach <= 4.4 && "spear_mace".equals(s.style)
+		if (piercing == null && s.level >= 420 && ready && reach > s.reach && reach <= 4.4 && "spear_mace".equals(s.style)
 			&& (BotInventory.has(s.inventory, Items.NETHERITE_SPEAR) || self.getOffhandItem().is(Items.NETHERITE_SPEAR))) {
 			weaponReach = 4.5;
 			reachSwap = true;
@@ -1136,11 +1150,11 @@ public final class BotBrain {
 				return true;
 			}
 		}
-		if (s.level >= 60 && ticks <= 2.5 && h <= 4.5 && mobility.windLanding(this, level, self, s, groundTop)) {
+		if (s.level >= 220 && ticks <= 2.5 && h <= 4.5 && mobility.windLanding(this, level, self, s, groundTop)) {
 			fallDecided = false;
 			return true;
 		}
-		if (s.level >= 100 && h <= 24 && h > 3 && pearlCooldown <= 0 && BotInventory.has(s.inventory, Items.ENDER_PEARL)
+		if (s.level >= 300 && h <= 24 && h > 3 && pearlCooldown <= 0 && BotInventory.has(s.inventory, Items.ENDER_PEARL)
 			&& !BotInventory.has(s.inventory, Items.WATER_BUCKET) && !BotInventory.has(s.inventory, Items.WIND_CHARGE)) {
 			// a pearl thrown straight down lands at once; the teleport resets the fall
 			ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
@@ -2017,7 +2031,7 @@ public final class BotBrain {
 			climbCooldown = 0;
 		}
 		double dy = t.getY() - self.getY();
-		if (climbCooldown > 0 || s.level < 60 || dy < 2.5 || hd > 28 || !self.onGround() || !t.onGround()) return false;
+		if (climbCooldown > 0 || s.level < 220 || dy < 2.5 || hd > 28 || !self.onGround() || !t.onGround()) return false;
 		boolean noPath = walker.pathGap > 2.5 && level.getGameTime() - walker.pathGapAt < 60;
 		if (!noPath && stuckTicks < 40) return false;
 		climbCooldown = 30;
@@ -2058,7 +2072,7 @@ public final class BotBrain {
 			}
 		}
 		// 3. a wind jump onto ledges up to about 7 blocks
-		if (s.level >= 80 && dy <= 7.5 && hd <= 8 && mobility.windJump(this, level, self, s)) {
+		if (s.level >= 260 && dy <= 7.5 && hd <= 8 && mobility.windJump(this, level, self, s)) {
 			climbAir = 30;
 			climbCooldown = 40;
 			return true;
@@ -2068,7 +2082,7 @@ public final class BotBrain {
 
 	/** A pearl catch fits: level 120+, a pearl and a wind charge, them 5+ blocks up within 12, open sky above. */
 	private boolean canPearlCatch(ServerLevel level, Mannequin self, BotSettings s, double dy, double hd) {
-		if (s.level < 120 || dy < 5 || hd > 12 || !s.usePearls || pearlCooldown > 0 || !BotInventory.has(s.inventory, Items.ENDER_PEARL)
+		if (s.level < 340 || dy < 5 || hd > 12 || !s.usePearls || pearlCooldown > 0 || !BotInventory.has(s.inventory, Items.ENDER_PEARL)
 			|| !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
 		for (int k = 2; k <= Math.min(24, dy + 8); k++) if (Nav.solid(level, self.blockPosition().above(k))) return false;
 		return true;
@@ -2194,7 +2208,7 @@ public final class BotBrain {
 		stats.inc("disengage_ticks");
 		if (dist < 6 && pearlAway(level, self, s, t)) return true;
 		if (dist < 3.5 && mobility.escapeBurst(this, level, self, s, t)) return true;
-		if (dist < 4.5 && actionCooldown <= 0 && s.level >= 80 && mobility.bubble(this, level, self, s, t)) {
+		if (dist < 4.5 && actionCooldown <= 0 && s.level >= 260 && mobility.bubble(this, level, self, s, t)) {
 			actionCooldown = Math.max(4, s.actionDelay * 2);
 			return true;
 		}
@@ -2217,7 +2231,7 @@ public final class BotBrain {
 		self.zza = 1F;
 		self.xxa = 0F;
 		self.setSprinting(s.sprint);
-		if (self.onGround() && (self.horizontalCollision || s.level >= 120)) self.setJumping(true); // sprint-jumping is faster
+		if (self.onGround() && (self.horizontalCollision || s.level >= 340)) self.setJumping(true); // sprint-jumping is faster
 		return true;
 	}
 

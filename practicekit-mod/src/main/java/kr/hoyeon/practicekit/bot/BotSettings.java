@@ -14,53 +14,72 @@ import java.util.Map;
  * so it can be read and changed with /data, e.g.
  *   /data merge entity @n[type=mannequin] {PracticeBot:{Level:8}}
  *   /data modify entity @n[type=mannequin] PracticeBot.Reach set value 3.0f
- * Level (0-400, 1.9: re-divided from 0-100) sets every combat value at once. Values equal to the level's preset are not written,
+ * Level (0-1000, 1.14: finer and wider than the 0-400 of 1.9 - old level L is now 100 + 2L, so 100-900 is the
+ * old range, 0-100 is weaker than anything before and 900-1000 stronger) sets every combat value at once. Values equal to the level's preset are not written,
  * so changing only Level re-applies the preset while keeping any value you set yourself.
  * Made by Claude (Anthropic) for hoyeon-lyu.
  */
 public final class BotSettings {
 	public static final String TAG = "PracticeBot";
-	public static final int MIN_LEVEL = 0, MAX_LEVEL = 400;
+	public static final int MIN_LEVEL = 0, MAX_LEVEL = 1000;
+	/** Where the 0-400 scale of 1.9-1.13 sits now: its 0 is 100, its 400 is 900. */
+	public static final int OLD_BOTTOM = 100, OLD_TOP = 900;
 	/**
-	 * Word aliases. 0 sits between easy and normal, 400 is the strongest players of the 1.9 video study. The ten
-	 * tier names map to ten bands of 40 (LT5 0-39 ... LT1 320-359, HT1 360-400), the way tier lists rank players.
+	 * Word aliases. 100 sits between easy and normal (the old 0), 900 is the strongest players of the 1.9 video
+	 * study (the old 400), 1000 is past them. The ten tier names map to ten bands of 80 from 100 (LT5 100-179 ...
+	 * LT1 740-819, HT1 820-900), the way tier lists rank players.
 	 */
 	public static final Map<String, Integer> LEVEL_NAMES = Map.ofEntries(
-		Map.entry("beginner", 0), Map.entry("easy", 0), Map.entry("normal", 80), Map.entry("hard", 200),
-		Map.entry("veryhard", 320), Map.entry("expert", 320), Map.entry("max", 400),
-		Map.entry("lt5", 0), Map.entry("ht5", 40), Map.entry("lt4", 80), Map.entry("ht4", 120), Map.entry("lt3", 160),
-		Map.entry("ht3", 200), Map.entry("lt2", 240), Map.entry("ht2", 280), Map.entry("lt1", 320), Map.entry("ht1", 380));
+		Map.entry("beginner", 0), Map.entry("easy", 60), Map.entry("normal", 260), Map.entry("hard", 500),
+		Map.entry("veryhard", 740), Map.entry("expert", 740), Map.entry("pro", 900), Map.entry("max", 1000),
+		Map.entry("lt5", 100), Map.entry("ht5", 180), Map.entry("lt4", 260), Map.entry("ht4", 340), Map.entry("lt3", 420),
+		Map.entry("ht3", 500), Map.entry("lt2", 580), Map.entry("ht2", 660), Map.entry("lt1", 740), Map.entry("ht1", 860));
 
-	/** 0 below level 320, rising to 1 at level 400: the extra edge of the top band (1.9). */
+	/** 0 below level 740, rising to 1 at level 900: the extra edge of the top band (1.9's 320-400). */
 	public static float elite(int lv) {
-		return Math.max(0F, Math.min(1F, (lv - 320) / 80F));
+		return Math.max(0F, Math.min(1F, (lv - 740) / 160F));
 	}
 
 	/**
-	 * Skill fraction for a level: 0.05 at level 0, 1.0 at level 400. (1.9: was 0.25 at 0 - the bottom is much easier
-	 * now, so level 0 and level 400 are far apart: a real beginner against the players of the video study.)
+	 * Skill fraction for a level: 0.05 at level 100 (the old 0), 1.0 at level 900 (the old 400), held there below
+	 * and above - the ends past them are pushed further by below()/beyond() in applyLevel.
 	 */
 	public static float skill(int lv) {
-		return 0.05F + 0.95F * Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv)) / (float) MAX_LEVEL;
+		return 0.05F + 0.95F * frac(lv);
 	}
 
-	/** Level as a 0..1 fraction of the scale. */
+	/** Level as a 0..1 fraction of the old range (100 = 0, 900 = 1), held at the ends. */
 	public static float frac(int lv) {
-		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv)) / (float) MAX_LEVEL;
+		return Math.max(0F, Math.min(1F, (lv - OLD_BOTTOM) / (float) (OLD_TOP - OLD_BOTTOM)));
 	}
 
-	/** A level saved on the 1-20 scale (1.2-1.4) mapped to the same skill on 0-400. */
+	/** How far below the old range a level is: 0 from 100 up, 1 at level 0 (1.14). */
+	public static float below(int lv) {
+		return Math.max(0F, Math.min(1F, (OLD_BOTTOM - lv) / (float) OLD_BOTTOM));
+	}
+
+	/** How far above the old range a level is: 0 up to 900, 1 at level 1000 (1.14). */
+	public static float beyond(int lv) {
+		return Math.max(0F, Math.min(1F, (lv - OLD_TOP) / (float) (MAX_LEVEL - OLD_TOP)));
+	}
+
+	/** A level of the 0-400 scale (1.9-1.13) on the 0-1000 one. */
+	public static int from400(int old) {
+		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, OLD_BOTTOM + 2 * Math.max(0, Math.min(400, old))));
+	}
+
+	/** A level saved on the 1-20 scale (1.2-1.4) mapped to the same skill on 0-1000. */
 	public static int fromOldLevel(int old) {
 		float t = (Math.max(1, Math.min(20, old)) - 1) / 19F;
-		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.round((t - 0.05F) / 0.95F * MAX_LEVEL)));
+		return from400(Math.max(0, Math.min(400, Math.round((t - 0.05F) / 0.95F * 400))));
 	}
 
-	/** A level saved on the 0-100 scale (1.5 - 1.9 before the re-division) mapped to the same skill on 0-400. */
+	/** A level saved on the 0-100 scale (1.5 - 1.9 before the re-division) mapped to the same skill on 0-1000. */
 	public static int from100(int old) {
-		return Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, old * 4));
+		return from400(old * 4);
 	}
 
-	public int level = 40;
+	public int level = 180;
 	public String kit = "diamond";
 	/** Fighting style (which tactic runs): the kit id, or inferred from the items for a saved "custom:" kit. */
 	public String style = "diamond";
@@ -156,7 +175,7 @@ public final class BotSettings {
 		applyLevel(level);
 	}
 
-	/** "0".."400" or a word alias; returns -1 when it is neither. */
+	/** "0".."1000" or a word alias; returns -1 when it is neither. */
 	public static int parseLevel(String text) {
 		if (text == null) return -1;
 		String t = text.toLowerCase(Locale.ROOT);
@@ -170,19 +189,20 @@ public final class BotSettings {
 	}
 
 	/**
-	 * Level curve (1.5, re-divided to 0-400 in 1.9): t = skill(level), 0.25 at level 0 (between easy and normal)
-	 * to 1.0 at level 400 (the tier-1 players of the 2026 video study). Continuous values scale with t;
-	 * techniques unlock by tier band; the style's video profile (KitProfile) sets the top end per kit.
+	 * Level curve (1.5, re-divided to 0-400 in 1.9, stretched to 0-1000 in 1.14): t = skill(level) runs from level
+	 * 100 (the old 0, between easy and normal) to level 900 (the old 400, the tier-1 players of the 2026 video study)
+	 * in steps twice as fine as before; below() and beyond() carry it on down to 0 and up to 1000. Continuous values
+	 * scale with t; techniques unlock by tier band; the style's video profile (KitProfile) sets the top end per kit.
 	 */
 	public void applyLevel(int lv) {
 		lv = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv));
 		this.level = lv;
 		float t = skill(lv);
-		// 1.9: the top band (320-400) gets an extra push toward the tier-1 players of the 2026 video study
+		// 1.9: the top band (now 740-900) gets an extra push toward the tier-1 players of the 2026 video study
 		// (yaw p99 ~355 deg/s, ~20 flicks/min, ~3 direction changes/s), which Lv100 fell short of
 		float e = elite(lv);
 		// 1.9: the low end goes well below the old one (level 0: 2.6 reach, 62% clean clicks, 400 ms reactions,
-		// 7.6 degrees of wobble, early swings, few tricks); level 400 is unchanged
+		// 7.6 degrees of wobble, early swings, few tricks); level 400 is unchanged (now levels 100 and 900)
 		this.reach = round2(2.6F + 0.4F * t);
 		this.hitChance = round2(0.60F + 0.36F * t + 0.025F * e); // clean clicks; never 100% (1.6): 98.5% at 400
 		this.turnSpeed = round2(30F + 50F * t + 15F * e); // max deg/tick: 42 at 0 .. 95 (1900 deg/s) at 400
@@ -201,18 +221,33 @@ public final class BotSettings {
 		// 1.9: unlocked earlier (a level 200 bot fought like a beginner with pearls and wind charges); the pearl,
 		// wind charge and cobweb techniques in Mobility unlock at 100-220, all of them by 220
 		// (1.9 later: each one 20 levels sooner again, so they show up a little more)
-		this.jumpReset = lv >= 30;
-		this.axeSwap = lv >= 50;
-		this.dodge = lv >= 70;
-		this.usePearls = lv >= 70;
-		this.spacing = lv >= 80;
-		this.hitSelect = lv >= 120;
-		this.blockOff = lv >= 160;
+		// (1.14: on the 0-1000 scale, old gate x2 + 100)
+		this.jumpReset = lv >= 160;
+		this.axeSwap = lv >= 200;
+		this.dodge = lv >= 240;
+		this.usePearls = lv >= 240;
+		this.spacing = lv >= 260;
+		this.hitSelect = lv >= 340;
+		this.blockOff = lv >= 420;
 		this.eatBelow = round2(6F + 8F * t);
 		this.actionDelay = Math.max(2, Math.round(7 - 5 * t)); // 2 ticks = 10 actions/s, about the fastest humans click
 		this.utility = round2(0.25F + 0.75F * t);
 		// mistakes happen at every level, less often the higher it is: 40% clean at 0, 98% at 400
 		this.precision = round2(0.4F + 0.58F * frac(lv));
+		// 1.14: past the old ends. Under 100 a real first-timer (shorter reach, many missed clicks, half-second
+		// reactions, a lot of wobble, slow hands, few tricks, many mistakes); over 900 past the video players
+		// (one-tick reactions, 99.5% clean clicks, almost no wobble, faster hands, hardly a mistake)
+		float lo = below(lv), hi = beyond(lv);
+		this.reach = round2(Math.min(3.0F, reach - 0.2F * lo));
+		this.hitChance = round2(Math.min(0.995F, hitChance - 0.14F * lo + 0.01F * hi));
+		this.turnSpeed = round2(turnSpeed - 12F * lo + 15F * hi);
+		this.reactionTicks = Math.max(1, Math.round(reactionTicks + 3F * lo - 1F * hi));
+		this.aimError = round2(Math.max(0.12F, aimError + 4F * lo - 0.22F * hi));
+		this.swingTiming = round2(Math.min(1F, swingTiming - 0.08F * lo));
+		this.utility = round2(Math.max(0.1F, utility - 0.12F * lo));
+		this.precision = round2(Math.min(0.995F, Math.max(0.25F, precision - 0.15F * lo + 0.015F * hi)));
+		this.eatBelow = round2(eatBelow + 1F * hi);
+		this.actionDelay = Math.max(1, Math.round(actionDelay + 2F * lo - 1F * hi));
 		KitProfile.apply(this);
 		Persona.apply(this);
 	}
@@ -226,7 +261,7 @@ public final class BotSettings {
 		BotSettings p = forLevel(level, style, kit, persona);
 		o.putInt("Level", level);
 		if (persona != null) o.putString("Persona", persona);
-		o.putInt("LevelScale", MAX_LEVEL);
+		o.putInt("LevelScale", MAX_LEVEL); // 1000 since 1.14
 		o.putString("Kit", kit);
 		o.putString("Style", style);
 		if (!learn) o.putBoolean("Learn", false);
@@ -280,8 +315,9 @@ public final class BotSettings {
 		}
 		if (lv > 0 && scale == 20) lv = fromOldLevel(lv); // 1.2-1.4 saves used 1-20
 		else if (lv >= 0 && scale == 100) lv = from100(lv); // 1.5-1.9 (before the re-division) used 0-100
+		else if (lv >= 0 && scale == 400) lv = from400(lv); // 1.9-1.13 used 0-400
 		if (lv < 0) lv = parseLevel(i.getStringOr("Difficulty", "normal")); // saves from PracticeKit 1.0
-		if (lv < 0) lv = 80;
+		if (lv < 0) lv = 260;
 		String kit = i.getStringOr("Kit", "diamond").toLowerCase(Locale.ROOT);
 		String persona = i.getStringOr("Persona", "");
 		BotSettings s = forLevel(lv, Kits.exists(kit) ? Kits.styleOf(kit) : i.getStringOr("Style", "diamond").toLowerCase(Locale.ROOT),

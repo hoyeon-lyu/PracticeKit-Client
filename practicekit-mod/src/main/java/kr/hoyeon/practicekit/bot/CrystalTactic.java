@@ -40,7 +40,7 @@ final class CrystalTactic implements Tactic {
 		// a crystal lands by our feet: jump now and then (not every time, or they learn it) so the blast hits
 		// lower on the body (crystal guide), from level 240
 		if (jumpCooldown > 0) jumpCooldown--;
-		if (s.level >= 240 && jumpCooldown <= 0 && self.onGround()) {
+		if (s.level >= 580 && jumpCooldown <= 0 && self.onGround()) {
 			for (EndCrystal c : level.getEntitiesOfClass(EndCrystal.class, self.getBoundingBox().inflate(2.5, 1.0, 2.5))) {
 				if (c.tickCount <= 2 && c.distanceTo(self) < c.distanceTo(t)) {
 					jumpCooldown = 30;
@@ -98,7 +98,7 @@ final class CrystalTactic implements Tactic {
 
 		// hit crystal (crystal guide): knock them up with the sword first, then crystal them in the air, where a
 		// crystal by their feet hurts more; from level 120
-		if (s.level >= 120 && t.onGround() && BotBrain.reachTo(self, t) <= s.reach
+		if (s.level >= 340 && t.onGround() && BotBrain.reachTo(self, t) <= s.reach
 			&& b.ticksSinceAttack >= BotBrain.cooldownTicks(self) && BotBrain.canSeeTarget(self, t)) {
 			b.melee(level, self, s, t, dist, false);
 			if (b.ticksSinceAttack == 0) {
