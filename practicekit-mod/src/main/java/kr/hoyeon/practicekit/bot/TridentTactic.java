@@ -32,7 +32,7 @@ final class TridentTactic implements Tactic {
 	private int thrownAge, charge, throwCooldown, riptideCooldown, spin;
 	private boolean riptideCharging;
 	private BlockPos water;
-	private int waterTicks;
+	private int waterTicks, pufferCooldown;
 
 	public void reset() {
 		charge = 0;
@@ -42,6 +42,7 @@ final class TridentTactic implements Tactic {
 	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 		if (throwCooldown > 0) throwCooldown--;
 		if (riptideCooldown > 0) riptideCooldown--;
+		if (pufferCooldown > 0) pufferCooldown--;
 		pickUpWater(level, s);
 
 		// a thrown trident: wait for loyalty to bring it home (for non-player owners the game removes it on return)
@@ -135,6 +136,8 @@ final class TridentTactic implements Tactic {
 			}
 		}
 
+		if (pufferfish(b, level, self, s, t, dist)) return true;
+
 		// throw at range
 		if (canThrow && los && b.actionCooldown <= 0
 			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isLoyaltyTrident)) {
@@ -146,6 +149,37 @@ final class TridentTactic implements Tactic {
 		}
 		if (isRiptideTrident(self.getMainHandItem())) b.holdWeapon(self, s);
 		return false; // melee: the trident (or the sword while it is out)
+	}
+
+	/**
+	 * MCPVP Trident (1.15): a bucket of pufferfish emptied at the target's feet - the fish puffs up next to them
+	 * and poisons them, and the water is there for the next riptide. The bucket comes back empty.
+	 */
+	private boolean pufferfish(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		if (pufferCooldown > 0 || b.actionCooldown > 0 || dist > 3.8 || dist < 1.6 || !t.onGround() || s.utility < 0.4F) return false;
+		if (!BotInventory.has(s.inventory, Items.PUFFERFISH_BUCKET) || !los(self, t)) return false;
+		if (!BotSettings.tech(level.getRandom(), 0.03F + 0.1F * s.utility)) return false;
+		BlockPos spot = t.blockPosition();
+		if (!level.getBlockState(spot).isAir() || spot.closerThan(self.blockPosition(), 1.2)) return false;
+		if (!BotBrain.place(level, self, spot, Blocks.WATER.defaultBlockState())) return false;
+		BotInventory.remove(s.inventory, Items.PUFFERFISH_BUCKET, 1);
+		BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
+		var fish = net.minecraft.world.entity.EntityTypes.PUFFERFISH.create(level, net.minecraft.world.entity.EntitySpawnReason.BUCKET);
+		if (fish != null) {
+			fish.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, 0F, 0F);
+			fish.setFromBucket(true);
+			level.addFreshEntity(fish);
+		}
+		level.playSound(null, spot, SoundEvents.BUCKET_EMPTY_FISH, SoundSource.BLOCKS, 1F, 1F);
+		b.lookAt(self, s, Vec3.atCenterOf(spot), 0F, 0F);
+		pufferCooldown = 160;
+		b.actionCooldown = Math.max(b.actionCooldown, s.actionDelay);
+		b.stats.inc("pufferfish");
+		return true;
+	}
+
+	private static boolean los(Mannequin self, Player t) {
+		return self.hasLineOfSight(t);
 	}
 
 	private void throwTrident(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, float yaw, float pitch) {

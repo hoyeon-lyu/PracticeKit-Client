@@ -60,6 +60,7 @@ public final class BotBrain {
 	final Hunger hunger = new Hunger();
 	final Mending mending = new Mending();
 	final Mobility mobility = new Mobility(); // 1.9: pearl, wind charge and cobweb techniques for every kit
+	final CrossbowUse crossbow = new CrossbowUse(); // 1.15: loaded crossbows fired and loaded again like a player's
 	final Farming farming = new Farming();
 	private Player target;
 	private int reactionLeft;
@@ -159,12 +160,14 @@ public final class BotBrain {
 		}
 		keepLoaded(level, self);
 		// elytra safety: out of a dive (finished, aborted, target lost) the chestplate always goes back on
-		if (tactic instanceof MaceTactic m && m.gliding()
-			&& (target == null || !target.isAlive() || self.distanceTo(target) > s.followRange)) m.reset();
-		if (self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) && !(tactic instanceof MaceTactic m2 && m2.gliding())) {
+		if (tactic.gliding() && (target == null || !target.isAlive() || self.distanceTo(target) > s.followRange)) tactic.reset();
+		if (self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) && !tactic.gliding()) {
 			((PracticeBotHolder) self).practicekit$setGliding(false);
+			// the mace kits swap the chestplate back on; the Elytra kit wears nothing else (hold finds nothing)
 			BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(ItemTags.CHEST_ARMOR));
 		}
+		// 1.15: refill shulker boxes (MCPVP Mace, Spear Mace, Cart) are opened once their contents fit
+		if (self.tickCount % 20 == 0 && BotInventory.unpackShulker(s.inventory)) stats.inc("shulker_open");
 		// before the eating block: a popped totem is replaced even mid-bite (eating uses the main hand)
 		keepTotem(self, s);
 		mobility.tickAlways(self);
@@ -203,16 +206,18 @@ public final class BotBrain {
 			reactionLeft = sampleReaction(s, self.getRandom());
 			walker.reset();
 			tactic.reset();
+			crossbow.reset();
 			episode.reset();
 		}
 		if (dodgeCreeper(level, self, s)) return;
+		if (dodgeTnt(level, self, s)) return;
 		if (retaliate(level, self, s)) return;
 		if (target == null) {
 			walker.stopMining(level, self);
 			self.setSprinting(false);
 			// nobody around: top up the food bar and mend the gear (1.10)
 			if (!eating && hungry(s, false) && hasSteak(self, s)) {
-				startEating(self, s, Items.COOKED_BEEF);
+				startEating(self, s, foodFor(self, s));
 				return;
 			}
 			if (mending.tick(level, self, s, stats, true)) return;
@@ -238,7 +243,7 @@ public final class BotBrain {
 		combatPrev = true;
 		if (s.learn) learnTick(self, s, target);
 		// mid elytra dive the tactic flies the bot; it lands (chestplate back on) before healing or anything else
-		if (tactic instanceof MaceTactic m && m.gliding()) {
+		if (tactic.gliding()) {
 			tactic.tick(this, level, self, s, target, dist);
 			return;
 		}
@@ -261,7 +266,13 @@ public final class BotBrain {
 		if (tower(level, self, s, target)) return;
 		if (buffs(level, self, s)) return;
 		if (mobility.tick(this, level, self, s, target, dist)) return;
+		// 1.15: a crossbow being loaded keeps loading; a loaded one is a free shot from mid range
+		if (crossbow.charging() && crossbow.reload(this, level, self, s, target, dist)) return;
+		// crystal: the kit's slow falling bolts are for a target already up in the air (it floats there for the crystals)
+		boolean boltNow = !"crystal".equals(s.style) || !target.onGround() && target.getDeltaMovement().y > -0.3;
+		if (boltNow && crossbow.fire(this, level, self, s, target, dist, "crystal".equals(s.style) ? 6.0 : 4.5, 30.0)) return;
 		if (tactic.tick(this, level, self, s, target, dist)) return;
+		if (crossbow.reload(this, level, self, s, target, dist)) return;
 		holdWeapon(self, s);
 		melee(level, self, s, target, dist, true);
 	}
@@ -1127,7 +1138,7 @@ public final class BotBrain {
 		if (fallTotal < 4.5) return false;
 		// a mace smash or an elytra dive onto the enemy is the point of falling
 		if (target != null && Math.hypot(target.getX() - self.getX(), target.getZ() - self.getZ()) < 4
-			&& (self.getMainHandItem().is(Items.MACE) || tactic instanceof MaceTactic m && m.inAir())) return false;
+			&& (self.getMainHandItem().is(Items.MACE) || tactic.inAir())) return false;
 		if (!fallDecided) {
 			fallDecided = true;
 			fallClean = self.getRandom().nextFloat() < s.precision;
@@ -1373,6 +1384,50 @@ public final class BotBrain {
 	 * All of it after the usual reaction time. The player comes first unless the creeper is about to blow.
 	 * The bot's own creepers are left to the creeper kit's tactic, which keeps clear of its lit ones.
 	 */
+	/**
+	 * 1.15: lit TNT (the Creeper kit places it already burning, and so can the player) - get out of the blast
+	 * (power 4: it hurts within about 8 blocks, badly within 4) before the fuse runs out.
+	 */
+	private boolean dodgeTnt(ServerLevel level, Mannequin self, BotSettings s) {
+		net.minecraft.world.entity.item.PrimedTnt threat = null;
+		double best = 6.5;
+		for (var tnt : level.getEntitiesOfClass(net.minecraft.world.entity.item.PrimedTnt.class, self.getBoundingBox().inflate(6.5))) {
+			double d = self.distanceTo(tnt);
+			if (tnt.getFuse() <= 45 && d < best) {
+				best = d;
+				threat = tnt;
+			}
+		}
+		if (threat == null) return false;
+		if (tntSeen != threat) {
+			tntSeen = threat;
+			tntReact = sampleReaction(s, self.getRandom());
+			stats.inc("tnt_seen");
+		}
+		if (tntReact > 0) {
+			tntReact--;
+			return false;
+		}
+		if (eating) cancelEating(self, s);
+		Vec3 away = self.position().subtract(threat.position());
+		if (away.horizontalDistanceSqr() < 0.01) away = self.getLookAngle().scale(-1);
+		Walker.steer(self, new Vec3(away.x, 0, away.z), 1F);
+		self.setSprinting(true);
+		if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+		// hit the enemy into it on the way out when they are right there
+		if (target != null) {
+			double d = self.distanceTo(target);
+			if (d < s.reach && ticksSinceAttack >= cooldownTicks(self) && canSeeTarget(self, target)) {
+				holdWeapon(self, s);
+				melee(level, self, s, target, d, false);
+			}
+		}
+		return true;
+	}
+
+	private net.minecraft.world.entity.item.PrimedTnt tntSeen;
+	private int tntReact;
+
 	private boolean dodgeCreeper(ServerLevel level, Mannequin self, BotSettings s) {
 		String own = PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID();
 		net.minecraft.world.entity.monster.Creeper threat = null;
@@ -1811,16 +1866,24 @@ public final class BotBrain {
 	/** Getting comboed and losing: put a block between us (UHC-style "block off"). */
 	private boolean blockOff(ServerLevel level, Mannequin self, BotSettings s, Player t) {
 		if (!s.blockOff || comboHits < 3 || self.getHealth() > self.getMaxHealth() * 0.5F || actionCooldown > 0) return false;
-		ItemStack blocks = findInHandsOrInv(self, s, st -> st.is(Items.COBBLESTONE) || st.is(Items.OBSIDIAN) || st.is(Items.OAK_PLANKS));
+		ItemStack blocks = ItemStack.EMPTY;
+		for (ItemStack st : s.inventory) {
+			if (st.is(Items.COBBLESTONE) || st.is(Items.OBSIDIAN) || st.is(Items.OAK_PLANKS) || st.is(Items.OAK_LOG)) {
+				blocks = st;
+				break;
+			}
+		}
 		if (blocks.isEmpty()) return false;
 		Vec3 dir = t.position().subtract(self.position());
 		dir = new Vec3(dir.x, 0, dir.z).normalize();
 		BlockPos front = BlockPos.containing(self.position().add(dir.scale(1.2)));
 		BlockState state = ((net.minecraft.world.item.BlockItem) blocks.getItem()).getBlock().defaultBlockState();
 		boolean placed = false;
+		net.minecraft.world.item.Item item = blocks.getItem();
 		for (BlockPos p : new BlockPos[]{front, front.above()}) {
-			if (place(level, self, p, state)) {
-				BotInventory.remove(s.inventory, blocks.getItem(), 1);
+			// one block out of the backpack for every block placed (1.15: never a free one)
+			if (BotInventory.has(s.inventory, item) && place(level, self, p, state)) {
+				BotInventory.remove(s.inventory, item, 1);
 				placed = true;
 			}
 		}
@@ -1892,8 +1955,8 @@ public final class BotBrain {
 			// right after a pop the spare totem is still on its way to the hand: that is not "no totem"
 			boolean spare = BotInventory.has(s.inventory, Items.TOTEM_OF_UNDYING);
 			boolean eat = (!totem && !spare && hp <= 8F) || (self.getAbsorptionAmount() <= 0F && hp <= 7F && dist > 4.5);
-			if (eat && (BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE))) {
-				startEating(self, s);
+			if (eat && hasApple(self, s)) {
+				startEating(self, s, Items.GOLDEN_APPLE);
 				return true;
 			}
 			return false;
@@ -1916,12 +1979,14 @@ public final class BotBrain {
 			return true;
 		}
 		// golden apples and steak (1.9): get out of danger first, eat once clear (potions above don't wait)
-		boolean apples = BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE);
+		boolean apples = hasApple(self, s);
 		// 1.10: as little time eating as it can - no apple while the last one is still working (regeneration or
 		// absorption up) unless it is really low; steak only for the food bar (8 food fits, or regeneration needs it)
 		float hp = self.getHealth();
 		boolean lastApple = self.hasEffect(MobEffects.REGENERATION) || self.getAbsorptionAmount() >= 2F;
-		boolean wantApple = hp <= s.eatBelow && apples && (!lastApple || hp <= 6F);
+		// 1.15 Debuff: a drinkable Healing II takes as long as an apple but heals 8 at once - before the apple
+		boolean drinkHeal = hp <= potBelow && hasDrink(s, MobEffects.INSTANT_HEALTH);
+		boolean wantApple = drinkHeal || hp <= s.eatBelow && apples && (!lastApple || hp <= 6F);
 		// steak (pot guide: "eat your steak when you have distance")
 		boolean wantSteak = !wantApple && hungry(s, hp <= self.getMaxHealth() - 6F) && hasSteak(self, s);
 		if (!wantApple && !wantSteak) {
@@ -1941,7 +2006,7 @@ public final class BotBrain {
 					return false;
 				}
 				mobility.bubble(this, level, self, s, t);
-				startEating(self, s, Items.GOLDEN_APPLE);
+				if (!drinkHeal || !startDrinking(self, s, MobEffects.INSTANT_HEALTH)) startEating(self, s, Items.GOLDEN_APPLE);
 				retreat(self);
 				return true;
 			}
@@ -1963,9 +2028,9 @@ public final class BotBrain {
 				return false;
 			}
 			healDeferred = false;
-			startEating(self, s, Items.GOLDEN_APPLE);
+			if (!drinkHeal || !startDrinking(self, s, MobEffects.INSTANT_HEALTH)) startEating(self, s, Items.GOLDEN_APPLE);
 		} else {
-			startEating(self, s, Items.COOKED_BEEF);
+			startEating(self, s, foodFor(self, s));
 		}
 		retreat(self);
 		return true;
@@ -2173,7 +2238,21 @@ public final class BotBrain {
 	}
 
 	private static boolean hasSteak(Mannequin self, BotSettings s) {
-		return self.getOffhandItem().is(Items.COOKED_BEEF) || BotInventory.has(s.inventory, Items.COOKED_BEEF);
+		return foodFor(self, s) != null;
+	}
+
+	/** Plain food for the food bar (1.15): steak first, then golden carrots (Debuff); null when there is none. */
+	private static Item foodFor(Mannequin self, BotSettings s) {
+		for (Item f : new Item[]{Items.COOKED_BEEF, Items.GOLDEN_CARROT}) {
+			if (self.getOffhandItem().is(f) || BotInventory.has(s.inventory, f)) return f;
+		}
+		return null;
+	}
+
+	/** Golden apples in the backpack or the off hand (1.15: Netherite OP and OG Vanilla keep a stack there). */
+	static boolean hasApple(Mannequin self, BotSettings s) {
+		return BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE)
+			|| self.getOffhandItem().is(Items.GOLDEN_APPLE) || self.getOffhandItem().is(Items.ENCHANTED_GOLDEN_APPLE);
 	}
 
 	/**
@@ -2241,8 +2320,7 @@ public final class BotBrain {
 	 */
 	private boolean escape(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 		if (!s.usePearls || s.utility < 0.6F || dist > 4.5 || self.getHealth() > self.getMaxHealth() * 0.3F) return false;
-		boolean canHeal = BotInventory.count(s.inventory, st -> st.is(Items.SPLASH_POTION)) > 0
-			|| BotInventory.has(s.inventory, Items.GOLDEN_APPLE) || BotInventory.has(s.inventory, Items.ENCHANTED_GOLDEN_APPLE);
+		boolean canHeal = BotInventory.count(s.inventory, st -> st.is(Items.SPLASH_POTION) || st.is(Items.POTION)) > 0 || hasApple(self, s);
 		if (!canHeal) return false;
 		return pearlAway(level, self, s, t);
 	}
@@ -2294,6 +2372,11 @@ public final class BotBrain {
 			potionCooldown = Math.max(6, s.actionDelay);
 			return true;
 		}
+		// 1.15 Debuff: drinkable Swiftness and Regeneration, only with room to stand still for 1.6 s
+		boolean room = target == null || self.distanceTo(target) > 7.0 || !canSeeTarget(self, target);
+		if (room && !self.hasEffect(MobEffects.SPEED) && hasDrink(s, MobEffects.SPEED) && startDrinking(self, s, MobEffects.SPEED)) return true;
+		if (room && !self.hasEffect(MobEffects.REGENERATION) && self.getHealth() < self.getMaxHealth() * 0.7F
+			&& hasDrink(s, MobEffects.REGENERATION) && startDrinking(self, s, MobEffects.REGENERATION)) return true;
 		return false;
 	}
 
@@ -2430,21 +2513,27 @@ public final class BotBrain {
 		startEating(self, s, Items.GOLDEN_APPLE);
 	}
 
-	/** Starts eating a golden apple (or an enchanted one) or a steak. A steak already in the off hand is eaten from there. */
+	/**
+	 * Starts eating a golden apple (or an enchanted one), a steak or a golden carrot. Food in the off hand (Pot's
+	 * steak, Debuff's carrots, OG Vanilla's apples once the hotbar ones are gone) is eaten from there.
+	 */
 	private void startEating(Mannequin self, BotSettings s, Item food) {
+		if (food == null) return;
 		stopUsing(self);
 		InteractionHand hand = InteractionHand.MAIN_HAND;
 		boolean ok;
-		if (food == Items.COOKED_BEEF) {
-			if (self.getOffhandItem().is(Items.COOKED_BEEF)) {
-				hand = InteractionHand.OFF_HAND;
-				ok = true;
-			} else {
-				ok = BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.COOKED_BEEF));
-			}
-		} else {
+		if (food == Items.GOLDEN_APPLE) {
 			ok = BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.GOLDEN_APPLE))
 				|| BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.ENCHANTED_GOLDEN_APPLE));
+			if (!ok && (self.getOffhandItem().is(Items.GOLDEN_APPLE) || self.getOffhandItem().is(Items.ENCHANTED_GOLDEN_APPLE))) {
+				hand = InteractionHand.OFF_HAND;
+				ok = true;
+			}
+		} else if (self.getOffhandItem().is(food)) {
+			hand = InteractionHand.OFF_HAND;
+			ok = true;
+		} else {
+			ok = BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(food));
 		}
 		if (!ok) return;
 		eatingHand = hand;
@@ -2453,7 +2542,28 @@ public final class BotBrain {
 		eatStart = self.tickCount;
 		self.startUsingItem(hand);
 		eating = true;
-		stats.inc(food == Items.COOKED_BEEF ? "steak" : "gapple");
+		stats.inc(food == Items.GOLDEN_APPLE ? "gapple" : food == Items.COOKED_BEEF ? "steak" : "food");
+	}
+
+	/**
+	 * 1.15: drinks a potion (Debuff: Healing II, Regeneration, Swiftness) - 1.6 s with the bottle up like eating; the
+	 * bottle is used up the way a player's is.
+	 */
+	private boolean startDrinking(Mannequin self, BotSettings s, net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+		stopUsing(self);
+		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.POTION) && containsEffect(st, effect))) return false;
+		eatingHand = InteractionHand.MAIN_HAND;
+		eatingFood = Items.POTION;
+		eatingCount = 1;
+		eatStart = self.tickCount;
+		self.startUsingItem(InteractionHand.MAIN_HAND);
+		eating = true;
+		stats.inc("drink");
+		return true;
+	}
+
+	static boolean hasDrink(BotSettings s, net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+		return BotInventory.count(s.inventory, st -> st.is(Items.POTION) && containsEffect(st, effect)) > 0;
 	}
 
 	private InteractionHand eatingHand = InteractionHand.MAIN_HAND;
@@ -2463,15 +2573,18 @@ public final class BotBrain {
 	private void finishEating(Mannequin self, BotSettings s) {
 		eating = false;
 		ItemStack held = self.getItemInHand(eatingHand);
-		boolean eaten = held.getCount() < eatingCount || held.isEmpty();
+		boolean eaten = held.getCount() < eatingCount || held.isEmpty() || eatingFood == Items.POTION && held.is(Items.GLASS_BOTTLE);
 		// eaten in full: the food's nutrition and saturation go on the food bar (Hunger heals from there)
 		if (eaten) {
-			Hunger.eat(s, eatingFood == Items.COOKED_BEEF ? Items.COOKED_BEEF : Items.GOLDEN_APPLE);
+			if (eatingFood != Items.POTION) Hunger.eat(s, eatingFood);
 			stats.add("eat_ticks", Math.max(0, self.tickCount - eatStart));
 		}
 		ItemStack main = self.getMainHandItem();
-		// put leftover food back and pick the weapon up again
-		if (!main.isEmpty() && (main.is(Items.GOLDEN_APPLE) || main.is(Items.ENCHANTED_GOLDEN_APPLE) || main.is(Items.COOKED_BEEF))) {
+		// put leftover food (or an undrunk potion) back and pick the weapon up again; an empty bottle is dropped
+		if (main.is(Items.GLASS_BOTTLE)) {
+			self.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+		} else if (!main.isEmpty() && (main.is(Items.GOLDEN_APPLE) || main.is(Items.ENCHANTED_GOLDEN_APPLE) || main.is(Items.COOKED_BEEF)
+			|| main.is(Items.GOLDEN_CARROT) || main.is(Items.POTION))) {
 			BotInventory.add(s.inventory, main.copy());
 			self.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
 		}

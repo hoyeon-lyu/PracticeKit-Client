@@ -56,7 +56,10 @@ final class KitProfile {
 
 	static P of(String kit, String style) {
 		// early/late game fight like SMP players (gear from the world), not like the UHC kit
-		if ("early_game".equals(kit) || "late_game".equals(kit)) return BY_STYLE.get("netherite");
+		if ("early_game".equals(kit) || "late_game".equals(kit) || "og_vanilla".equals(kit)) return BY_STYLE.get("netherite");
+		// 1.15 kits without videos of their own: the closest studied kit
+		if ("elytra".equals(style)) return BY_STYLE.get("mace");
+		if ("debuff".equals(style)) return BY_STYLE.get("diamond_pot");
 		P p = BY_STYLE.get(style);
 		return p != null ? p : BY_STYLE.get("sword");
 	}

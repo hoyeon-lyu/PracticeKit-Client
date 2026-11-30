@@ -20,21 +20,24 @@ import java.util.List;
 import static kr.hoyeon.practicekit.bot.KitTactics.*;
 
 /**
- * Creeper: a creeper from a spawn egg on the far side of the target, lit at once with flint and steel
- * (a lit creeper cannot be stopped), then the bot hits the target back into it and steps out of the blast
- * (radius 3, 30-tick fuse). At mid range an unlit creeper is released toward the target to chase it.
+ * Creeper (MCPVP): the kit's spawn eggs hatch creepers that are already lit (1.15, like the player's), so a creeper
+ * goes on the far side of the target and the bot hits the target back into it, or one goes down right in front and
+ * a sword hit sends it flying at them (launch); then it steps out of the blast (radius 3, 30-tick fuse). The kit's
+ * TNT is placed burning too: next to a target stuck in a cobweb or cornered, then the bot gets clear.
  */
 final class CreeperTactic implements Tactic {
 	private final List<net.minecraft.world.entity.monster.Creeper> mine = new ArrayList<>();
 	private int cooldown;
 	private net.minecraft.world.entity.monster.Creeper launch;
 	private int launchTicks;
+	private int tntCooldown, draw;
 
 	public void reset() {
 	}
 
 	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 		if (cooldown > 0) cooldown--;
+		if (tntCooldown > 0) tntCooldown--;
 		mine.removeIf(c -> c.isRemoved() || !c.isAlive());
 		// a creeper we just set down for a launch: hit it at the target once it stands (creeper guide "launch")
 		if (launch != null) {
@@ -72,10 +75,22 @@ final class CreeperTactic implements Tactic {
 				}
 			}
 		}
+		if (placeTnt(b, level, self, s, t, dist)) return true;
+		// out of creeper range: the bow with the kit's Slowness IV and Harming II arrows
+		if (dist > 9 && dist < 30 && self.hasLineOfSight(t) && BotInventory.hasArrows(s.inventory)
+			&& !BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).isEmpty()) {
+			Vec3 lead = t.position().add(t.getDeltaMovement().scale(dist / 2.6)).add(0, t.getBbHeight() * 0.55, 0);
+			return BowUse.tick(b, level, self, s, lead, true, () -> draw++, d -> draw = d);
+		}
+		if (draw > 0) {
+			draw = 0;
+			self.stopUsingItem();
+		}
+		if (self.getMainHandItem().is(Items.BOW)) b.holdWeapon(self, s);
 		boolean eggs = BotInventory.has(s.inventory, Items.CREEPER_SPAWN_EGG);
 		if (!eggs || cooldown > 0 || b.actionCooldown > 0 || !self.hasLineOfSight(t)) return false;
 		// launch: a lit creeper right in front, then a sword hit sends it flying at them (from 120)
-		if (s.level >= 340 && dist > 4.5 && dist < 8 && t.onGround() && flintFor(self, s) && BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility)) {
+		if (s.level >= 340 && dist > 4.5 && dist < 8 && t.onGround() && BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility)) {
 			Vec3 toward = t.position().subtract(self.position());
 			toward = new Vec3(toward.x, 0, toward.z).normalize();
 			BlockPos spot = BlockPos.containing(self.position().add(toward.scale(1.3)));
@@ -87,33 +102,62 @@ final class CreeperTactic implements Tactic {
 				return true;
 			}
 		}
-		boolean flint = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.FLINT_AND_STEEL)).getCount() > 0;
-
 		if (dist > 2.2 && dist < 5.2 && t.onGround() && s.utility >= 0.3F) {
 			// behind the target, as seen from the bot
 			Vec3 away = t.position().subtract(self.position());
 			away = new Vec3(away.x, 0, away.z).normalize();
 			for (double off : new double[]{1.2, 0.8, 1.6}) {
 				BlockPos spot = BlockPos.containing(t.position().add(away.scale(off)));
-				if (spawnCreeper(b, level, self, s, spot, flint && s.utility >= 0.5F)) {
+				if (spawnCreeper(b, level, self, s, spot, true)) {
 					cooldown = 70 - Math.round(30 * s.utility);
 					return true;
 				}
 			}
 		}
-		if (dist > 6 && dist < 12 && s.utility >= 0.4F && BotSettings.tech(level.getRandom(), 0.02F + 0.05F * s.utility)) {
-			Vec3 toward = t.position().subtract(self.position()).normalize();
-			BlockPos spot = BlockPos.containing(self.position().add(toward.scale(3.0)));
-			if (spawnCreeper(b, level, self, s, spot, false)) {
-				cooldown = 120;
-				return true;
-			}
-		}
 		return false;
 	}
 
-	private static boolean flintFor(Mannequin self, BotSettings s) {
-		return BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.FLINT_AND_STEEL)).getCount() > 0;
+	/**
+	 * Lit TNT (4 s fuse, power 4) where the target can't simply walk off: inside or next to the cobweb it is stuck
+	 * in, or right beside it when it is cornered against a wall; the brain's TNT dodge takes the bot out of the
+	 * blast afterwards.
+	 */
+	private boolean placeTnt(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+		if (tntCooldown > 0 || b.actionCooldown > 0 || dist > 4.6 || dist < 1.8 || s.utility < 0.4F) return false;
+		if (BotInventory.count(s.inventory, Kits::isLitTnt) == 0) return false;
+		BlockPos tf = t.blockPosition();
+		boolean webbed = level.getBlockState(tf).is(net.minecraft.world.level.block.Blocks.COBWEB)
+			|| level.getBlockState(tf.above()).is(net.minecraft.world.level.block.Blocks.COBWEB);
+		boolean cornered = t.horizontalCollision && t.onGround();
+		// web them first (the kit's cobwebs), the TNT goes in on the next tick
+		if (!webbed && dist <= 3.8 && t.onGround() && BotInventory.has(s.inventory, Items.COBWEB)
+			&& BotSettings.tech(level.getRandom(), 0.03F + 0.08F * s.utility) && !tf.closerThan(self.blockPosition(), 1.5)
+			&& BotBrain.place(level, self, tf, net.minecraft.world.level.block.Blocks.COBWEB.defaultBlockState())) {
+			BotInventory.remove(s.inventory, Items.COBWEB, 1);
+			b.stats.inc("tnt_web");
+			return true;
+		}
+		if (!webbed && !(cornered && BotSettings.tech(level.getRandom(), 0.05F + 0.15F * s.utility))) return false;
+		// on the target's far side, so the bot is not standing on it
+		Vec3 away = t.position().subtract(self.position());
+		away = new Vec3(away.x, 0, away.z).normalize();
+		for (BlockPos spot : new BlockPos[]{BlockPos.containing(t.position().add(away.scale(0.9))), tf.east(), tf.west(), tf.north(), tf.south()}) {
+			if (spot.closerThan(self.blockPosition(), 1.5) || !Nav.solid(level, spot.below())) continue;
+			if (!level.getBlockState(spot).canBeReplaced()) continue;
+			Vec3 c = Vec3.atBottomCenterOf(spot);
+			if (self.getEyePosition().distanceTo(c) > 4.8 || !BotBrain.canSee(level, self, c.add(0, 0.5, 0), spot)) continue;
+			if (BotInventory.remove(s.inventory, Kits::isLitTnt, 1) != 1) return false;
+			var tnt = new net.minecraft.world.entity.item.PrimedTnt(level, c.x, spot.getY(), c.z, self);
+			level.addFreshEntity(tnt);
+			level.playSound(null, tnt.getX(), tnt.getY(), tnt.getZ(), SoundEvents.TNT_PRIMED, SoundSource.BLOCKS, 1F, 1F);
+			b.lookAt(self, s, c, 0F, 0F);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
+			b.stats.inc("tnt_lit");
+			tntCooldown = 120 - Math.round(40 * s.utility);
+			b.actionCooldown = Math.max(b.actionCooldown, s.actionDelay);
+			return true;
+		}
+		return false;
 	}
 
 	/** A sword hit on a creeper, facing the target so the knockback sends it their way. */
@@ -128,6 +172,7 @@ final class CreeperTactic implements Tactic {
 		return true;
 	}
 
+	/** A creeper from the kit's eggs: they hatch lit (1.15), so light is always true now. */
 	private boolean spawnCreeper(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, BlockPos spot, boolean light) {
 		for (int dy = 1; dy >= -1; dy--) {
 			BlockPos p = spot.offset(0, dy, 0);
@@ -147,7 +192,7 @@ final class CreeperTactic implements Tactic {
 			b.stats.inc("creeper_spawn");
 			if (light) {
 				creeper.ignite();
-				level.playSound(null, creeper.getX(), creeper.getY(), creeper.getZ(), SoundEvents.FLINTANDSTEEL_USE, SoundSource.NEUTRAL, 1F, 1F);
+				level.playSound(null, creeper.getX(), creeper.getY(), creeper.getZ(), SoundEvents.CREEPER_PRIMED, SoundSource.HOSTILE, 1F, 0.5F);
 				b.stats.inc("creeper_lit");
 			}
 			mine.add(creeper);

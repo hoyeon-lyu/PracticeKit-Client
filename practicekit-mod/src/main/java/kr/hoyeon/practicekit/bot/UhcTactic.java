@@ -111,7 +111,7 @@ final class UhcTactic implements Tactic {
 		}
 
 		if (dist <= 8 && rod.tick(b, level, self, s, t, dist)) return true;
-		if (dist > 8 && dist < 32 && self.hasLineOfSight(t) && BotInventory.has(s.inventory, Items.ARROW)
+		if (dist > 8 && dist < 32 && self.hasLineOfSight(t) && BotInventory.hasArrows(s.inventory)
 			&& BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0) {
 			Vec3 lead = t.position().add(t.getDeltaMovement().scale(dist / 3.0)).add(0, t.getBbHeight() * 0.5, 0);
 			b.walker.tick(level, self, t.position(), 6, false, false, false, ItemStack.EMPTY, b.turner(self, s));

@@ -65,33 +65,36 @@ PracticeKit Client에 내장되는 모드입니다. 1.7부터 26.2용과 26.3용
     - `/bot`도 같은 명령어입니다.
     (여러 마리는 앞쪽에 10마리씩 줄지어 소환. 100마리가 동시에 싸워도 틱당 평균 13.7ms로 20TPS 유지를 확인)
   - `/practicebot kits` 키트 목록, `/practicebot list` 상태(전투·파밍·추적), `/practicebot clear`
-  - 키트(21종): none, sword, axe, diamond_pot, netherite_pot, netherite, diamond, crystal, mace, elytra_mace, firework_mace, spear_mace, tnt_cart, creeper, bow, early_game, late_game, uhc, classic, trident, iron
-    키트 출처 우선순위: **MCPVP.CLUB** → 하이픽셀 → 가장 흔한 구성 (1.6).
+  - 키트(25종, 1.15): none, sword, axe, mace, firework_mace, uhc, netherite_pot, diamond_pot, netherite, crystal, spear_mace, tnt_cart, diamond, creeper, bow, elytra, debuff, trident, og_vanilla, onlysword, shieldless_uhc, early_game, late_game, classic, iron
+    키트 출처 우선순위: **MCPVP.CLUB**(1.15: 2026-11-30 키트 편집기에서 칸 그대로) → onlysword.xyz → 하이픽셀 → 가장 흔한 구성.
     (1.7) **인벤토리 칸 배치**: 36칸(핫바 9 + 인벤토리 27)과 왼손·갑옷의 어느 칸에 무엇이 오는지를 키트마다 정했습니다. 근거는 아래 "1.7 키트 배치 연구".
     공통 규칙: 핫바 1번은 주무기, 토템이 있는 키트는 핫바 마지막 칸에 토템, 보충용 묶음은 채워 줄 핫바 칸 바로 위 열(핫바 바로 윗줄부터)에 둡니다.
-    | 키트 | 출처 | 핵심 |
+    | 키트 | 출처 (1.15) | 핵심 |
     |---|---|---|
-    | sword | MCPVP Sword | 보호 I 다이아 + 날카 I 다이아 검 |
-    | axe | MCPVP Shield | 인챈트 없음. 핫바 도끼·검·석궁·활·화살 6, 왼손 방패 |
-    | diamond_pot | MCPVP Pot | 날카 V 검, 신속·힘·재생, 치유 II 26, 왼손 스테이크 |
-    | netherite_pot | MCPVP Netherite Pot | 날카 V·화염 II 검, 치유 II 21, 힘·신속·화염저항, 토템 3, 왼손 황금사과 64 |
-    | netherite | MCPVP SMP | 검 2(하나 밀치기 I)·도끼·사과 128·진주 32·경험치 64, 힘·신속 각 12·화염저항 3, 토템 1, 왼손 방패 (실제 SMP 인벤토리 화면을 칸 그대로 옮김) |
-    | diamond | MCPVP Diamond SMP | 검·도끼·진주·사과, 거미줄·조약돌 128, 물 2·용암 1, 힘·신속 각 9, 토템 1, 왼손 방패 |
-    | crystal | MCPVP Crystal | 흑요석 128, 크리스탈 192, 발광석·앵커 128, 경험치병 192, 토템 17(왼손 포함), 진주 32, 석궁+느린 낙하 화살 64, 섬세한 손길 곡괭이. 메이스 없음, 빈칸 없음 |
-    | mace (일반 메이스) | MCPVP Mace | 검·도끼·밀도 V/관통 IV 메이스, 돌풍구 128, 진주 64, 토템 2, 왼손 방패. 겉날개 없음 |
-    | elytra_mace (겉날개 메이스, 1.9부터 폭죽 없음) | MCPVP Mace + 겉날개 | 일반 메이스 구성 + 겉날개, 폭죽 자리에 돌풍구 64 더 (돌풍구로 이륙·활공 급강하) |
-    | firework_mace (폭죽 메이스, 1.9 분리) | MCPVP Mace + 겉날개 + 폭죽 | 일반 메이스 구성 + 겉날개·폭죽 64 (폭죽으로 상승·활공 급강하 스매시) |
-    | spear_mace (스피어 메이스) | MCPVP Spear | 검·돌진 III 창·밀도 메이스·도끼, 돌풍구 256, 진주 64, 토템 2, 왼손 방패 |
-    | tnt_cart | MCPVP Cart | TNT 수레 128·레일 192, 무한 활·관통 IV 석궁 + 화살 128(석궁용), 거미줄·판자·부싯돌, 토템 2(왼손), 진주 48 |
-    | creeper | MCPVP Creeper | 크리퍼 알 128·부싯돌 2, 검·도끼, 거미줄 128, 진주 48, 토템 2, 왼손 방패 |
-    | bow | MCPVP Bow | 발사체 보호 II 철 + 힘 V·밀치기 II 활 + 화살 64 |
-    | early_game | MCPVP Early Game | 철 장비, 활·석궁, 물 2·용암 1, 블록, 왼손 방패 |
-    | late_game | MCPVP Late Game | 다이아 장비, 날카 III 검, 힘 III 활, 물 4·용암 2, 거미줄 8, 왼손 방패 |
-    | uhc | 하이픽셀 UHC Duels | 날카 III 검·낚싯대·힘 II 활, 황금사과 6 + **황금 머리 3**, 물·용암 2, 판자 128 |
+    | sword | MCPVP Sword | 보호 IV/III·내구성 III 다이아 + 내구성 III 다이아 검 |
+    | axe | MCPVP Axe | 인챈트 없음. 핫바 검·도끼·활·석궁·화살 6, 왼손 방패 |
+    | mace | MCPVP Mace | 검·도끼·관통 IV/밀도 V 메이스·겉날개(폭죽 없음), 돌풍구 128, 진주 48, 사과 128, 힘·신속 + 힘 포션 셜커 상자 27, 토템 2 |
+    | firework_mace | MCPVP Mace + 폭죽 | 메이스 키트에서 맨 윗줄 돌풍구 64 대신 폭죽 64 |
+    | uhc | MCPVP UHC | 날카 III 검·효율 III 도끼, 사과 8·**황금 머리 2**, 물 4·용암 2, 석궁(관통 I)·활(힘 I)·화살 10, 거미줄 8, 왼손 방패 |
+    | netherite_pot | MCPVP Netherite OP | 날카 V 검, 치유 II 18, 힘·신속 각 6, 경험치 128, 토템 3, 왼손 황금사과 64 (화염 저항 없음) |
+    | diamond_pot | MCPVP Pot | 날카 V 다이아 검, 치유 II 26, 신속·힘·재생 각 3, 왼손 스테이크 5 |
+    | netherite | MCPVP SMP | 검 2(하나 밀치기 I)·도끼, 진주 32·사과 128·경험치 64, 힘·신속 각 12·화염저항 3, 토템 1, 왼손 방패 |
+    | crystal | MCPVP Vanilla(새 키트 기본) | 흑요석·크리스탈 128, 앵커·발광석 64, 진주 112, 토템 14, 다중 발사 석궁(느린 낙하 화살 장전)·화살 64, 도끼·곡괭이·방패 |
+    | spear_mace | MCPVP Spear Mace | 검·도끼·돌진 III 창·밀도 메이스, 돌풍구 192, 진주 64, 스테이크·사과, 힘·신속 + 힘 포션 셜커 상자 27, 토템 2 |
+    | tnt_cart | MCPVP Cart | 화염 무한 활, TNT 수레 11 + 셜커 상자 2개(54), 레일 64, 원목 128, 거미줄 64, 진주 64 |
+    | diamond | MCPVP Diamond SMP | 화염 검·도끼, 거미줄 48, 진주 12, 물 4, 힘 14·신속 3·화염저항 3, 후렴과 3, 실크 터치 곡괭이, 왼손 방패 |
+    | creeper | MCPVP Creeper | 사슬 갑옷, 돌 검, **불붙은 채 나오는 크리퍼 알 256·불붙는 TNT 32**, 활·석궁, 구속 IV/고통 II 화살, 바람 충전 포션 15 |
+    | bow | MCPVP Bow | 발사체 보호 I 철 + 무한 활·화살 1 |
+    | elytra | MCPVP Elytra (새) | 겉날개(부서지지 않음)만 착용, 검, 고통 화살 장전 석궁 2, 화염 무한 활, 폭죽 52, 돌풍구, 토템 4, 힘 10 |
+    | debuff | MCPVP Debuff (새) | 보라 가죽 갑옷, 나무 검·석궁, 투척 고통 II·독 II·구속 IV·재생 II, 마시는 치유 II·재생·신속 II, 왼손 황금 당근 |
+    | trident | MCPVP Trident | 거북 등딱지·금 갑옷, 충성·급류 삼지창, 밀치기 금 괭이, 복어 양동이 3, 물 4, 스펀지, 가위. 검·방패 없음 |
+    | og_vanilla | MCPVP OG Vanilla (새) | 다이아 장비 + 예비 한 벌, 화염 검, 화염 무한 활, 진주 80, 힘·신속, 왼손 황금사과 |
+    | onlysword | onlysword.xyz 온리소드 (새) | 보호 III 다이아 + 인챈트 없는 다이아 검 |
+    | shieldless_uhc | onlysword.xyz 심드리스 UHC (새) | 날카 III 검·활·화살 16, 황금 머리 2·사과 6, 물 3·용암 2, 거미줄 8, 방패 없음 |
+    | early_game / late_game | 예전 MCPVP | 철/다이아 장비, 활·석궁, 물·용암, 블록, 왼손 방패 |
     | classic | 하이픽셀 Classic Duels | 철 갑옷, 철 검·낚싯대·활·화살 8·부싯돌 |
-    | trident | 흔한 구성 | 충성·급류 삼지창, 다이아 검, 물 양동이 2, 왼손 방패 |
     | iron | 흔한 구성 | 보호 II 철, 날카 II 철 검·도끼, 사과 4, 왼손 방패 |
-    `/practicebot kits`와 `/kit load default <키트>`로 같은 설명과 배치를 볼 수 있습니다. 저장한 키트는 아이템을 보고 mace(겉날개 없음)·elytra_mace(겉날개, 폭죽 없음)·firework_mace(겉날개+폭죽)로 인식합니다.
+    `/practicebot kits`, `/kit` 메뉴, `/kit load default <키트>`로 같은 설명과 배치를 볼 수 있습니다. 예전 이름 elytra_mace는 mace(1.15부터 겉날개 포함)로 받습니다. 저장한 키트는 아이템을 보고 mace·firework_mace(겉날개+폭죽)·elytra(겉날개만 입고 폭죽)·debuff(던지는 해로운 포션)로 인식합니다.
   - **스킨**: 인자를 안 주면 저장된 유명 유튜버 스킨 29종 중 랜덤(오프라인에서도 보임). 플레이어 이름을 주면 인터넷이 되면 Mojang에서 그 사람의 현재 스킨을 가져오고, 오프라인이거나 없는 이름이면 저장본/랜덤으로 대체합니다. `/practicebot skins`로 목록 확인.
     저장 스킨(2026-11-28, Mojang 공식 API로 이름 확인 후 다운로드): Technoblade, Dream, GeorgeNotFound, Sapnap, TommyInnit, Tubbo, Ph1LzA, Quackity, Skeppy, BadBoyHalo, Grian, MumboJumbo, Marlowww, fruitberries, Purpled, xNestorio, Ranboo, TapL, Fundy, Punz, CaptainSparklez, Xisuma, Etho, LDShadowLady, Smallishbeans, Huahwi, Couriway, Antfrost, awesamdude
   - (1.6) **사람다운 조작**: 반응 시간은 레벨 평균(0: 6틱=300ms, 100: 3틱=150ms) 주변에서 매번 로그정규분포로 뽑고, 상대 방패 인지에도 반응 시간이 걸립니다.
@@ -149,13 +152,13 @@ PracticeKit Client에 내장되는 모드입니다. 1.7부터 26.2용과 26.3용
   - bow: 8~18블록 유지, 쏘기 사이 좌우 이동, 예측 사격, 붙으면 검
   - classic: 근접 위주 + 낚싯대 + 원거리 화살
   - trident: 충성·집전 삼지창으로 근접, 멀면 충전 후 포물선 투척(충성으로 회수, 뇌우 때 번개), 급류 삼지창으로 돌진(물·비, 없으면 물 양동이를 발밑에 깔고), 부딪히면 8 피해
-  - creeper: 상대 뒤쪽에 크리퍼 스폰알을 쓰고 부싯돌로 즉시 점화 → 쳐서 밀어넣고 폭발 범위 밖으로, 중거리에서는 쫓아가는 크리퍼
+  - creeper: 상대 뒤쪽에 크리퍼 스폰알(1.15: 불붙은 채로 나옴) → 쳐서 밀어넣고 폭발 범위 밖으로, 바로 앞에 두고 쳐서 날려 보내기, 거미줄에 묶은 상대 옆에 불붙은 TNT, 멀면 구속·고통 화살
   - tnt_cart: 인스타 카트(활을 미리 당긴 뒤 레일+카트 설치와 동시에 화염 화살; 1.5부터 남아 있는 레일에 다음 카트를 바로 올림), 원거리 예측 사격
   - uhc: 낚싯대(맞히면 스프린트가 끊기고 끌려옴), 스턴 웹(방패가 풀린 순간 거미줄), 용암 깔고 빨리 회수, 물로 불 끄기·낙하 방지, 활 예측 사격
 - **시야 규칙(1.4)**: 근접 타격·크리스탈 터뜨리기·정박기 조작·블록 설치·스폰알·몹 반격은 눈에서 그 지점까지 막힌 블록이 없을 때만. 광석도 공기에 드러난 것만 찾음(x-ray 없음). 도구 사용은 최대 초당 10회.
 - **통계**: `/practicebot stats [reset]` — 명중률, 84.8% 이상 충전 비율, 크리·스프린트타 비율, 평균 타격 거리, 점프 리셋률, 키트별 기술 횟수,
   (1.6) 회전 지표(회전 속도 p50/p90/p99, 분당 플릭, 플릭 되돌림 비율, 떨림, 초당 방향 전환 — 영상 측정과 같은 규칙).
-- **/kit**: `/kit save <이름>`(지금 인벤토리 전체 저장), `/kit load <이름>`, `/kit load default <키트>`(기본 키트를 내 인벤토리로), `/kit list`, `/kit delete <이름>`.
+- **/kit**: (1.15) `/kit`만 치면 MCPVP 모양 키트 메뉴, `/kit edit <키트>`는 배치 편집. `/kit save <이름>`(지금 인벤토리 전체 저장), `/kit load <이름>`, `/kit load default <키트>`(기본 키트를 내 인벤토리로, 편집한 배치대로), `/kit list`, `/kit delete <이름>`.
   저장한 키트는 `/practicebot spawn 1 10 <이름>`으로 봇에게도 줄 수 있고, 봇은 아이템을 보고 싸움 방식(크리스탈·메이스·카트·팟 등)을 스스로 고릅니다. 저장 위치: 월드 폴더/practicekit/kits
 - **/ping set <ms> [지터]**, `/ping off`, `/ping get`: 싱글플레이에서 서버 핑을 흉내냅니다(왕복 기준, 양방향에 반씩, 패킷 순서 유지).
 - **학습(AI)**: 조준·크리·크리스탈·포션 같은 메커니즘은 코드로, 그걸로 못 정하는 '이 플레이어 상대로 어떤 자세가 통하나'는 온라인 강화학습(Q-learning)으로 정합니다.
@@ -167,6 +170,31 @@ PracticeKit Client에 내장되는 모드입니다. 1.7부터 26.2용과 26.3용
 - **황금 머리(Golden Head)** (1.7): `practicekit:golden_head`. 하이픽셀 UHC와 같은 플레이어 머리 모양(하이픽셀이 쓰는 PhantomTupac 스킨 텍스처를 모드에 넣어 오프라인에서도 보임).
   우클릭하면 바로 재생 III 5초 + 흡수 II 2분, 재사용 대기 10초(MCTiers UHC 규칙과 같은 값). 크리에이티브 탭 '음식과 음료'에 있고, UHC 키트와 봇이 씁니다(봇은 체력이 낮을 때 황금사과보다 먼저).
 - **플레이어 추적 나침반** 아이템: 나침반 + 레드스톤 2개로 제작. 가장 가까운 다른 플레이어(없으면 연습 봇)를 가리킵니다.
+
+## 1.15 변경
+
+- **키트 다시 조사 (2026-11-30)**: MCPVP.CLUB 서버의 `/kits` 편집기(Main Kits·Subtiers)를 직접 열어 키트마다 칸, 개수, 인챈트를 읽고, onlysword.xyz의 "킷 수정"으로 거기에만 있는 키트를 봤습니다(하이픽셀은 로비에 키트 편집기가 없어 바뀐 것 없음). 메모: `tools/kit-study/survey-2026-11-30/`.
+  - 바뀐 키트: sword(보호 IV/III·내구성), axe(검이 1번), mace(겉날개 포함, 관통 IV/밀도 V+돌풍 I, 힘 포션 셜커 상자), uhc(MCPVP UHC: 석궁·활·황금 머리 2·물 4), netherite_pot(Netherite OP: 치유 18, 화염 저항 없음), diamond_pot(줄마다 치유 6·신속·힘·재생), netherite(SMP 인챈트), diamond(Diamond SMP: 물 4·후렴과·실크 터치), crystal(Vanilla 새 키트 기본: 다중 발사 석궁에 느린 낙하 화살 장전), spear_mace, tnt_cart(원목, 셜커 상자 2개에 카트 54), creeper(사슬 갑옷·돌 검·TNT·바람 충전 포션), bow(무한 활 + 화살 1), trident(거북 등딱지·금 갑옷·복어 양동이).
+  - 새 키트: elytra, debuff, og_vanilla(MCPVP Subtiers), onlysword, shieldless_uhc(onlysword.xyz). elytra_mace는 mace로 합쳤습니다(MCPVP 메이스에 겉날개가 들어 있음).
+- **`/kit` 메뉴 (MCPVP 모양)**: `/kit`만 치면 5줄 상자 "Select Kit". 테두리 유리판, 둘째 줄에 키트 7개, 가운데에 1개, 넷째 줄, 맨 아래 가운데 "Kit Pages" 음반(좌클릭 다음 쪽·우클릭 이전 쪽: Main Kits 파랑, Subtiers 초록, Other 주황). 책(Custom)은 `/kit save`로 저장한 키트 목록.
+  - 키트 좌클릭: "🛠 Edit Layout (키트)" 6줄 편집 화면. 맨 윗줄 돌아가기·키트 받기·갑옷(고정)·왼손 칸·기본 배치로 되돌리기·닫기, 그 아래 인벤토리 세 줄(인벤토리 화면과 같은 순서), 하늘색 구분선, 핫바. 클릭으로 한 묶음씩 집고 놓으며(놓을 자리에 있던 것과 바뀜), 닫으면 플레이어·키트별로 저장(월드의 `practicekit/kit_layouts.dat`).
+  - 키트 우클릭이나 "키트 받기": 저장한 배치대로 키트를 받습니다. `/kit load default`, 대결장도 같은 배치를 씁니다. 메뉴의 아이템은 그림일 뿐이라 꺼내 가질 수 없습니다.
+  - 기존 `/kit save|load|list|delete`, `/kit load default`는 그대로입니다.
+- **불붙은 크리퍼·TNT**: Creeper 키트의 크리퍼 알은 크리퍼가 이미 불붙은 채로 나오고(1.5초 뒤 폭발), TNT는 설치하는 순간 불붙은 TNT(4초)가 됩니다. 한 번 쓸 때마다 하나씩 줄어듭니다(크리에이티브 제외). 봇도 같습니다.
+- **봇이 소모품을 플레이어처럼 씀**: 쓸 때마다 하나씩 줄어듭니다.
+  - 석궁(새 CrossbowUse): 장전된 석궁은 중거리에서 쏘고(장전된 화살이 나가고 빈 석궁), 빈 석궁은 시간이 있을 때 충전 시간(빠른 장전 반영) 동안 당겨 화살 하나를 써서 다시 장전합니다. 다중 발사는 화살 1개로 3발(바닐라와 같음).
+  - 화살: 물약 화살(고통·구속·느린 낙하)과 분광 화살도 씁니다. 무한은 보통 화살만 공짜, 물약 화살은 무한이어도 줄어듭니다.
+  - 마시는 포션: 치유 II(체력이 낮을 때, 사과보다 먼저), 신속·재생(여유 있을 때). 다 마신 병은 버립니다.
+  - 왼손 음식: 스테이크·황금 당근·황금사과를 왼손에서 바로 먹습니다(Debuff, OG Vanilla).
+  - 셜커 상자: 안의 것이 인벤토리에 다 들어갈 자리가 생기면 열어서 꺼냅니다(메이스·스피어 메이스의 힘 포션, 카트의 TNT 수레).
+  - 블록으로 막기(block off)는 블록을 놓은 개수만큼 꼭 줄어듭니다(전에는 한 개로 두 칸을 막을 수 있었음).
+- **봇이 새 키트를 쓰는 법**:
+  - elytra(새 ElytraTactic): 장전된 고통 화살 석궁 두 자루를 먼저 쏘고, 무한 활로 거리를 두고, 멀거나 상대가 높이 있으면 폭죽으로 날아올라 상대 위로 간 뒤 급강하해 날개를 접고 검으로 칩니다.
+  - debuff(새 DebuffTactic): 3.5~6.5칸에서 구속 IV → 독 II → 고통 II 순서로 상대 발밑에 던지고(포션은 천천히 날아가니 앞을 보고), 마시는 치유·재생·신속으로 버팁니다.
+  - creeper: 불붙은 크리퍼(부싯돌 필요 없음), 거미줄에 묶고 불붙은 TNT, 멀면 활. 어떤 키트의 봇이든 불붙은 TNT가 곧 터지면 폭발 범위 밖으로 피합니다(상대가 가까우면 쳐서 밀어넣으며).
+  - trident: 상대 발밑에 복어 양동이(물 + 복어, 빈 양동이가 남음). 검이 없으니 충성 삼지창이 주무기.
+  - crystal: 느린 낙하 화살 석궁은 공중에 뜬 상대에게만. tnt_cart: 원목으로 카트를 막음. og_vanilla: 활로 시작해 검으로.
+- **테스트 (26.2, 봇 Lv900, 15초씩)**: elytra 급강하 타격·활 / debuff 독·고통·구속 투척, 마시기, 석궁 장전·발사 / creeper 불붙은 크리퍼 7, 날려 보내기 4, 거미줄+TNT, 활 / trident 급류·복어 / uhc 석궁·용암·거미줄 / mace 셜커 상자 열기·스매시 / 메뉴: 배치를 바꾸고 받기, 왼손 칸, 되돌리기. 26.3에서 메뉴와 봇 3종 확인.
 
 ## 1.14 변경
 
@@ -283,11 +311,12 @@ PracticeKit Client에 내장되는 모드입니다. 1.7부터 26.2용과 26.3용
 | 1.12.0 | 기둥 쌓기·낙하 길찾기·수선 |
 | 1.13.0 | 무기 선택·점적석·맴돌기·발놀림 AI |
 | 1.14.0 | 레벨 0~1000·발놀림 피드백·영상 |
+| 1.15.0 | MCPVP 키트 25종·/kit 메뉴 |
 
 ## 명령어
 
 - `/practicebot`(= `/bot`) `spawn [개수] [레벨] [키트] [스킨 | as <캐릭터>]` · `kits` · `list` · `clear` · `skins` · `stats [reset]` · `learning stats|reset`
-- `/kit save <이름>` · `load <이름>` · `load default <키트>` · `delete <이름>` · `list`
+- `/kit`(메뉴) · `edit <키트>` · `save <이름>` · `load <이름>` · `load default <키트>` · `delete <이름>` · `list`
 - `/ping set <ms> [흔들림]` · `get` · `off`
 - `/battlefield new <종류> <bot|플레이어> [as <캐릭터>] <이름> [판 선승 [커스텀키트 [봇 레벨|- [시드]]]]`
 - `/battlefield join <이름> [저장한 키트]` · `leave` · `list` · `del <이름>`
@@ -392,8 +421,8 @@ PracticeKit Client에 내장되는 모드입니다. 1.7부터 26.2용과 26.3용
 ## 빌드
 
 JDK 25에서
-- 26.2: `./gradlew build` → `build/libs/practicekit-1.14.0.jar`
-- 26.3: `./build263.sh` → `build263/build/libs/practicekit-1.14.0+26.3.jar`
+- 26.2: `./gradlew build` → `build/libs/practicekit-1.15.0.jar`
+- 26.3: `./build263.sh` → `build263/build/libs/practicekit-1.15.0+26.3.jar`
   (같은 소스를 복사해 `versions/26.3/Compat.java`로 바꿔 끼우고 Fabric API 0.167.0+26.3으로 빌드. 26.3에서 바뀐 API — 팔 휘두르기 `swing`, 속도 동기화 `hurtMarked`→`needsSync` — 는 `compat/Compat.java` 한 곳에만 있습니다)
 
 ## 참고한 기술 자료

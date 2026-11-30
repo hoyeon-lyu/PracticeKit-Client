@@ -102,4 +102,47 @@ public final class BotInventory {
 	public static boolean holds(LivingEntity bot, EquipmentSlot hand, Item item) {
 		return bot.getItemBySlot(hand).is(item);
 	}
+
+	/** Arrows a bow or crossbow can shoot: plain, tipped and spectral. */
+	public static boolean isArrow(ItemStack st) {
+		return st.is(net.minecraft.tags.ItemTags.ARROWS);
+	}
+
+	public static boolean hasArrows(List<ItemStack> inv) {
+		return count(inv, BotInventory::isArrow) > 0;
+	}
+
+	/** A shulker box with something in it (MCPVP refill boxes: potions, TNT carts). */
+	public static boolean isFullShulker(ItemStack st) {
+		return st.getItem() instanceof net.minecraft.world.item.BlockItem bi
+			&& bi.getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock
+			&& st.getOrDefault(net.minecraft.core.component.DataComponents.CONTAINER,
+			net.minecraft.world.item.component.ItemContainerContents.EMPTY).nonEmptyItemCopyStream().findAny().isPresent();
+	}
+
+	/**
+	 * Empties one refill shulker box into the backpack once everything in it fits (the way a player opens the box
+	 * when the inventory has room again). The emptied box is put away. True when a box was opened.
+	 */
+	public static boolean unpackShulker(List<ItemStack> inv) {
+		for (int i = 0; i < inv.size(); i++) {
+			ItemStack box = inv.get(i);
+			if (!isFullShulker(box)) continue;
+			List<ItemStack> contents = box.get(net.minecraft.core.component.DataComponents.CONTAINER).nonEmptyItemCopyStream().toList();
+			// try it on a copy first: nothing may be dropped
+			List<ItemStack> trial = new java.util.ArrayList<>();
+			for (int j = 0; j < inv.size(); j++) if (j != i) trial.add(inv.get(j).copy());
+			int before = 0;
+			for (ItemStack c : contents) before += c.getCount();
+			for (ItemStack c : trial) before += c.getCount();
+			for (ItemStack c : contents) add(trial, c);
+			int after = 0;
+			for (ItemStack c : trial) after += c.getCount();
+			if (after != before) continue;
+			inv.clear();
+			inv.addAll(trial);
+			return true;
+		}
+		return false;
+	}
 }

@@ -34,7 +34,7 @@ final class ArcherTactic implements Tactic {
 
 	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 		boolean hasBow = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0;
-		boolean arrows = BotInventory.has(s.inventory, Items.ARROW);
+		boolean arrows = BotInventory.hasArrows(s.inventory);
 
 		if (classic) {
 			if (rod.tick(b, level, self, s, t, dist)) return true;

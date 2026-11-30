@@ -36,7 +36,7 @@ public final class Persona {
 
 	static {
 		add(new P("parrotx2", "ParrotX2", "netherite", "aim", 620), "parrot");
-		add(new P("wemmbu", "Wemmbu", "elytra_mace", "mace", 860), "wemmbu");
+		add(new P("wemmbu", "Wemmbu", "mace", "mace", 860), "wemmbu");
 		add(new P("spokeishere", "SpokeIsHere", "netherite", "exploits", 460), "spoke");
 		add(new P("flamefrags", "FlameFrags", "netherite", "combat", 930), "flame");
 	}

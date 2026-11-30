@@ -23,6 +23,16 @@ final class KitTactics {
 	interface Tactic {
 		void reset();
 
+		/** Flying on an elytra right now (the tactic steers the bot; nothing else may take over). */
+		default boolean gliding() {
+			return false;
+		}
+
+		/** In the air on purpose (a mace jump, a glide): no landing clutch. */
+		default boolean inAir() {
+			return gliding();
+		}
+
 		boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist);
 	}
 
@@ -33,12 +43,15 @@ final class KitTactics {
 		return switch (kit) {
 			// the elytra dive only runs when the kit carries an elytra; rockets or wind charges decide how it takes off
 			case "mace", "elytra_mace", "firework_mace" -> new MaceTactic(false);
+			case "elytra" -> new ElytraTactic();
+			case "debuff" -> new DebuffTactic();
+			case "og_vanilla" -> new ArcherTactic(true);
 			case "spear_mace" -> new MaceTactic(true);
 			case "crystal" -> new CrystalTactic();
 			case "tnt_cart" -> new CartTactic();
 			case "uhc" -> new UhcTactic();
 			case "bow" -> new ArcherTactic(false);
-			case "classic" -> new ArcherTactic(true);
+			case "classic" -> new ArcherTactic(true); // og_vanilla too: bow at range, then the sword
 			case "trident" -> new TridentTactic();
 			case "creeper" -> new CreeperTactic();
 			default -> new PlainTactic();

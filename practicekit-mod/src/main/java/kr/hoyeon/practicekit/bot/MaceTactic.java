@@ -63,11 +63,11 @@ final class MaceTactic implements Tactic {
 	}
 
 	/** Up in the air on purpose (wind charge jump, pearl catch, elytra): no fall saves meanwhile. */
-	boolean inAir() {
+	public boolean inAir() {
 		return airborne || gliding();
 	}
 
-	boolean gliding() {
+	public boolean gliding() {
 		return glide > 0;
 	}
 

@@ -64,7 +64,7 @@ final class Mobility {
 	}
 
 	private boolean busyInAir(BotBrain b) {
-		return b.tactic() instanceof MaceTactic m && m.inAir();
+		return b.tactic().inAir();
 	}
 
 	// ------------------------------------------------------------------ falling

@@ -90,8 +90,8 @@ final class Wilds {
 	/** Width of the world border. 768 to 2048 blocks: 200 to 600 times the area of the 1.8 arenas. */
 	static int borderSize(String type) {
 		return switch (type) {
-			case "mace", "elytra_mace", "firework_mace", "spear_mace" -> 2048;
-			case "crystal", "bow", "tnt_cart", "uhc", "classic", "early_game", "late_game", "creeper", "trident" -> 1024;
+			case "mace", "elytra_mace", "firework_mace", "spear_mace", "elytra" -> 2048;
+			case "crystal", "bow", "tnt_cart", "uhc", "shieldless_uhc", "classic", "early_game", "late_game", "creeper", "trident", "og_vanilla" -> 1024;
 			default -> 768;
 		};
 	}
@@ -99,8 +99,8 @@ final class Wilds {
 	/** How far apart the two players start. */
 	static int spawnGap(String type) {
 		return switch (type) {
-			case "mace", "elytra_mace", "firework_mace", "spear_mace", "bow", "tnt_cart" -> 40;
-			case "crystal", "uhc", "classic", "early_game", "late_game", "creeper", "trident" -> 28;
+			case "mace", "elytra_mace", "firework_mace", "spear_mace", "elytra", "bow", "tnt_cart" -> 40;
+			case "crystal", "uhc", "shieldless_uhc", "classic", "early_game", "late_game", "creeper", "trident", "og_vanilla" -> 28;
 			default -> 20;
 		};
 	}
@@ -109,9 +109,9 @@ final class Wilds {
 	static String defaultMap(String type, String name) {
 		String[] pool = switch (type) {
 			case "crystal" -> new String[]{"plains", "desert", "snowy", "badlands"};          // wide, flat, deep ground
-			case "mace", "elytra_mace", "firework_mace", "spear_mace" -> new String[]{"meadow", "mountains", "badlands", "savanna", "peaks", "windswept"}; // heights
+			case "mace", "elytra_mace", "firework_mace", "spear_mace", "elytra" -> new String[]{"meadow", "mountains", "badlands", "savanna", "peaks", "windswept"}; // heights
 			case "bow", "tnt_cart" -> new String[]{"plains", "savanna", "desert"};
-			case "uhc", "classic", "early_game", "late_game" -> new String[]{"forest", "taiga", "plains", "jungle", "birch", "snowy_taiga"};
+			case "uhc", "shieldless_uhc", "classic", "early_game", "late_game", "og_vanilla" -> new String[]{"forest", "taiga", "plains", "jungle", "birch", "snowy_taiga"};
 			case "trident" -> new String[]{"taiga", "plains", "jungle", "swamp"};
 			default -> new String[]{"forest", "plains", "cherry", "taiga", "snowy", "birch", "pale_garden"};
 		};

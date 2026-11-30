@@ -48,10 +48,7 @@ final class BowUse {
 		setDraw.accept(0);
 		ItemStack bow = self.getMainHandItem();
 		if (!bow.is(Items.BOW)) return false;
-		// Infinity: a plain arrow is shot without using it up (vanilla rule), so a 1-arrow Infinity kit keeps firing
-		boolean infinity = Kits.hasEnch(bow, net.minecraft.world.item.enchantment.Enchantments.INFINITY);
-		ItemStack arrow = infinity && BotInventory.has(s.inventory, Items.ARROW) ? new ItemStack(Items.ARROW)
-			: BotInventory.takeOne(s.inventory, st -> st.is(Items.ARROW));
+		ItemStack arrow = takeArrow(s, bow);
 		if (arrow.isEmpty()) return false;
 		float power = BowItem.getPowerForTime(drawn);
 		AbstractArrow a = ProjectileUtil.getMobArrow(self, arrow, power, bow);
@@ -70,5 +67,25 @@ final class BowUse {
 		b.actionCooldown = Math.max(b.actionCooldown, 4);
 		b.stats.inc("arrow");
 		return true;
+	}
+
+	/**
+	 * The arrow for a bow shot, taken out of the backpack like a player's. Infinity: a plain arrow is shot without
+	 * using it up (vanilla rule, so a 1-arrow Infinity kit keeps firing); tipped and spectral arrows are always used
+	 * up. Without Infinity the hurting ones go first (harming, then slowness/poison), then plain arrows.
+	 */
+	static ItemStack takeArrow(BotSettings s, ItemStack bow) {
+		boolean infinity = Kits.hasEnch(bow, net.minecraft.world.item.enchantment.Enchantments.INFINITY);
+		if (infinity && BotInventory.has(s.inventory, Items.ARROW)) return new ItemStack(Items.ARROW);
+		ItemStack tipped = BotInventory.takeOne(s.inventory, st -> st.is(Items.TIPPED_ARROW) && Kits.harmful(st));
+		if (!tipped.isEmpty()) return tipped;
+		return BotInventory.takeOne(s.inventory, BotInventory::isArrow);
+	}
+
+	/** The arrow for loading a crossbow (never free, even plain): harming bolts first, then any arrow. */
+	static ItemStack takeArrowForCrossbow(BotSettings s) {
+		ItemStack tipped = BotInventory.takeOne(s.inventory, st -> st.is(Items.TIPPED_ARROW) && Kits.harmful(st));
+		if (!tipped.isEmpty()) return tipped;
+		return BotInventory.takeOne(s.inventory, BotInventory::isArrow);
 	}
 }

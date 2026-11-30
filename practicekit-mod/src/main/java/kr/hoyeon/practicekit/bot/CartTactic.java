@@ -40,7 +40,7 @@ final class CartTactic implements Tactic {
 			self.stopUsingItem();
 		}
 		boolean hasBow = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0;
-		boolean arrows = BotInventory.has(s.inventory, Items.ARROW);
+		boolean arrows = BotInventory.hasArrows(s.inventory);
 		boolean carts = BotInventory.has(s.inventory, Items.RAIL) && BotInventory.has(s.inventory, Items.TNT_MINECART);
 
 		if (cart != null) {
@@ -127,9 +127,12 @@ final class CartTactic implements Tactic {
 			dir = new Vec3(dir.x, 0, dir.z);
 			if (dir.lengthSqr() < 1.2) continue; // on top of us: too late for a block
 			BlockPos p = BlockPos.containing(self.position().add(dir.normalize().scale(1.1)));
-			var block = BotInventory.has(s.inventory, Items.OAK_PLANKS) ? Items.OAK_PLANKS : BotInventory.has(s.inventory, Items.COBWEB) ? Items.COBWEB : null;
+			// 1.15: the MCPVP Cart kit carries oak logs (older kits planks), a cobweb is the last resort
+			var block = BotInventory.has(s.inventory, Items.OAK_LOG) ? Items.OAK_LOG : BotInventory.has(s.inventory, Items.OAK_PLANKS) ? Items.OAK_PLANKS
+				: BotInventory.has(s.inventory, Items.COBWEB) ? Items.COBWEB : null;
 			if (block == null) return false;
-			net.minecraft.world.level.block.state.BlockState st = block == Items.OAK_PLANKS ? Blocks.OAK_PLANKS.defaultBlockState() : Blocks.COBWEB.defaultBlockState();
+			net.minecraft.world.level.block.state.BlockState st = block == Items.OAK_LOG ? Blocks.OAK_LOG.defaultBlockState()
+				: block == Items.OAK_PLANKS ? Blocks.OAK_PLANKS.defaultBlockState() : Blocks.COBWEB.defaultBlockState();
 			boolean placed = false;
 			for (BlockPos q : new BlockPos[]{p, p.above()}) {
 				if (BotInventory.has(s.inventory, block) && BotBrain.place(level, self, q, st)) {

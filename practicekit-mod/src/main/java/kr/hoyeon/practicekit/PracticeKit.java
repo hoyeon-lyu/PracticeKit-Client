@@ -29,6 +29,8 @@ public final class PracticeKit implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		ModItems.init();
+		kr.hoyeon.practicekit.kit.KitItems.init(); // 1.15: the Creeper kit's TNT goes down lit
+		kr.hoyeon.practicekit.kit.KitMenus.init(); // 1.15: the /kit menus (MCPVP style)
 		// Mannequins get the attack attributes a player has, so vanilla weapon code (spear jabs and charges,
 		// mace smash, attack cooldown) works for practice bots exactly as it does for players.
 		FabricDefaultAttributeRegistry.MODIFY.register(ctx -> ctx.modify(EntityTypes.MANNEQUIN, (type, builder) ->

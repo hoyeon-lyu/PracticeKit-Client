@@ -17,7 +17,7 @@ import java.io.IOException;
 import java.util.Locale;
 
 /**
- * /kit save|load|list|delete and /kit load default <kit>; /ping set|get|off.
+ * /kit (the kit menu, 1.15), /kit edit <kit>, /kit save|load|list|delete and /kit load default <kit>; /ping set|get|off.
  * Singleplayer only, like /practicebot.
  */
 public final class KitCommands {
@@ -27,6 +27,23 @@ public final class KitCommands {
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal("kit")
 			.requires(src -> src.getServer() != null && src.getServer().isSingleplayer())
+			// 1.15: /kit alone opens the MCPVP-style kit menu, /kit edit <kit> its layout editor
+			.executes(ctx -> {
+				KitMenus.openSelect(ctx.getSource().getPlayerOrException(), 0);
+				return 1;
+			})
+			.then(Commands.literal("edit")
+				.then(Commands.argument("kit", StringArgumentType.word())
+					.suggests((c, b) -> SharedSuggestionProvider.suggest(Kits.DESCRIPTIONS.keySet(), b))
+					.executes(ctx -> {
+						String k = StringArgumentType.getString(ctx, "kit").toLowerCase(Locale.ROOT);
+						if (!Kits.exists(k)) {
+							ctx.getSource().sendFailure(Component.translatable("command.practicekit.unknown_kit", k, String.join(", ", Kits.DESCRIPTIONS.keySet())));
+							return 0;
+						}
+						KitMenus.openEditor(ctx.getSource().getPlayerOrException(), k, 0);
+						return 1;
+					})))
 			.then(Commands.literal("save")
 				.then(Commands.argument("name", StringArgumentType.word()).executes(KitCommands::save)))
 			.then(Commands.literal("load")

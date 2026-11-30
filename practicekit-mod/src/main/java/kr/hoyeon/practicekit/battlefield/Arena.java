@@ -71,8 +71,8 @@ record Arena(int half, int height, int depth, Theme theme, long seed) {
 	static Theme defaultTheme(String type, String name) {
 		Theme[] pool = switch (type) {
 			case "crystal" -> new Theme[]{Theme.END, Theme.NETHER};
-			case "mace", "elytra_mace", "firework_mace", "spear_mace" -> new Theme[]{Theme.COLOSSEUM, Theme.CASTLE};
-			case "uhc", "early_game", "late_game", "classic", "creeper" -> new Theme[]{Theme.MEADOW, Theme.SNOW, Theme.DESERT};
+			case "mace", "elytra_mace", "firework_mace", "spear_mace", "elytra" -> new Theme[]{Theme.COLOSSEUM, Theme.CASTLE};
+			case "uhc", "shieldless_uhc", "early_game", "late_game", "classic", "creeper", "og_vanilla" -> new Theme[]{Theme.MEADOW, Theme.SNOW, Theme.DESERT};
 			case "bow", "tnt_cart" -> new Theme[]{Theme.DESERT, Theme.MEADOW};
 			case "trident" -> new Theme[]{Theme.SNOW, Theme.MEADOW};
 			default -> new Theme[]{Theme.COLOSSEUM, Theme.CASTLE, Theme.TILES, Theme.NETHER, Theme.SNOW};
@@ -87,9 +87,9 @@ record Arena(int half, int height, int depth, Theme theme, long seed) {
 	 */
 	static Arena of(String type, Theme theme, long seed) {
 		return switch (type) {
-			case "mace", "elytra_mace", "firework_mace", "spear_mace" -> new Arena(40, 120, 5, theme, seed);
+			case "mace", "elytra_mace", "firework_mace", "spear_mace", "elytra" -> new Arena(40, 120, 5, theme, seed);
 			case "crystal" -> new Arena(32, 32, 24, theme, seed);
-			case "bow", "tnt_cart", "uhc", "classic", "early_game", "late_game" -> new Arena(32, 24, 5, theme, seed);
+			case "bow", "tnt_cart", "uhc", "shieldless_uhc", "classic", "early_game", "late_game", "og_vanilla" -> new Arena(32, 24, 5, theme, seed);
 			case "creeper", "trident" -> new Arena(22, 24, 6, theme, seed);
 			default -> new Arena(16, 16, 4, theme, seed);
 		};
