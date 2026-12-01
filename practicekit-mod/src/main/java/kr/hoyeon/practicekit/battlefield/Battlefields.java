@@ -120,6 +120,37 @@ public final class Battlefields {
 		return ALL.get(name);
 	}
 
+	/** What the menus (/pk) show of an arena: read-only. */
+	public record View(String name, String type, UUID owner, String ownerName, @Nullable UUID opponent, String opponentLabel, int botLevel,
+		@Nullable String persona, int rounds, int wins, boolean customKits, String map, String phase, int joined, int ownerWins, int opponentWins) {
+		public boolean botBattle() {
+			return opponent == null;
+		}
+
+		public boolean isParticipant(UUID id) {
+			return owner.equals(id) || id.equals(opponent);
+		}
+	}
+
+	public static java.util.List<View> views() {
+		java.util.List<View> out = new java.util.ArrayList<>();
+		for (Battlefield bf : ALL.values()) {
+			out.add(new View(bf.name, bf.type, bf.owner, bf.ownerName, bf.opponent, bf.opponentLabel(), bf.botLevel, bf.persona, bf.rounds,
+				bf.winsNeeded, bf.customKits, bf.map, bf.phase.name(), bf.joined.size(), bf.ownerWins, bf.opponentWins));
+		}
+		return out;
+	}
+
+	public static java.util.List<String> mapNames() {
+		return Wilds.allNames();
+	}
+
+	/** The arena this player has joined (waiting or fighting), or null. */
+	public static @Nullable String joinedName(UUID id) {
+		Battlefield bf = joinedBy(id);
+		return bf == null ? null : bf.name;
+	}
+
 	static Collection<Battlefield> all() {
 		return ALL.values();
 	}

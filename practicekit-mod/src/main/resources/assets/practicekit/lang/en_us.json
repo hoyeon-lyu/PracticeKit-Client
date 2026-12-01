@@ -1,6 +1,7 @@
 {
 	"key.category.practicekit.main": "PracticeKit",
 	"key.practicekit.toggle_crosshair": "Toggle Crosshair",
+	"key.practicekit.open_menu": "Open PracticeKit Menu (/pk)",
 	"message.practicekit.crosshair_on": "Crosshair: ON",
 	"message.practicekit.crosshair_off": "Crosshair: OFF",
 	"command.practicekit.unknown_kit": "Unknown kit: %s (%s)",

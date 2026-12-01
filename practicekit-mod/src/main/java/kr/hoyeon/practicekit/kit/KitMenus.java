@@ -114,11 +114,11 @@ public final class KitMenus {
 
 	// ------------------------------------------------------------------ items
 
-	private static MutableComponent plain(String text, ChatFormatting... style) {
+	public static MutableComponent plain(String text, ChatFormatting... style) {
 		return Component.literal(text).withStyle(s -> s.withItalic(false)).withStyle(style);
 	}
 
-	private static ItemStack named(ItemStack st, Component name, List<Component> lore) {
+	public static ItemStack named(ItemStack st, Component name, List<Component> lore) {
 		st.set(DataComponents.CUSTOM_NAME, name);
 		if (!lore.isEmpty()) st.set(DataComponents.LORE, new ItemLore(lore));
 		TooltipDisplay hide = TooltipDisplay.DEFAULT;
@@ -129,19 +129,20 @@ public final class KitMenus {
 	}
 
 	/** A stained glass pane by color (looked up by id: the item constants differ between game versions). */
-	private static Item glass(String color) {
+	public static Item glass(String color) {
 		return net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(
 			net.minecraft.resources.Identifier.withDefaultNamespace(color + "_stained_glass_pane"));
 	}
 
-	private static ItemStack pane(Item item) {
+	public static ItemStack pane(Item item) {
 		ItemStack st = new ItemStack(item);
 		st.set(DataComponents.TOOLTIP_DISPLAY, new TooltipDisplay(true, ReferenceSortedSets.emptySet()));
 		return st;
 	}
 
-	private static ItemStack kitIcon(String kit) {
-		ItemStack base = switch (kit) {
+	/** The plain item a kit is shown as. */
+	public static ItemStack kitItem(String kit) {
+		return switch (kit) {
 			case "sword" -> new ItemStack(Items.DIAMOND_SWORD);
 			case "axe" -> new ItemStack(Items.DIAMOND_AXE);
 			case "mace" -> new ItemStack(Items.MACE);
@@ -168,6 +169,10 @@ public final class KitMenus {
 			case "iron" -> new ItemStack(Items.IRON_CHESTPLATE);
 			default -> new ItemStack(Items.FEATHER);
 		};
+	}
+
+	private static ItemStack kitIcon(String kit) {
+		ItemStack base = kitItem(kit);
 		List<Component> lore = new ArrayList<>();
 		for (String line : wrap(Kits.DESCRIPTIONS.getOrDefault(kit, ""), 34)) lore.add(plain(line, ChatFormatting.GRAY));
 		lore.add(Component.empty());
@@ -176,7 +181,7 @@ public final class KitMenus {
 		return named(base, plain(displayName(kit), ChatFormatting.AQUA, ChatFormatting.BOLD), lore);
 	}
 
-	private static List<String> wrap(String text, int width) {
+	public static List<String> wrap(String text, int width) {
 		List<String> out = new ArrayList<>();
 		StringBuilder line = new StringBuilder();
 		for (String word : text.split(" ")) {

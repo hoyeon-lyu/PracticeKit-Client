@@ -1,6 +1,7 @@
 {
 	"key.category.practicekit.main": "PracticeKit",
 	"key.practicekit.toggle_crosshair": "조준선 켜기/끄기",
+	"key.practicekit.open_menu": "PracticeKit 메뉴 열기 (/pk)",
 	"message.practicekit.crosshair_on": "조준선: 켜짐",
 	"message.practicekit.crosshair_off": "조준선: 꺼짐",
 	"command.practicekit.unknown_kit": "알 수 없는 키트: %s (%s)",

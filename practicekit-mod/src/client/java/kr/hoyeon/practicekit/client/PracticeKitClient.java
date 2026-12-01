@@ -25,6 +25,8 @@ import java.util.Properties;
 public final class PracticeKitClient implements ClientModInitializer {
 	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("practicekit", "main"));
 	private static KeyMapping toggleCrosshair;
+	/** 1.17: opens the /pk menu (every PracticeKit command in one place). */
+	private static KeyMapping openMenu;
 	private static boolean crosshairVisible = true;
 
 	private static Path configFile() {
@@ -64,6 +66,8 @@ public final class PracticeKitClient implements ClientModInitializer {
 		load();
 		toggleCrosshair = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.practicekit.toggle_crosshair", InputConstants.KEY_F7, CATEGORY));
+		openMenu = KeyMappingHelper.registerKeyMapping(
+			new KeyMapping("key.practicekit.open_menu", InputConstants.KEY_RSHIFT, CATEGORY));
 
 		// Wrap the vanilla crosshair element: it is only drawn while the toggle is on.
 		HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, original -> (graphics, deltaTracker) -> {
@@ -71,6 +75,10 @@ public final class PracticeKitClient implements ClientModInitializer {
 		});
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			while (openMenu.consumeClick()) {
+				// key presses only count with no screen open, so this is always from the game itself
+				if (client.player != null) client.player.connection.sendCommand("pk");
+			}
 			while (toggleCrosshair.consumeClick()) {
 				crosshairVisible = !crosshairVisible;
 				save();
