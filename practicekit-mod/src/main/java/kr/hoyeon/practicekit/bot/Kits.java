@@ -157,6 +157,7 @@ public final class Kits {
 		s.style = styleOf(kit);
 		s.restyle();
 		s.inventory.clear();
+		s.kitCounts.clear();
 		Hunger.fill(s); // a fresh kit comes with a full food bar, like the player's
 		Layout l = layout(level, kit);
 		EquipmentSlot[] armorSlots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};

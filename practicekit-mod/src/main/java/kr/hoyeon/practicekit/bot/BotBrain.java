@@ -484,7 +484,7 @@ public final class BotBrain {
 		}
 		pointTrackers(level, self, s);
 		double dist = self.distanceTo(target);
-		if (s.usePearls && dist < 45 && pearl(level, self, s, target.position(), dist)) return;
+		if (s.usePearls && dist < 45 && pearl(level, self, s, target.position(), dist, Supplies.Use.CONVENIENCE)) return;
 		walker.tick(level, self, target.position(), 2.0, s.sprint, true, dig, pick, turner(self, s));
 		if (self.getXRot() != 0) self.setXRot(Mth.approachDegrees(self.getXRot(), 0F, 10F));
 	}
@@ -1227,14 +1227,16 @@ public final class BotBrain {
 	/** Lava, fire, water, cobwebs, suffocation, fall clutch. Returns true when it used this tick. */
 	private boolean hazards(ServerLevel level, Mannequin self, BotSettings s) {
 		// take back a clutch water once landed
-		if (clutchWater != null && ++clutchTicks > 15) {
+		if (clutchWater != null && ++clutchTicks > clutchHold) {
 			if (level.getFluidState(clutchWater).is(net.minecraft.tags.FluidTags.WATER) && level.getFluidState(clutchWater).isSource()
 				&& BotInventory.remove(s.inventory, Items.BUCKET, 1) == 1) {
 				level.setBlockAndUpdate(clutchWater, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
 				BotInventory.add(s.inventory, new ItemStack(Items.WATER_BUCKET));
 			}
 			clutchWater = null;
+			clutchHold = 15;
 		}
+		if (putOutFire(level, self, s)) return true;
 		// lava: fire resistance, then get out to the nearest solid ground
 		if (self.isInLava()) {
 			if (!self.hasEffect(MobEffects.FIRE_RESISTANCE) && potionCooldown <= 0 && throwPotionAtFeet(level, self, s, MobEffects.FIRE_RESISTANCE)) {
@@ -1251,14 +1253,16 @@ public final class BotBrain {
 		// in water with no ground under: swim up
 		if (self.isInWater() && !self.onGround() && self.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > 0.6) self.setJumping(true);
 		// in water (not our own landing water, not a trident fighter who wants it): head for the nearest dry land and
-		// climb out, unless the enemy is right here (then the fight comes first)
+		// climb out - 1.16: the last thing it does. Shallow water (under 2 blocks) is no reason to leave while it can
+		// get at the enemy; in deep water the fight still comes first while the enemy is in reach or in its sights.
 		if (self.isInWater() && !"trident".equals(s.style) && (clutchWater == null || !self.blockPosition().closerThan(clutchWater, 2.0))
-			&& (target == null || self.distanceTo(target) > 3.5)) {
+			&& !fightInWater(level, self, s)) {
 			if (shoreTimer-- <= 0 || shore == null) {
 				shore = nearestDryGround(level, self.blockPosition(), 10);
 				shoreTimer = 10;
 			}
-			if (fluidPearl(level, self, s, shore, false)) return true;
+			// 1.16: a pearl out of water only away from a fight (the pearls are for the fight)
+			if ((target == null || self.distanceTo(target) > 16) && fluidPearl(level, self, s, shore, false)) return true;
 			if (shore != null) {
 				Vec3 to = Vec3.atBottomCenterOf(shore).subtract(self.position());
 				face(self, Walker.yawTo(self.position(), Vec3.atBottomCenterOf(shore)), Math.max(30F, s.turnSpeed));
@@ -1307,6 +1311,63 @@ public final class BotBrain {
 
 	private BlockPos shore;
 	private int shoreTimer;
+	private int clutchHold = 15, fireWaterCooldown;
+
+	/** Water blocks from the feet down to the floor (1 = it stands in it, 2+ = it has to swim), up to 4. */
+	private static int waterDepth(ServerLevel level, BlockPos feet) {
+		int d = 0;
+		BlockPos p = feet;
+		while (d < 4 && level.getFluidState(p).is(net.minecraft.tags.FluidTags.WATER)) {
+			d++;
+			p = p.below();
+		}
+		return d;
+	}
+
+	/** 1.16: stay in the water and fight - an enemy it can get at with something it carries. */
+	private boolean fightInWater(ServerLevel level, Mannequin self, BotSettings s) {
+		if (target == null || !target.isAlive()) return false;
+		double dist = self.distanceTo(target);
+		if (dist > s.followRange) return false;
+		boolean seen = canSeeTarget(self, target);
+		boolean ranged = seen && dist < 30 && (BotInventory.hasArrows(s.inventory)
+			&& !findInHandsOrInv(self, s, st -> st.is(Items.BOW) || st.is(Items.CROSSBOW)).isEmpty()
+			|| CrossbowUse.hasLoaded(self, s)
+			|| !findInHandsOrInv(self, s, st -> st.is(Items.TRIDENT) && Kits.hasEnch(st, net.minecraft.world.item.enchantment.Enchantments.LOYALTY)).isEmpty());
+		if (dist <= s.reach + 1.5 || ranged && dist > 6) return true;
+		// they are up where it can't follow from the water: out first
+		if (target.getY() - self.getY() >= 2.5) return false;
+		// shallow: it can walk to them, so it stays; deep: it swims to them when they are close (in the water too)
+		boolean shallow = waterDepth(level, self.blockPosition()) < 2;
+		return shallow || dist <= 10 || target.isInWater();
+	}
+
+	/**
+	 * 1.16: on fire with a water bucket: water at its own feet puts it out (like a player looking down and clicking),
+	 * and the bucket is filled again a moment later. Not in the Nether (water boils), not with fire resistance.
+	 */
+	private boolean putOutFire(ServerLevel level, Mannequin self, BotSettings s) {
+		if (fireWaterCooldown > 0) fireWaterCooldown--;
+		if (!self.isOnFire() || self.getRemainingFireTicks() <= 10 || self.isInWater() || self.isInLava()
+			|| self.hasEffect(MobEffects.FIRE_RESISTANCE) || fireWaterCooldown > 0 || clutchWater != null) return false;
+		if (level.dimension() == net.minecraft.world.level.Level.NETHER) return false;
+		if (!BotInventory.has(s.inventory, Items.WATER_BUCKET)) return false;
+		BlockPos feet = self.blockPosition();
+		net.minecraft.world.level.block.state.BlockState here = level.getBlockState(feet);
+		if (!here.canBeReplaced() || !level.getFluidState(feet).isEmpty()) return false;
+		if (!place(level, self, feet, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState())) return false;
+		BotInventory.remove(s.inventory, Items.WATER_BUCKET, 1);
+		BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
+		level.playSound(null, feet, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1F, 1F);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
+		self.setXRot(80F);
+		clutchWater = feet;
+		clutchTicks = 0;
+		clutchHold = 5; // out in a tick or two, then the water comes back into the bucket
+		fireWaterCooldown = 40;
+		stats.inc("fire_water");
+		return true;
+	}
 	private int fluidPearlCooldown, fluidLimit = -1;
 
 	/**
@@ -1320,8 +1381,10 @@ public final class BotBrain {
 			fluidPearlCooldown--;
 			return false;
 		}
-		if (pearlCooldown > 20 || !BotInventory.has(s.inventory, Items.ENDER_PEARL)) return false; // vanilla: 1 s between pearls
-		if (fluidLimit < 0) fluidLimit = 4 + self.getRandom().nextInt(5); // 0.2 to 0.4 s
+		// vanilla: 1 s between pearls. 1.16: lava is an emergency; water only with pearls to spare (Supplies)
+		if (pearlCooldown > 20 || !Supplies.spare(self, s, Items.ENDER_PEARL, lava ? Supplies.Use.EMERGENCY : Supplies.Use.CONVENIENCE)) return false;
+		// lava: out if walking takes longer than 0.2-0.4 s; 1.16 water: only when swimming out would take 3-5 s
+		if (fluidLimit < 0) fluidLimit = lava ? 4 + self.getRandom().nextInt(5) : 60 + self.getRandom().nextInt(41);
 		double est = Double.MAX_VALUE;
 		if (exit != null) {
 			Vec3 to = Vec3.atBottomCenterOf(exit);
@@ -1551,7 +1614,7 @@ public final class BotBrain {
 		// boxed in or walled off: is there a way out by breaking a few blocks? (sooner the higher the level)
 		if (stuckTicks >= Math.round(160 - 60 * BotSettings.frac(s.level)) && target != null && breakPlan == null
 			&& Farming.mayMine(level, s) && planBreakout(level, self, s, target.blockPosition())) return;
-		if (stuckTicks >= 200 && target != null && pearl(level, self, s, target.position(), self.distanceTo(target))) {
+		if (stuckTicks >= 200 && target != null && pearl(level, self, s, target.position(), self.distanceTo(target), Supplies.Use.CONVENIENCE)) {
 			stuckTicks = 100;
 			return;
 		}
@@ -1986,7 +2049,10 @@ public final class BotBrain {
 		boolean lastApple = self.hasEffect(MobEffects.REGENERATION) || self.getAbsorptionAmount() >= 2F;
 		// 1.15 Debuff: a drinkable Healing II takes as long as an apple but heals 8 at once - before the apple
 		boolean drinkHeal = hp <= potBelow && hasDrink(s, MobEffects.INSTANT_HEALTH);
-		boolean wantApple = drinkHeal || hp <= s.eatBelow && apples && (!lastApple || hp <= 6F);
+		// 1.16: fewer apples left, a little lower before the next one (half left: -1.5, a fifth left: -3, not under 6)
+		float appleLeft = Supplies.left(self, s, Items.GOLDEN_APPLE) + Supplies.left(self, s, Items.ENCHANTED_GOLDEN_APPLE);
+		float eatAt = Math.max(Math.min(6F, s.eatBelow), s.eatBelow - (appleLeft < 0.5F ? 1.5F : 0F) - (appleLeft < 0.2F ? 1.5F : 0F));
+		boolean wantApple = drinkHeal || hp <= eatAt && apples && (!lastApple || hp <= 6F);
 		// steak (pot guide: "eat your steak when you have distance")
 		boolean wantSteak = !wantApple && hungry(s, hp <= self.getMaxHealth() - 6F) && hasSteak(self, s);
 		if (!wantApple && !wantSteak) {
@@ -2101,7 +2167,7 @@ public final class BotBrain {
 		if (!noPath && stuckTicks < 40) return false;
 		climbCooldown = 30;
 		// 1. a pearl onto their ledge (or, failing an angle from the cliff foot, a few steps back first)
-		if (s.usePearls && pearlCooldown <= 0 && BotInventory.has(s.inventory, Items.ENDER_PEARL)) {
+		if (s.usePearls && pearlCooldown <= 0 && Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.CONVENIENCE)) {
 			Vec3 land = Vec3.atBottomCenterOf(t.blockPosition()).add(0, 0.1, 0);
 			Float pitch = clearPitch(level, self, land, 1.5F);
 			if (pitch != null && pearlAt(level, self, s, land, pitch)) {
@@ -2147,8 +2213,8 @@ public final class BotBrain {
 
 	/** A pearl catch fits: level 120+, a pearl and a wind charge, them 5+ blocks up within 12, open sky above. */
 	private boolean canPearlCatch(ServerLevel level, Mannequin self, BotSettings s, double dy, double hd) {
-		if (s.level < 340 || dy < 5 || hd > 12 || !s.usePearls || pearlCooldown > 0 || !BotInventory.has(s.inventory, Items.ENDER_PEARL)
-			|| !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		if (s.level < 340 || dy < 5 || hd > 12 || !s.usePearls || pearlCooldown > 0 || !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.CONVENIENCE)
+			|| !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.CONVENIENCE)) return false;
 		for (int k = 2; k <= Math.min(24, dy + 8); k++) if (Nav.solid(level, self.blockPosition().above(k))) return false;
 		return true;
 	}
@@ -2327,7 +2393,7 @@ public final class BotBrain {
 
 	/** Throws a pearl 14 blocks away from the enemy onto standable ground (straight back, or angled off). */
 	boolean pearlAway(ServerLevel level, Mannequin self, BotSettings s, Player t) {
-		if (!s.usePearls || pearlCooldown > 0 || !BotInventory.has(s.inventory, Items.ENDER_PEARL)) return false;
+		if (!s.usePearls || pearlCooldown > 0 || !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.NEEDED)) return false;
 		Vec3 away = self.position().subtract(t.position());
 		away = new Vec3(away.x, 0, away.z).normalize();
 		for (double turn : new double[]{0, 0.6, -0.6, 1.1, -1.1}) {
@@ -2354,7 +2420,9 @@ public final class BotBrain {
 	private boolean buffs(ServerLevel level, Mannequin self, BotSettings s) {
 		if (potionCooldown > 0 || self.isUsingItem()) return false;
 		boolean explosive = "crystal".equals(s.style) || "tnt_cart".equals(s.style);
-		if (!self.hasEffect(MobEffects.FIRE_RESISTANCE) && (self.getRemainingFireTicks() > 20 || explosive)
+		// 1.16: burning with a water bucket - the water puts it out for free (putOutFire), no potion for that
+		boolean waterOut = BotInventory.has(s.inventory, Items.WATER_BUCKET) || clutchWater != null || self.isInWater();
+		if (!self.hasEffect(MobEffects.FIRE_RESISTANCE) && (self.getRemainingFireTicks() > 20 && !waterOut || explosive)
 			&& throwPotionAtFeet(level, self, s, MobEffects.FIRE_RESISTANCE)) {
 			potionCooldown = Math.max(6, s.actionDelay);
 			return true;
@@ -2404,7 +2472,12 @@ public final class BotBrain {
 
 	/** Throws an ender pearl so that it lands near `to`, if that brings it much closer. */
 	boolean pearl(ServerLevel level, Mannequin self, BotSettings s, Vec3 to, double dist) {
-		if (!s.usePearls || pearlCooldown > 0 || !self.onGround() || !BotInventory.has(s.inventory, Items.ENDER_PEARL)) return false;
+		return pearl(level, self, s, to, dist, Supplies.Use.COMBAT);
+	}
+
+	/** 1.16: how much the throw is worth decides whether a pearl may go when few are left (Supplies). */
+	boolean pearl(ServerLevel level, Mannequin self, BotSettings s, Vec3 to, double dist, Supplies.Use use) {
+		if (!s.usePearls || pearlCooldown > 0 || !self.onGround() || !Supplies.spare(self, s, Items.ENDER_PEARL, use)) return false;
 		Vec3 from = self.getEyePosition();
 		float yaw = Walker.yawTo(self.position(), to);
 		Float pitch = solvePitch(from, to, yaw, 1.5F, 0.03, 0.99);

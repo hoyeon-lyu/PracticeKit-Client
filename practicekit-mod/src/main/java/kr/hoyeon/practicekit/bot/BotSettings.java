@@ -123,6 +123,8 @@ public final class BotSettings {
 	public int farmTimeout = 2400;    // ticks of fruitless gathering before it improvises a tracker (0 = never)
 
 	public final List<ItemStack> inventory = new ArrayList<>();
+	/** 1.16: how many of each consumable the kit started with (Supplies: the fewer left, the more it saves them). */
+	public final java.util.Map<net.minecraft.world.item.Item, Integer> kitCounts = new java.util.HashMap<>();
 
 	/**
 	 * 1.9: techniques are tried a little more readily than the raw chances say (x1.2, at every level), so the bot

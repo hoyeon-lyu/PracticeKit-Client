@@ -66,7 +66,8 @@ final class ElytraTactic implements Tactic {
 
 	private boolean takeOff(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, double horiz, double above) {
 		if (glideCooldown > 0 || !self.onGround() || self.isInWater() || s.utility < 0.35F) return false;
-		if (!self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) || !BotInventory.has(s.inventory, Items.FIREWORK_ROCKET)) return false;
+		// 1.16: a flight takes 2-4 rockets; not when they are running out (Supplies)
+		if (!self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) || !Supplies.spare(self, s, Items.FIREWORK_ROCKET, Supplies.Use.COMBAT, 3)) return false;
 		// far away, or they are up somewhere the bot can't walk to quickly
 		if (!(horiz > 18 && horiz < 70 || above > 6 && horiz < 30)) return false;
 		if (self.getHealth() + self.getAbsorptionAmount() < 10F) return false;

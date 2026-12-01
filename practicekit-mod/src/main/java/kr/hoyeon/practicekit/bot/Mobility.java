@@ -74,7 +74,7 @@ final class Mobility {
 	 * does for players. Returns true when it threw one.
 	 */
 	boolean windLanding(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, int groundTop) {
-		if (windCooldown > 0 || !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		if (windCooldown > 0 || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.EMERGENCY)) return false;
 		selfBurst(level, self, s, new Vec3(self.getX(), Math.max(groundTop + 0.3, self.getY() - 0.4), self.getZ()), new Vec3(0, -1, 0));
 		fallSaveTicks = 6;
 		windCooldown = 10;
@@ -84,7 +84,7 @@ final class Mobility {
 
 	/** A wind charge at our own feet (climbing after the enemy, 1.9): the burst throws us 6-7 blocks up. */
 	boolean windJump(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
-		if (windCooldown > 0 || !self.onGround() || !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		if (windCooldown > 0 || !self.onGround() || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.CONVENIENCE)) return false;
 		self.setJumping(true);
 		selfBurst(level, self, s, self.position().add(0, 0.3, 0), new Vec3(0, -1, 0));
 		fallSaveTicks = 40;
@@ -141,7 +141,7 @@ final class Mobility {
 
 	/** Low or being comboed: a burst between us and the enemy throws us up and away. */
 	private boolean windEscape(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
-		if (s.level < 380 || windCooldown > 0 || dist > 4 || !self.onGround() || !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		if (s.level < 380 || windCooldown > 0 || dist > 4 || !self.onGround() || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.NEEDED)) return false;
 		boolean low = self.getHealth() <= self.getMaxHealth() * 0.4F;
 		boolean comboed = hurtCount >= 3 && self.getHealth() <= self.getMaxHealth() * 0.6F;
 		if (!low && !comboed) return false;
@@ -165,7 +165,7 @@ final class Mobility {
 	 * away. Same move as the wind escape, but asked for, not triggered by being comboed.
 	 */
 	boolean escapeBurst(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
-		if (s.level < 380 || windCooldown > 0 || !self.onGround() || !BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		if (s.level < 380 || windCooldown > 0 || !self.onGround() || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.NEEDED)) return false;
 		Vec3 toward = t.position().subtract(self.position());
 		toward = new Vec3(toward.x, 0, toward.z).normalize();
 		selfBurst(level, self, s, self.position().add(toward.scale(0.7)).add(0, 0.6, 0), new Vec3(0, -1, 0));
@@ -178,7 +178,7 @@ final class Mobility {
 	/** Our hit is recharging and they stand close: a wind charge at their feet throws them up. */
 	private boolean windKnockup(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 		if (s.level < 340 || windCooldown > 0 || dist < 2.0 || dist > 4.5 || !t.onGround() || busyInAir(b)) return false;
-		if (!BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
+		if (!Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT)) return false;
 		int cooldown = BotBrain.cooldownTicks(self);
 		if (b.ticksSinceAttack >= cooldown * 0.6F || !self.hasLineOfSight(t)) return false;
 		if (!BotSettings.tech(level.getRandom(), 0.04F + 0.1F * s.utility)) return false;
@@ -214,7 +214,7 @@ final class Mobility {
 	/** The enemy sprints in on the ground: a cobweb on the floor in front of them sets up a crit trade we win. */
 	private boolean basicWeb(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
 		if (s.level < 420 || webCooldown > 0 || dist < 2.2 || dist > 4.5 || !t.onGround() || !t.isSprinting()) return false;
-		if (!BotInventory.has(s.inventory, Items.COBWEB)) return false;
+		if (!Supplies.spare(self, s, Items.COBWEB, Supplies.Use.COMBAT)) return false;
 		Vec3 v = t.getDeltaMovement();
 		Vec3 toUs = self.position().subtract(t.position());
 		if (v.x * toUs.x + v.z * toUs.z <= 0) return false; // not coming at us
@@ -286,7 +286,7 @@ final class Mobility {
 			Vec3 flank = to.add(back.scale(2.2)).add(side.scale(1.5));
 			BlockPos p = BlockPos.containing(flank);
 			if (Nav.solid(level, p.below()) && !Nav.solid(level, p) && !Nav.solid(level, p.above())) {
-				if (b.pearl(level, self, s, flank, dist)) {
+				if (b.pearl(level, self, s, flank, dist, Supplies.Use.CONVENIENCE)) {
 					b.stats.inc("pearl_flank");
 					return true;
 				}

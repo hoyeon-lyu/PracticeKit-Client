@@ -56,7 +56,7 @@ final class UhcTactic implements Tactic {
 		boolean shieldDown = t.getCooldowns().isOnCooldown(new ItemStack(Items.SHIELD));
 		boolean webNow = shieldDown ? s.utility >= 0.5F
 			: s.utility >= 0.55F && BotSettings.tech(level.getRandom(), 0.04F + 0.12F * s.utility);
-		if (dist <= 3.8 && webCooldown <= 0 && t.onGround() && webNow && BotInventory.has(s.inventory, Items.COBWEB)) {
+		if (dist <= 3.8 && webCooldown <= 0 && t.onGround() && webNow && Supplies.spare(self, s, Items.COBWEB, Supplies.Use.COMBAT)) {
 			BlockPos spot = t.blockPosition();
 			if (!spot.closerThan(self.blockPosition(), 1.5) && BotBrain.place(level, self, spot, Blocks.COBWEB.defaultBlockState())) {
 				BotInventory.remove(s.inventory, Items.COBWEB, 1);

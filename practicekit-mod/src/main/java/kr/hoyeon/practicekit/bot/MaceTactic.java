@@ -169,7 +169,7 @@ final class MaceTactic implements Tactic {
 		boolean hasMace = BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem())
 			|| BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE);
 		boolean canLaunch = launchCooldown <= 0 && self.onGround() && horiz > 1.2 && horiz < 5.5
-			&& BotInventory.has(s.inventory, Items.WIND_CHARGE) && hasMace
+			&& Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT) && hasMace
 			&& !Nav.solid(level, self.blockPosition().above(2)) && !Nav.solid(level, self.blockPosition().above(3));
 		if (canLaunch && BotSettings.tech(level.getRandom(), 0.3F + 0.6F * s.utility)) {
 			BotBrain.stopShield(self);
@@ -240,9 +240,9 @@ final class MaceTactic implements Tactic {
 		// so it carries the jump's speed and the catch lands far higher
 		boolean boosted = highBoost > 0 && --highBoost == 0 && !self.onGround() && self.getDeltaMovement().y > 0.2;
 		if (!boosted && (catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !self.hasLineOfSight(t)
-			|| !BotInventory.has(s.inventory, Items.ENDER_PEARL) || BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) < 2
+			|| !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.COMBAT) || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 2)
 			|| Nav.solid(level, self.blockPosition().above(2)))) return false;
-		if (!boosted && s.level >= 580 && horiz < 6.5 && BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) >= 3
+		if (!boosted && s.level >= 580 && horiz < 6.5 && Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 3)
 			&& level.getRandom().nextFloat() < 0.5F) {
 			boolean open = true;
 			for (int dy = 3; dy <= 14; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) open = false;
@@ -286,9 +286,9 @@ final class MaceTactic implements Tactic {
 	private boolean startElytra(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
 		if (glideCooldown > 0 || s.utility < 0.6F || !self.onGround() || self.isInWater() || horiz > 30) return false;
 		if (!BotInventory.has(s.inventory, Items.ELYTRA)) return false;
-		boolean hasRockets = BotInventory.has(s.inventory, Items.FIREWORK_ROCKET);
+		boolean hasRockets = Supplies.spare(self, s, Items.FIREWORK_ROCKET, Supplies.Use.COMBAT, 2);
 		// without rockets the glide starts from a wind-charge jump (~7 blocks): only from mid range, with charges to spare
-		if (!hasRockets && (horiz < 5 || horiz > 18 || BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) < 3)) return false;
+		if (!hasRockets && (horiz < 5 || horiz > 18 || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 3))) return false;
 		if (BotInventory.count(s.inventory, KitTactics::isDensityMace) == 0 && !isDensityMace(self.getMainHandItem())) return false;
 		if (self.getHealth() + self.getAbsorptionAmount() < 14F) return false;
 		BlockPos head = self.blockPosition();

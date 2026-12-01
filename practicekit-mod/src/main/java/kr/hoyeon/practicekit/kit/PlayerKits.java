@@ -125,6 +125,7 @@ public final class PlayerKits {
 		Loadout l = read(server, name);
 		s.kit = "custom:" + name;
 		s.inventory.clear();
+		s.kitCounts.clear();
 		for (EquipmentSlot slot : EquipmentSlot.values()) {
 			if (slot.getType() == EquipmentSlot.Type.HUMANOID_ARMOR || slot.getType() == EquipmentSlot.Type.HAND) {
 				bot.setItemSlot(slot, ItemStack.EMPTY);
