@@ -28,6 +28,9 @@ final class CartTactic implements Tactic {
 	private MinecartTNT cart;
 	private int draw;
 	private int phaseTicks;
+	// 2.0 cart variations
+	private int waitArrow, arrowFirstDraw, pearlCooldown, comboCooldown, boomTicks, maceTicks;
+	private boolean maceSmashed;
 
 	public void reset() {
 		cart = null;
@@ -35,10 +38,45 @@ final class CartTactic implements Tactic {
 	}
 
 	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
+		if (pearlCooldown > 0) pearlCooldown--;
+		if (comboCooldown > 0) comboCooldown--;
 		if (cart != null && (cart.isRemoved() || cart.distanceTo(self) > 20 || ++phaseTicks > 160)) {
+			if (cart.isRemoved() && cart.distanceTo(t) < 4) boomTicks = 10; // it went off next to them
 			cart = null;
 			draw = 0;
+			waitArrow = 0;
 			self.stopUsingItem();
+		}
+		// 2.0 cart + mace (cart guides, with a mace and wind charges in the kit): the cart threw them up - a wind
+		// burst under us, and the mace comes down on them
+		if (maceTicks > 0) {
+			maceTicks--;
+			if (self.onGround() && maceTicks < 54) {
+				maceTicks = 0;
+			} else {
+				MaceTactic.holdMace(self, s);
+				Walker.steer(self, t.position().subtract(self.position()), 1F);
+				if (self.getDeltaMovement().y < 0 && self.fallDistance > 1.5 && BotBrain.reachTo(self, t) <= s.reach + 0.3) {
+					if (!maceSmashed) b.ticksSinceAttack = 1000;
+					int before = b.ticksSinceAttack;
+					b.melee(level, self, s, t, dist, false);
+					if (b.ticksSinceAttack == 0 && before > 0) maceSmashed = true;
+				}
+				return true;
+			}
+		}
+		if (boomTicks > 0) {
+			boomTicks--;
+			if (s.level >= 640 && self.onGround() && !t.onGround() && t.getDeltaMovement().y > 0.15 && dist < 7
+				&& BotInventory.has(s.inventory, Items.WIND_CHARGE)
+				&& (BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE) || self.getOffhandItem().is(Items.MACE))) {
+				MaceTactic.throwWindDown(b, level, self, s);
+				maceTicks = 60;
+				maceSmashed = false;
+				boomTicks = 0;
+				b.stats.inc("cart_mace");
+				return true;
+			}
 		}
 		boolean hasBow = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0;
 		boolean arrows = BotInventory.hasArrows(s.inventory);
@@ -49,6 +87,11 @@ final class CartTactic implements Tactic {
 			Vec3 away = self.position().subtract(cart.position());
 			if (cd < 4.5) Walker.steer(self, away, 1F);
 			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+			// the arrow shot first is still coming down onto the cart: don't spend another one
+			if (waitArrow > 0) {
+				waitArrow--;
+				return true;
+			}
 			if (!hasBow || !arrows) return false;
 			return shoot(b, level, self, s, cartEdge(self, cart), cd >= 3.5);
 		}
@@ -69,7 +112,64 @@ final class CartTactic implements Tactic {
 		// a rail left from the last cart can take the next one
 		boolean spotOk = Nav.solid(level, spot.below()) && (level.getBlockState(spot).canBeReplaced() || level.getBlockState(spot).is(Blocks.RAIL))
 			&& level.getEntitiesOfClass(MinecartTNT.class, new AABB(spot)).isEmpty();
+		// 2.0 sponge (cart guides): water by them washes rails away - a sponge next to it soaks it up first
+		if (carts && dist <= 4.6 && b.actionCooldown <= 0 && s.level >= 500 && BotInventory.has(s.inventory, Items.SPONGE)
+			&& sponge(b, level, self, s, spot)) return true;
 		boolean close = dist <= 4.2 && b.actionCooldown <= 0 && s.utility >= 0.2F && hasBow && arrows && carts && spotOk;
+		boolean closeAny = dist <= 4.2 && dist >= 2.6 && b.actionCooldown <= 0 && carts && spotOk && t.onGround() && comboCooldown <= 0;
+		// 2.0 rail, cart, fire, crossbow (cart guides): a fire on our side of the cart and a crossbow bolt through
+		// it - the bolt catches fire on the way and sets the cart off (flint and steel and a loaded crossbow)
+		if (closeAny && s.level >= 600 && BotInventory.has(s.inventory, Items.FLINT_AND_STEEL) && CrossbowUse.hasLoaded(self, s)
+			&& BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility)) {
+			Vec3 toSelf = self.position().subtract(Vec3.atBottomCenterOf(spot)).multiply(1, 0, 1).normalize();
+			BlockPos fire = BlockPos.containing(Vec3.atBottomCenterOf(spot).add(toSelf));
+			if (!fire.equals(spot) && !fire.equals(self.blockPosition()) && level.getBlockState(fire).isAir() && Nav.solid(level, fire.below())) {
+				MinecartTNT c = placeCart(b, level, self, s, spot);
+				if (c != null) {
+					level.setBlockAndUpdate(fire, net.minecraft.world.level.block.BaseFireBlock.getState(level, fire));
+					level.playSound(null, fire, net.minecraft.sounds.SoundEvents.FLINTANDSTEEL_USE, net.minecraft.sounds.SoundSource.BLOCKS, 1F, 1F);
+					wearFlint(s);
+					cart = c;
+					phaseTicks = 0;
+					comboCooldown = 80;
+					if (CrossbowUse.fireAt(b, level, self, s, cartEdge(self, c))) b.stats.inc("cart_fire_crossbow");
+					return true;
+				}
+			}
+		}
+		// 2.0 arrow first (cart guides): a flame arrow up in a short arc, then rail and cart where it comes down -
+		// the cart is there before they see it coming, and the arrow arrives on it
+		if (close && s.level >= 720 && (arrowFirstDraw > 0 || comboCooldown <= 0 && BotSettings.tech(level.getRandom(), 0.25F + 0.3F * s.utility))) {
+			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.BOW))) return false;
+			BotBrain.stopShield(self);
+			b.lookAt(self, s, Vec3.atCenterOf(spot), 0F, 0F);
+			if (!self.isUsingItem()) self.startUsingItem(InteractionHand.MAIN_HAND);
+			if (++arrowFirstDraw < 20 - Math.round(6 * s.utility)) return true;
+			Vec3 to = Vec3.atBottomCenterOf(spot).add(0, 0.3, 0);
+			float[] arc = highArc(self.getEyePosition().add(0, -0.1, 0), to);
+			int drawn = arrowFirstDraw;
+			// a draw in progress survives a tick or two out of range; further off it is dropped
+		if (arrowFirstDraw > 0 && (dist > 5.5 || !carts)) {
+			arrowFirstDraw = 0;
+			self.stopUsingItem();
+		}
+			if (arc == null) {
+				self.stopUsingItem();
+				comboCooldown = 40; // no arc from here: the plain insta-cart for a while
+				return false;
+			}
+			if (!shootArc(b, level, self, s, to, arc[0], arc[1], drawn)) return false;
+			MinecartTNT c = placeCart(b, level, self, s, spot);
+			if (c != null) {
+				cart = c;
+				phaseTicks = 0;
+				waitArrow = Math.round(arc[2]) + 4;
+				comboCooldown = 60;
+				b.stats.inc("cart_arrow_first");
+			}
+			return true;
+		}
+		arrowFirstDraw = 0;
 		if (close && s.utility >= 0.7F) {
 			// insta-cart: pre-draw, then rail + cart + release together
 			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.BOW))) return false;
@@ -93,6 +193,17 @@ final class CartTactic implements Tactic {
 				return true;
 			}
 		}
+		// 2.0 pearl cart (cart guides): from far off, pearl in next to them - the cart follows at once on landing
+		if (dist > 8 && dist < 18 && carts && hasBow && arrows && s.level >= 620 && pearlCooldown <= 0 && t.onGround() && self.onGround()
+			&& self.hasLineOfSight(t) && BotSettings.tech(level.getRandom(), 0.04F + 0.08F * s.utility)) {
+			Vec3 near = t.position().add(self.position().subtract(t.position()).multiply(1, 0, 1).normalize().scale(3.2));
+			if (b.pearl(level, self, s, near, dist)) {
+				pearlCooldown = 120;
+				b.stats.inc("cart_pearl");
+				return true;
+			}
+			pearlCooldown = 10;
+		}
 		if (dist > 6 && dist < 28 && hasBow && arrows && self.hasLineOfSight(t)) {
 			Vec3 at = t.position().add(t.getDeltaMovement().scale(dist / 3.0)).add(0, t.getBbHeight() * 0.5, 0);
 			return shoot(b, level, self, s, at, true);
@@ -103,6 +214,91 @@ final class CartTactic implements Tactic {
 		}
 		if (self.getMainHandItem().is(Items.BOW)) b.holdWeapon(self, s);
 		return false;
+	}
+
+	/**
+	 * A flame arrow arc that comes down on {@code to} after 12-35 ticks (a short lob, "slightly up"): {power, pitch,
+	 * ticks}, or null. Arrow flight as in vanilla: drag 0.99, gravity 0.05.
+	 */
+	private static float[] highArc(Vec3 from, Vec3 to) {
+		double dx = to.x - from.x, dz = to.z - from.z, d = Math.sqrt(dx * dx + dz * dz);
+		float[] best = null;
+		double bestScore = Double.MAX_VALUE;
+		for (float power = 1.0F; power >= 0.149F; power -= 0.05F) {
+			double speed = power * 3.0;
+			for (int deg = 25; deg <= 89; deg++) {
+				double rad = Math.toRadians(deg);
+				double vh = Math.cos(rad) * speed, vy = Math.sin(rad) * speed, h = 0, y = from.y;
+				for (int tick = 1; tick <= 80; tick++) {
+					h += vh;
+					y += vy;
+					vh *= 0.99;
+					vy = vy * 0.99 - 0.05;
+					if (vy < 0 && y <= to.y) {
+						double err = Math.abs(h - d);
+						if (err < 0.5 && tick >= 10 && tick <= 45) {
+							double score = Math.abs(tick - 18) + err * 10;
+							if (score < bestScore) {
+								bestScore = score;
+								best = new float[]{power, -deg, tick};
+							}
+						}
+						break;
+					}
+				}
+			}
+		}
+		return best;
+	}
+
+	/** Lets go of the drawn bow with this power and pitch toward {@code to}. */
+	private static boolean shootArc(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Vec3 to, float power, float pitch, int drawn) {
+		self.stopUsingItem();
+		var bow = self.getMainHandItem();
+		if (!bow.is(Items.BOW)) return false;
+		var arrow = BowUse.takeArrow(s, bow);
+		if (arrow.isEmpty()) return false;
+		power = Math.min(power, net.minecraft.world.item.BowItem.getPowerForTime(drawn));
+		var a = net.minecraft.world.entity.projectile.ProjectileUtil.getMobArrow(self, arrow, power, bow);
+		float yaw = Walker.yawTo(self.position(), to);
+		final float speed = power * 3.0F, fp = pitch;
+		net.minecraft.world.entity.projectile.Projectile.spawnProjectile(a, level, arrow, p -> p.shootFromRotation(self, fp, yaw, 0F, speed, 0.2F));
+		level.playSound(null, self.getX(), self.getY(), self.getZ(), net.minecraft.sounds.SoundEvents.ARROW_SHOOT, net.minecraft.sounds.SoundSource.NEUTRAL, 1F, 1F);
+		b.stats.inc("arrow");
+		return true;
+	}
+
+	/** Soaks up water by the cart spot with a sponge placed next to it (not on the spot, not on us). */
+	private boolean sponge(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, BlockPos spot) {
+		BlockPos wet = null;
+		for (BlockPos q : new BlockPos[]{spot, spot.north(), spot.south(), spot.east(), spot.west(), spot.below()}) {
+			if (level.getFluidState(q).is(net.minecraft.tags.FluidTags.WATER)) {
+				wet = q;
+				break;
+			}
+		}
+		if (wet == null) return false;
+		for (BlockPos q : new BlockPos[]{wet.north(), wet.south(), wet.east(), wet.west(), wet.above(), wet}) {
+			if (q.equals(spot) || q.equals(self.blockPosition()) || q.equals(self.blockPosition().above())) continue;
+			if (!level.getBlockState(q).canBeReplaced() || self.getEyePosition().distanceTo(Vec3.atCenterOf(q)) > 4.5) continue;
+			if (BotBrain.place(level, self, q, Blocks.SPONGE.defaultBlockState())) {
+				BotInventory.remove(s.inventory, Items.SPONGE, 1);
+				b.stats.inc("cart_sponge");
+				b.actionCooldown = Math.max(2, s.actionDelay);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static void wearFlint(BotSettings s) {
+		for (var st : s.inventory) {
+			if (st.is(Items.FLINT_AND_STEEL)) {
+				if (st.getDamageValue() + 1 >= st.getMaxDamage()) st.shrink(1);
+				else st.setDamageValue(st.getDamageValue() + 1);
+				return;
+			}
+		}
 	}
 
 	/** Where a falling target lands: its path for the next ticks, down to the first solid block. */

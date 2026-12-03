@@ -64,6 +64,8 @@ final class Mobility {
 		if (windKnockup(b, level, self, s, t, dist)) return true;
 		if (webCounter(b, level, self, s, t)) return true;
 		if (basicWeb(b, level, self, s, t, dist)) return true;
+		// 2.0: the cart kit pearls in its own way (to cart range, the cart right after) - CartTactic
+		if ("tnt_cart".equals(s.style) && BotInventory.has(s.inventory, Items.TNT_MINECART)) return false;
 		return pearlIn(b, level, self, s, t, dist);
 	}
 
@@ -204,7 +206,7 @@ final class Mobility {
 		self.setIgnoreFallDamageFromCurrentImpulse(true, self.position());
 	}
 
-	private static void burst(ServerLevel level, Mannequin self, BotSettings s, Vec3 at, Vec3 dir) {
+	static void burst(ServerLevel level, Mannequin self, BotSettings s, Vec3 at, Vec3 dir) {
 		if (BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) != 1) return;
 		WindCharge w = new WindCharge(level, at.x, at.y, at.z, dir.scale(0.6));
 		w.setOwner(self);

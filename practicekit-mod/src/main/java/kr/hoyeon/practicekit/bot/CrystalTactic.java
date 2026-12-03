@@ -31,7 +31,7 @@ final class CrystalTactic implements Tactic {
 	private BlockPos anchor;
 	private boolean shielded;
 	private int waitTicks;
-	private int jumpCooldown;
+	private int jumpCooldown, pearlCooldown;
 
 	public void reset() {
 		anchor = null;
@@ -41,6 +41,7 @@ final class CrystalTactic implements Tactic {
 		// a crystal lands by our feet: jump now and then (not every time, or they learn it) so the blast hits
 		// lower on the body (crystal guide), from level 240
 		if (jumpCooldown > 0) jumpCooldown--;
+		if (pearlCooldown > 0) pearlCooldown--;
 		if (s.level >= 580 && jumpCooldown <= 0 && self.onGround()) {
 			for (EndCrystal c : level.getEntitiesOfClass(EndCrystal.class, self.getBoundingBox().inflate(2.5, 1.0, 2.5))) {
 				if (c.tickCount <= 2 && c.distanceTo(self) < c.distanceTo(t)) {
@@ -64,6 +65,15 @@ final class CrystalTactic implements Tactic {
 		Vec3 to = t.position().subtract(self.position());
 		// 1.18 y-level (crystal guides): being lower than them is losing - a crystal at their feet is above our
 		// head's cover. Jump onto the step when they stand higher and there is a block to get up on.
+		// 2.0 pearls to move (crystal guides): far below them with no step to get up - pearl up next to them
+		if (s.level >= 600 && t.getY() > self.getY() + 2.5 && dist < 12 && self.onGround() && pearlCooldown <= 0) {
+			Vec3 near = t.position().add(self.position().subtract(t.position()).multiply(1, 0, 1).normalize().scale(2.0));
+			pearlCooldown = 60;
+			if (b.pearl(level, self, s, near, dist)) {
+				b.stats.inc("crystal_pearl");
+				return true;
+			}
+		}
 		if (s.level >= 400 && t.getY() > self.getY() + 0.9 && self.onGround() && dist < 6) {
 			self.setJumping(true);
 			Walker.steer(self, to, 1F);
@@ -165,6 +175,14 @@ final class CrystalTactic implements Tactic {
 					b.stats.inc("obsidian");
 					b.lookAt(self, s, Vec3.atCenterOf(p), 0F, 0F);
 					b.actionCooldown = Math.max(1, s.actionDelay / 2);
+					// 2.0 flat-ground crystal ("평엔", crystal guides): on flat ground the obsidian goes down at their
+					// feet level and the crystal on it in the same click rhythm, before they can step away
+					if (s.level >= 560 && p.getY() == feet.getY() && crystalSpace(level, p) && canClickTop(level, self, p)
+						&& placeCrystal(level, self, s, p)) {
+						b.stats.inc("flat_crystal");
+						b.stats.inc("crystal_place");
+						b.actionCooldown = Math.max(1, s.actionDelay);
+					}
 					return true;
 				}
 			}

@@ -81,6 +81,28 @@ final class CrossbowUse {
 		return true;
 	}
 
+	/** Fires a loaded crossbow at a point (2.0: the cart through a fire). True when it went off. */
+	static boolean fireAt(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Vec3 at) {
+		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, CrossbowUse::isLoaded)) return false;
+		BotBrain.stopShield(self);
+		ItemStack crossbow = self.getMainHandItem();
+		ChargedProjectiles bolts = crossbow.getOrDefault(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.EMPTY);
+		float speed = bolts.contains(Items.FIREWORK_ROCKET) ? 1.6F : 3.15F;
+		float yaw = Walker.yawTo(self.position(), at);
+		Float pitch = BotBrain.solvePitch(self.getEyePosition(), at, yaw, speed, 0.05, 0.99);
+		if (pitch == null) return false;
+		float oy = self.getYRot(), op = self.getXRot();
+		self.setYRot(yaw);
+		self.setYHeadRot(yaw);
+		self.setXRot(pitch);
+		((CrossbowItem) Items.CROSSBOW).performShooting(level, self, InteractionHand.MAIN_HAND, crossbow, speed, 0.3F + 2F * (1F - s.utility), null);
+		self.setYRot(oy);
+		self.setXRot(op);
+		b.lookAt(self, s, at, 0F, 0F);
+		b.stats.inc("crossbow_shot");
+		return true;
+	}
+
 	/**
 	 * Loads an empty crossbow when there is time for it (the target is not on top of it). Returns true while it is
 	 * charging (the brain lets it walk slowly meanwhile).

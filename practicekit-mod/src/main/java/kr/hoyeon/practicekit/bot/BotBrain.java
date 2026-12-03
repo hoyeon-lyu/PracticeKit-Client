@@ -173,6 +173,10 @@ public final class BotBrain {
 		// before the eating block: a popped totem is replaced even mid-bite (eating uses the main hand)
 		keepTotem(self, s);
 		mobility.tickAlways(self);
+		// 1.18/2.0 crouch hitbox combo: the few ticks of crouching after a hit run out
+		if (crouchTicks > 0 && --crouchTicks == 0 && self.getPose() == net.minecraft.world.entity.Pose.CROUCHING) {
+			self.setPose(net.minecraft.world.entity.Pose.STANDING);
+		}
 		// a long fall: land it with water, a wind charge or a pearl (1.9: looks ahead, any time, even mid-bite)
 		if (landing(level, self, s)) {
 			if (eating) cancelEating(self, s);
@@ -273,6 +277,8 @@ public final class BotBrain {
 		if (crossbow.charging() && crossbow.reload(this, level, self, s, target, dist)) return;
 		// crystal: the kit's slow falling bolts are for a target already up in the air (it floats there for the crystals)
 		boolean boltNow = !"crystal".equals(s.style) || !target.onGround() && target.getDeltaMovement().y > -0.3;
+		// 2.0: the cart kit keeps a loaded crossbow for "rail, cart, fire, crossbow" when it has flint and steel
+		if ("tnt_cart".equals(s.style) && BotInventory.has(s.inventory, Items.FLINT_AND_STEEL)) boltNow = false;
 		if (boltNow && crossbow.fire(this, level, self, s, target, dist, "crystal".equals(s.style) ? 6.0 : 4.5, 30.0)) return;
 		if (tactic.tick(this, level, self, s, target, dist)) return;
 		if (crossbow.reload(this, level, self, s, target, dist)) return;
@@ -877,7 +883,18 @@ public final class BotBrain {
 			weaponReach = 4.5;
 			reachSwap = true;
 		}
-		if (reach > (piercing != null || weaponReach > s.reach ? weaponReach : s.reach)) {
+		double limit = piercing != null || weaponReach > s.reach ? weaponReach : s.reach;
+		// 2.0 position desync combo (sword guides): a player coming at us is, on their own screen, a little further
+		// on than the server has them - swing for where they are about to be (at most a quarter block early)
+		double desync = 0;
+		if (s.level >= 600 && piercing == null && t instanceof Player) {
+			Vec3 toSelf = self.position().subtract(t.position()).multiply(1, 0, 1);
+			Vec3 km = t.getKnownMovement();
+			double closing = toSelf.lengthSqr() > 1e-4 ? (km.x * toSelf.x + km.z * toSelf.z) / toSelf.length() : 0;
+			if (closing > 0.05) desync = Math.min(0.25, closing * 2);
+		}
+		boolean desyncHit = reach > limit && reach <= limit + desync;
+		if (reach > limit + desync) {
 			// misjudged the distance: swings at a target just out of reach (wastes the charge, like players do)
 			if (piercing == null && ready && reach < s.reach + 0.7
 				&& random.nextFloat() < 0.006F + 0.03F * (1F - BotSettings.skill(s.level))) {
@@ -902,7 +919,8 @@ public final class BotBrain {
 		if (counter && !ready) stats.inc("shield_counter");
 		nextSwingNoise(self, s, cooldown);
 		// the swing lands only if the crosshair is really on them (aim) and the click is clean (hit chance)
-		boolean aimed = onTarget(self, t, piercing != null || weaponReach > s.reach ? weaponReach : s.reach);
+		boolean aimed = onTarget(self, t, limit + desync);
+		if (desyncHit) stats.inc("desync_hit");
 		if (!aimed) stats.inc("aim_miss");
 		if (piercing != null) {
 			if (aimed && random.nextFloat() < s.hitChance) {
@@ -942,6 +960,14 @@ public final class BotBrain {
 			if (self.isSprinting() && charge > 0.9F) stats.inc("sprint_hit");
 			if (weapon.is(Items.MACE) && self.fallDistance > 1.5) stats.inc("mace_smash");
 			hit(level, self, t, weapon, charge, crit);
+			// 2.0 crouch hitbox combo: crouch for a moment after the hit - 0.3 blocks less of us to hit back while
+			// they are still flying from it
+			if (s.level >= 560 && self.onGround() && !self.isFallFlying() && self.getPose() == net.minecraft.world.entity.Pose.STANDING
+				&& BotSettings.tech(random, 0.2F + 0.5F * s.utility)) {
+				self.setPose(net.minecraft.world.entity.Pose.CROUCHING);
+				crouchTicks = 4;
+				stats.inc("crouch_combo");
+			}
 		}
 		if (self.isSprinting()) {
 			// alternate W-tap (release sprint) and S-tap (step back) like real players
@@ -1933,6 +1959,25 @@ public final class BotBrain {
 	}
 
 	/** Getting comboed and losing: put a block between us (UHC-style "block off"). */
+	/** A plain block to build with out of the backpack (cobblestone, obsidian, planks, logs), or EMPTY. */
+	static ItemStack wallBlock(BotSettings s) {
+		for (ItemStack st : s.inventory) {
+			if (st.is(Items.COBBLESTONE) || st.is(Items.OBSIDIAN) || st.is(Items.OAK_PLANKS) || st.is(Items.OAK_LOG)) return st;
+		}
+		return ItemStack.EMPTY;
+	}
+
+	/** Places one of those blocks at p (one taken out of the backpack). */
+	static boolean placeWallBlock(ServerLevel level, Mannequin self, BotSettings s, BlockPos p) {
+		ItemStack blocks = wallBlock(s);
+		if (blocks.isEmpty()) return false;
+		net.minecraft.world.item.Item item = blocks.getItem();
+		BlockState state = ((net.minecraft.world.item.BlockItem) item).getBlock().defaultBlockState();
+		if (!place(level, self, p, state)) return false;
+		BotInventory.remove(s.inventory, item, 1);
+		return true;
+	}
+
 	private boolean blockOff(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
 		if (!s.blockOff || comboHits < 3 || self.getHealth() > self.getMaxHealth() * 0.5F || actionCooldown > 0) return false;
 		ItemStack blocks = ItemStack.EMPTY;
@@ -2766,7 +2811,7 @@ public final class BotBrain {
 
 	/** Ticks the shield stays down after an axe hit (1.18; a player's shield uses the item cooldown). */
 	private int shieldCooldown;
-	private int shieldJumpCooldown, shieldStepCooldown;
+	private int shieldJumpCooldown, shieldStepCooldown, crouchTicks;
 
 	public void disableShield(int ticks) {
 		shieldCooldown = Math.max(shieldCooldown, ticks);

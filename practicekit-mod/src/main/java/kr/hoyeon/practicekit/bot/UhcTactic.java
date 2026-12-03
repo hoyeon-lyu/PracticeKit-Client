@@ -1,5 +1,8 @@
 package kr.hoyeon.practicekit.bot;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.bot.nav.Nav;
 import net.minecraft.core.BlockPos;
@@ -24,7 +27,7 @@ import static kr.hoyeon.practicekit.bot.KitTactics.*;
 final class UhcTactic implements Tactic {
 	private int draw;
 	private BlockPos lava, water;
-	private int lavaTicks, waterTicks;
+	private int lavaTicks, waterTicks, trapCooldown, pushWeb;
 	private int webCooldown, lavaCooldown;
 	private final RodUse rod = new RodUse();
 
@@ -35,6 +38,7 @@ final class UhcTactic implements Tactic {
 
 	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (webCooldown > 0) webCooldown--;
+		if (trapCooldown > 0) trapCooldown--;
 		pickUpLiquids(level, self, s);
 
 		if (water == null && BotInventory.has(s.inventory, Items.WATER_BUCKET)) {
@@ -55,7 +59,8 @@ final class UhcTactic implements Tactic {
 
 		// stun web: shield just got disabled -> web it in place; otherwise an occasional web
 		boolean shieldDown = BotBrain.shieldDisabled(t);
-		boolean webNow = shieldDown ? s.utility >= 0.5F
+		if (pushWeb > 0) pushWeb--;
+		boolean webNow = pushWeb > 0 && pushWeb < 17 ? true : shieldDown ? s.utility >= 0.5F
 			: s.utility >= 0.55F && BotSettings.tech(level.getRandom(), 0.04F + 0.12F * s.utility);
 		if (dist <= 3.8 && webCooldown <= 0 && t.onGround() && webNow && Supplies.spare(self, s, Items.COBWEB, Supplies.Use.COMBAT)) {
 			BlockPos spot = t.blockPosition();
@@ -77,6 +82,74 @@ final class UhcTactic implements Tactic {
 				BotInventory.remove(s.inventory, Items.COBWEB, 1);
 				b.stats.inc("double_web");
 				webCooldown = 120;
+				return true;
+			}
+		}
+		// 2.0 water push (UHC/SMP guides): a target with a wall a block or two behind it - water on our side of it
+		// washes it into the corner, where the web goes next (the water comes back into the bucket)
+		if (!webbed && water == null && s.level >= 560 && dist <= 4.2 && dist >= 2.2 && t.onGround() && trapCooldown <= 0
+			&& b.actionCooldown <= 0 && BotInventory.has(s.inventory, Items.WATER_BUCKET) && BotInventory.has(s.inventory, Items.COBWEB)) {
+			Vec3 away = t.position().subtract(self.position()).multiply(1, 0, 1).normalize();
+			BlockPos behind1 = BlockPos.containing(t.position().add(away.scale(1.0))), behind2 = BlockPos.containing(t.position().add(away.scale(2.0)));
+			boolean wall = Nav.solid(level, behind1) || Nav.solid(level, behind2);
+			BlockPos src = BlockPos.containing(t.position().subtract(away.scale(1.0)));
+			if (wall && !src.equals(self.blockPosition()) && level.getBlockState(src).canBeReplaced() && Nav.solid(level, src.below())
+				&& BotSettings.tech(level.getRandom(), 0.15F + 0.25F * s.utility)
+				&& BotBrain.place(level, self, src, Blocks.WATER.defaultBlockState())) {
+				BotInventory.remove(s.inventory, Items.WATER_BUCKET, 1);
+				BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
+				level.playSound(null, src, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1F, 1F);
+				water = src;
+				waterTicks = 0;
+				webCooldown = 0; // the web goes in as soon as they are pushed against the wall
+				pushWeb = 20;
+				trapCooldown = 80;
+				b.stats.inc("water_push");
+				return true;
+			}
+		}
+		// 2.0 web trap (UHC/SMP guides): a webbed target in a corner gets boxed in - blocks on its open sides, so
+		// it can't walk out once the web is gone - and lava into its head block
+		if (webbed && s.level >= 540 && dist <= 4.5 && dist >= 1.8 && b.actionCooldown <= 0 && trapCooldown <= 0) {
+			int open = 0;
+			List<BlockPos> sides = new ArrayList<>();
+			for (BlockPos q : new BlockPos[]{tf.north(), tf.south(), tf.east(), tf.west()}) {
+				if (level.getBlockState(q).canBeReplaced() && !level.getBlockState(q).is(Blocks.COBWEB)) {
+					open++;
+					if (!q.closerThan(self.blockPosition(), 1.2) && Nav.solid(level, q.below())) sides.add(q);
+				}
+			}
+			// against a wall or in a corner (three sides or fewer open): close them; in the open it isn't worth the blocks
+			if (open > 0 && open <= 3 && !sides.isEmpty() && !BotBrain.wallBlock(s).isEmpty()) {
+				int placed = 0;
+				for (BlockPos q : sides) {
+					// the side toward us stays open: we still want to hit them
+					Vec3 c = Vec3.atCenterOf(q);
+					if (c.distanceTo(self.position()) < Vec3.atCenterOf(tf).distanceTo(self.position())) continue;
+					if (BotBrain.placeWallBlock(level, self, s, q)) placed++;
+				}
+				if (placed > 0) {
+					b.stats.inc("web_box");
+					trapCooldown = 60;
+					b.actionCooldown = Math.max(2, s.actionDelay);
+					return true;
+				}
+			}
+			BlockPos head = tf.above();
+			if (lava == null && !t.isOnFire() && level.getBlockState(head).isAir() && BotInventory.has(s.inventory, Items.LAVA_BUCKET)
+				&& !head.closerThan(self.blockPosition(), 1.8) && self.getEyePosition().distanceTo(Vec3.atCenterOf(head)) <= 4.8
+				&& BotBrain.canSee(level, self, Vec3.atCenterOf(head), head)) {
+				// the bucket is emptied onto the top of the web, so the lava goes into the block above it
+				level.setBlockAndUpdate(head, Blocks.LAVA.defaultBlockState());
+				b.lookAt(self, s, Vec3.atCenterOf(head), 0F, 0F);
+				BotInventory.remove(s.inventory, Items.LAVA_BUCKET, 1);
+				BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
+				level.playSound(null, head, SoundEvents.BUCKET_EMPTY_LAVA, SoundSource.BLOCKS, 1F, 1F);
+				lava = head;
+				lavaTicks = 0;
+				lavaCooldown = 160;
+				trapCooldown = 60;
+				b.stats.inc("web_lava");
 				return true;
 			}
 		}

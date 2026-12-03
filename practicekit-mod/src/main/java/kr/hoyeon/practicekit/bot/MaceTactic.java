@@ -42,7 +42,7 @@ final class MaceTactic implements Tactic {
 	private int lungeCooldown;
 	private boolean smashed;
 	private int dodgeTicks, dodgeCooldown, armorFlash;
-	private boolean reglided;
+	private boolean reglided, hovered;
 	private Vec3 dodgeDir = Vec3.ZERO;
 	// elytra dive: 0 = none, 1 = taking off, 2 = climbing on a rocket / gliding in, 3 = diving
 	private int glide;
@@ -94,6 +94,22 @@ final class MaceTactic implements Tactic {
 			holdMace(self, s);
 			Walker.steer(self, to, 1F);
 			boolean descending = self.getDeltaMovement().y < 0;
+			// 2.0 spear-mace swap (spear mace guides): falling onto them just past sword reach - the click starts with
+			// the spear (its 4.5-block reach) and swaps to the mace on it, so the smash lands from spear range
+			double r0 = BotBrain.reachTo(self, t);
+			if (spear && !smashed && descending && self.fallDistance > 1.5 && r0 > s.reach + 0.3 && r0 <= 4.4 && s.level >= 520
+				&& BotBrain.canSeeTarget(self, t) && (BotInventory.has(s.inventory, Items.NETHERITE_SPEAR) || self.getOffhandItem().is(Items.NETHERITE_SPEAR))) {
+				holdMace(self, s);
+				if (self.getMainHandItem().is(Items.MACE)) {
+					b.lookAt(self, s, t.position().add(0, t.getBbHeight() * 0.5, 0), 0F, 0F);
+					Compat.swing(self, InteractionHand.MAIN_HAND);
+					b.hit(level, self, t, self.getMainHandItem(), 1F, false);
+					b.ticksSinceAttack = 0;
+					smashed = true;
+					b.stats.inc("spear_mace_swap");
+					b.stats.inc("mace_smash");
+				}
+			}
 			if (descending && self.fallDistance > 1.5 && BotBrain.reachTo(self, t) <= s.reach + 0.3) {
 				if (t.isBlocking() && s.utility >= 0.5F && self.hasLineOfSight(t)
 					&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
@@ -169,6 +185,28 @@ final class MaceTactic implements Tactic {
 				b.ticksSinceAttack = 0;
 				lungeCooldown = 20 - Math.round(8 * s.utility);
 				return true;
+			}
+		}
+		// 2.0 none-spear swap (lunge swap, spear mace guides): chasing from further off, a click with the hand that
+		// holds no spear swaps to the Lunge spear for that one jab - the dash - and straight back
+		if (spear && lungeCooldown <= 0 && horiz >= 7.5 && horiz < 14 && self.onGround() && s.level >= 480 && s.food >= 7
+			&& !self.getMainHandItem().is(Items.NETHERITE_SPEAR) && b.yawError(self, t) < 15F) {
+			ItemStack before = self.getMainHandItem();
+			if (BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR) && Kits.hasEnch(st, Enchantments.LUNGE))) {
+				PiercingWeapon pw = self.getMainHandItem().get(DataComponents.PIERCING_WEAPON);
+				if (pw != null) {
+					BotBrain.stopShield(self);
+					self.setXRot(0F);
+					int lunge = Kits.enchLevel(self.getMainHandItem(), Enchantments.LUNGE);
+					pw.attack(self, EquipmentSlot.MAINHAND);
+					Hunger.exhaust(s, 4F * lunge + 0.1F);
+					b.stats.inc("none_spear_swap");
+					lungeCooldown = 16 - Math.round(6 * s.utility);
+				}
+				// back to what was in the hand (the attack cooldown of the sword is not touched)
+				final ItemStack was = before;
+				BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> ItemStack.isSameItemSameComponents(st, was));
+				if (pw != null) return true;
 			}
 		}
 		// spear: sprinting charge from mid range
@@ -434,8 +472,17 @@ final class MaceTactic implements Tactic {
 			} else {
 				self.setYRot(yaw);
 				boolean boosting = rocket != null && !rocket.isRemoved();
-				// climb while low, level out once high
-				self.setXRot(above < 14 ? -40F : 0F);
+				// climb while low, level out once high; 2.0 hover (elytra guides): up high and still far off, the
+				// pitch goes up when it sinks and down when it slows, so it holds its height without a rocket
+				if (above >= 14 && s.level >= 500) {
+					self.setXRot(self.getDeltaMovement().y < -0.05 ? -22F : 8F);
+					if (!hovered) {
+						hovered = true;
+						b.stats.inc("elytra_hover");
+					}
+				} else {
+					self.setXRot(above < 14 ? -40F : 0F);
+				}
 				if (!boosting && (above < 9 || dh > 18) && rockets < 3 && BotInventory.has(s.inventory, Items.FIREWORK_ROCKET)) {
 					fireRocket(level, self, s);
 				}
@@ -456,7 +503,7 @@ final class MaceTactic implements Tactic {
 	}
 
 	/** A wind charge thrown straight down at its own feet: the burst throws it ~7 blocks up. */
-	private void throwWindDown(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
+	static void throwWindDown(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
 		ItemStack wc = BotInventory.takeOne(s.inventory, st -> st.is(Items.WIND_CHARGE));
 		if (wc.isEmpty()) return;
 		float op = self.getXRot();
@@ -482,6 +529,7 @@ final class MaceTactic implements Tactic {
 
 	private void endGlide(Mannequin self, BotSettings s, boolean smash) {
 		reglided = false;
+		hovered = false;
 		armorFlash = 0;
 		((PracticeBotHolder) self).practicekit$setGliding(false);
 		BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(ItemTags.CHEST_ARMOR));
@@ -496,7 +544,7 @@ final class MaceTactic implements Tactic {
 		}
 	}
 
-	private static void holdMace(Mannequin self, BotSettings s) {
+	static void holdMace(Mannequin self, BotSettings s) {
 		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isDensityMace))
 			BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.MACE));
 	}
