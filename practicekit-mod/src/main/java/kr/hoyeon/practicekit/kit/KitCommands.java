@@ -85,6 +85,12 @@ public final class KitCommands {
 			ctx.getSource().sendFailure(Component.translatable("command.practicekit.kit.bad_name", n));
 			return 0;
 		}
+		// 1.18: at most 20 kits per player (saving over one of your own is fine)
+		if (!(PlayerKits.exists(p.level().getServer(), n) && p.getStringUUID().equals(PlayerKits.ownerOf(p.level().getServer(), n)))
+			&& PlayerKits.countOwnedBy(p.level().getServer(), p.getStringUUID()) >= PlayerKits.MAX_PER_PLAYER) {
+			ctx.getSource().sendFailure(Component.translatable("command.practicekit.kit.limit", PlayerKits.MAX_PER_PLAYER));
+			return 0;
+		}
 		try {
 			PlayerKits.save(p, n);
 		} catch (IOException e) {

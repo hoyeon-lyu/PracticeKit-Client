@@ -78,8 +78,28 @@ public final class PlayerKits {
 		CompoundTag tag = new CompoundTag();
 		tag.put("Slots", SLOTS.encodeStart(ops, slots).getOrThrow());
 		tag.putInt("Selected", inv.getSelectedSlot());
+		tag.putString("Owner", player.getStringUUID()); // 1.18: 20 kits per player
 		Files.createDirectories(dir(server));
 		NbtIo.writeCompressed(tag, file(server, name));
+	}
+
+	/** 1.18: kits one player may keep. */
+	public static final int MAX_PER_PLAYER = 20;
+
+	/** Who saved the kit (empty for kits saved before 1.18). */
+	public static String ownerOf(MinecraftServer server, String name) {
+		try {
+			return NbtIo.readCompressed(file(server, name), NbtAccounter.unlimitedHeap()).getStringOr("Owner", "");
+		} catch (IOException | RuntimeException e) {
+			return "";
+		}
+	}
+
+	/** How many kits this player has saved. */
+	public static int countOwnedBy(MinecraftServer server, String uuid) {
+		int n = 0;
+		for (String k : list(server)) if (uuid.equals(ownerOf(server, k))) n++;
+		return n;
 	}
 
 	public static boolean delete(MinecraftServer server, String name) throws IOException {

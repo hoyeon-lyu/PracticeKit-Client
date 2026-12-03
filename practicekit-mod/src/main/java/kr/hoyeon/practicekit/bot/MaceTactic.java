@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.compat.Compat;
 import kr.hoyeon.practicekit.bot.nav.Nav;
 import kr.hoyeon.practicekit.bot.nav.Walker;
@@ -40,6 +41,9 @@ final class MaceTactic implements Tactic {
 	private int chargeCooldown;
 	private int lungeCooldown;
 	private boolean smashed;
+	private int dodgeTicks, dodgeCooldown, armorFlash;
+	private boolean reglided;
+	private Vec3 dodgeDir = Vec3.ZERO;
 	// elytra dive: 0 = none, 1 = taking off, 2 = climbing on a rocket / gliding in, 3 = diving
 	private int glide;
 	private int glideTicks;
@@ -71,11 +75,12 @@ final class MaceTactic implements Tactic {
 		return glide > 0;
 	}
 
-	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (launchCooldown > 0) launchCooldown--;
 		if (chargeCooldown > 0) chargeCooldown--;
 		if (lungeCooldown > 0) lungeCooldown--;
 		if (glideCooldown > 0) glideCooldown--;
+		if (dodgeCooldown > 0) dodgeCooldown--;
 		Vec3 to = t.position().subtract(self.position());
 		double horiz = Math.sqrt(to.x * to.x + to.z * to.z);
 
@@ -111,6 +116,26 @@ final class MaceTactic implements Tactic {
 			return true;
 		}
 
+		// 1.18 mace dodge (mace guides): they come down on us with a mace - sprint out sideways, so the smash misses
+		// and they land next to us without their fall
+		if (dodgeTicks > 0) {
+			dodgeTicks--;
+			Walker.steer(self, dodgeDir, 1F);
+			self.setSprinting(true);
+			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+			return true;
+		}
+		if (s.level >= 400 && dodgeCooldown <= 0 && !t.onGround() && t.getMainHandItem().is(Items.MACE) && t.getDeltaMovement().y < -0.3
+			&& t.getY() > self.getY() + 2.5 && horiz < 4.5 && t.fallDistance > 2) {
+			Vec3 flat = new Vec3(to.x, 0, to.z);
+			Vec3 side = flat.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : new Vec3(-flat.z, 0, flat.x).normalize();
+			if (self.getRandom().nextBoolean()) side = side.scale(-1);
+			dodgeDir = side.add(flat.lengthSqr() < 1e-4 ? Vec3.ZERO : flat.normalize().scale(-0.4));
+			dodgeTicks = 6;
+			dodgeCooldown = 30;
+			b.stats.inc("mace_dodge");
+			return true;
+		}
 		// spear: an ongoing charge
 		if (spear && charge > 0) {
 			charge--;
@@ -211,7 +236,7 @@ final class MaceTactic implements Tactic {
 	private net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl pearl;
 	private int pearlAge, catchCooldown, highBoost;
 
-	private boolean pearlCatch(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
+	private boolean pearlCatch(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double horiz) {
 		if (catchCooldown > 0) catchCooldown--;
 		if (pearl != null) {
 			pearlAge++;
@@ -283,7 +308,7 @@ final class MaceTactic implements Tactic {
 		return true;
 	}
 
-	private boolean startElytra(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
+	private boolean startElytra(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double horiz) {
 		if (glideCooldown > 0 || s.utility < 0.6F || !self.onGround() || self.isInWater() || horiz > 30) return false;
 		if (!BotInventory.has(s.inventory, Items.ELYTRA)) return false;
 		boolean hasRockets = Supplies.spare(self, s, Items.FIREWORK_ROCKET, Supplies.Use.COMBAT, 2);
@@ -315,7 +340,7 @@ final class MaceTactic implements Tactic {
 		return true;
 	}
 
-	private void elytraTick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double horiz) {
+	private void elytraTick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double horiz) {
 		glideTicks++;
 		PracticeBotHolder h = (PracticeBotHolder) self;
 		float yaw = Walker.yawTo(self.position(), t.position());
@@ -378,6 +403,29 @@ final class MaceTactic implements Tactic {
 				return;
 			}
 		}
+		// 1.18 firework mace re-glide: high up with the rocket still burning, the chestplate goes on for a moment
+		// (an arrow or a hit in the air meets armor), then the elytra again - the rocket's boost is still there, so
+		// the dive starts at full speed
+		if (armorFlash > 0) {
+			if (--armorFlash == 0) {
+				if (BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(Items.ELYTRA))) {
+					((PracticeBotHolder) self).practicekit$setGliding(true);
+					glide = 3;
+					b.stats.inc("rocket_reglide");
+				} else {
+					endGlide(self, s, true);
+				}
+			}
+			return;
+		}
+		if (glide == 2 && !windGlide && !reglided && s.level >= 600 && rocket != null && !rocket.isRemoved() && above >= 10 && dh < 16
+			&& BotInventory.count(s.inventory, st -> st.is(ItemTags.CHEST_ARMOR)) > 0) {
+			reglided = true;
+			((PracticeBotHolder) self).practicekit$setGliding(false);
+			BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(ItemTags.CHEST_ARMOR));
+			armorFlash = 3;
+			return;
+		}
 		if (glide == 2) {
 			// steep enough above them (about 40 degrees or more): dive
 			if (above >= 9 && dh <= above * 1.2) {
@@ -433,6 +481,8 @@ final class MaceTactic implements Tactic {
 	}
 
 	private void endGlide(Mannequin self, BotSettings s, boolean smash) {
+		reglided = false;
+		armorFlash = 0;
 		((PracticeBotHolder) self).practicekit$setGliding(false);
 		BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(ItemTags.CHEST_ARMOR));
 		glide = 0;

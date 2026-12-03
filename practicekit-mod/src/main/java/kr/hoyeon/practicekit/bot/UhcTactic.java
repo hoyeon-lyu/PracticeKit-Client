@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.bot.nav.Nav;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -32,7 +33,7 @@ final class UhcTactic implements Tactic {
 		rod.reset();
 	}
 
-	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (webCooldown > 0) webCooldown--;
 		pickUpLiquids(level, self, s);
 
@@ -53,7 +54,7 @@ final class UhcTactic implements Tactic {
 		}
 
 		// stun web: shield just got disabled -> web it in place; otherwise an occasional web
-		boolean shieldDown = t.getCooldowns().isOnCooldown(new ItemStack(Items.SHIELD));
+		boolean shieldDown = BotBrain.shieldDisabled(t);
 		boolean webNow = shieldDown ? s.utility >= 0.5F
 			: s.utility >= 0.55F && BotSettings.tech(level.getRandom(), 0.04F + 0.12F * s.utility);
 		if (dist <= 3.8 && webCooldown <= 0 && t.onGround() && webNow && Supplies.spare(self, s, Items.COBWEB, Supplies.Use.COMBAT)) {

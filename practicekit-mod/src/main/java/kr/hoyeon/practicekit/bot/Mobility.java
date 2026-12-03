@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.bot.nav.Nav;
 import kr.hoyeon.practicekit.compat.Compat;
 import net.minecraft.core.BlockPos;
@@ -42,9 +43,11 @@ import net.minecraft.world.phys.Vec3;
 final class Mobility {
 	private int windCooldown, webCooldown, dHandTicks, fallSaveTicks;
 	private int hurtCount, hurtWindow, lastHurtTime;
+	private BlockPos webWater;
+	private int webWaterTicks, webEscapeCooldown;
 
 	/** Runs before the kit tactic. Returns true when it used the tick. */
-	boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (webCooldown > 0) webCooldown--;
 		// hits taken in the last two seconds (being comboed)
 		if (self.hurtTime > lastHurtTime) {
@@ -54,6 +57,7 @@ final class Mobility {
 		lastHurtTime = self.hurtTime;
 		if (hurtWindow > 0 && --hurtWindow == 0) hurtCount = 0;
 
+		if (webEscape(b, level, self, s, t, dist)) return true;
 		if (dHand(b, self, s, t, dist)) return true;
 		if (pearlAfterPop(b, level, self, s, t, dist)) return true;
 		if (windEscape(b, level, self, s, t, dist)) return true;
@@ -108,7 +112,7 @@ final class Mobility {
 	// ------------------------------------------------------------------ totems
 
 	/** Crystal: very low with crystals or anchors going off, a second totem in the main hand for a few ticks. */
-	private boolean dHand(BotBrain b, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean dHand(BotBrain b, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (!"crystal".equals(s.style) || s.level < 540) return false;
 		if (dHandTicks > 0) {
 			dHandTicks--;
@@ -127,7 +131,7 @@ final class Mobility {
 	}
 
 	/** "Pop, pearl out, rebuff, reset": right after a totem pops with the enemy close, pearl away to heal. */
-	private boolean pearlAfterPop(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean pearlAfterPop(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (s.level < 340 || b.popTicks() > 4 || dist > 6 || !s.usePearls) return false;
 		if (!BotSettings.tech(level.getRandom(), 0.3F + 0.6F * s.utility)) return false;
 		if (b.pearlAway(level, self, s, t)) {
@@ -140,7 +144,7 @@ final class Mobility {
 	// ------------------------------------------------------------------ wind charges
 
 	/** Low or being comboed: a burst between us and the enemy throws us up and away. */
-	private boolean windEscape(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean windEscape(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (s.level < 380 || windCooldown > 0 || dist > 4 || !self.onGround() || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.NEEDED)) return false;
 		boolean low = self.getHealth() <= self.getMaxHealth() * 0.4F;
 		boolean comboed = hurtCount >= 3 && self.getHealth() <= self.getMaxHealth() * 0.6F;
@@ -164,7 +168,7 @@ final class Mobility {
 	 * Getting out of a fight to heal (BotBrain#disengage): a burst at our feet on the enemy's side throws us up and
 	 * away. Same move as the wind escape, but asked for, not triggered by being comboed.
 	 */
-	boolean escapeBurst(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+	boolean escapeBurst(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
 		if (s.level < 380 || windCooldown > 0 || !self.onGround() || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.NEEDED)) return false;
 		Vec3 toward = t.position().subtract(self.position());
 		toward = new Vec3(toward.x, 0, toward.z).normalize();
@@ -176,7 +180,7 @@ final class Mobility {
 	}
 
 	/** Our hit is recharging and they stand close: a wind charge at their feet throws them up. */
-	private boolean windKnockup(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean windKnockup(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (s.level < 340 || windCooldown > 0 || dist < 2.0 || dist > 4.5 || !t.onGround() || busyInAir(b)) return false;
 		if (!Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT)) return false;
 		int cooldown = BotBrain.cooldownTicks(self);
@@ -212,7 +216,7 @@ final class Mobility {
 	// ------------------------------------------------------------------ cobwebs
 
 	/** The enemy sprints in on the ground: a cobweb on the floor in front of them sets up a crit trade we win. */
-	private boolean basicWeb(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean basicWeb(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (s.level < 420 || webCooldown > 0 || dist < 2.2 || dist > 4.5 || !t.onGround() || !t.isSprinting()) return false;
 		if (!Supplies.spare(self, s, Items.COBWEB, Supplies.Use.COMBAT)) return false;
 		Vec3 v = t.getDeltaMovement();
@@ -232,10 +236,62 @@ final class Mobility {
 	}
 
 	/**
+	 * 1.18 out of a cobweb (UHC/SMP guides), with the enemy close: water on the web (it washes away) and the water
+	 * back in the bucket; no water: a pearl away; no pearl: a chorus fruit.
+	 */
+	private boolean webEscape(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
+		if (webEscapeCooldown > 0) webEscapeCooldown--;
+		if (webWater != null && ++webWaterTicks >= 4) {
+			if (level.getFluidState(webWater).isSource() && level.getBlockState(webWater).is(Blocks.WATER)
+				&& BotInventory.remove(s.inventory, Items.BUCKET, 1) == 1) {
+				level.setBlockAndUpdate(webWater, Blocks.AIR.defaultBlockState());
+				BotInventory.add(s.inventory, new ItemStack(Items.WATER_BUCKET));
+				level.playSound(null, webWater, SoundEvents.BUCKET_FILL, SoundSource.BLOCKS, 1F, 1F);
+			}
+			webWater = null;
+		}
+		if (s.level < 450 || t == null || dist > 6 || webEscapeCooldown > 0) return false;
+		BlockPos feet = self.blockPosition();
+		BlockPos web = level.getBlockState(feet).is(Blocks.COBWEB) ? feet : level.getBlockState(feet.above()).is(Blocks.COBWEB) ? feet.above() : null;
+		if (web == null) return false;
+		webEscapeCooldown = 30;
+		if (BotInventory.has(s.inventory, Items.WATER_BUCKET) && BotInventory.remove(s.inventory, Items.WATER_BUCKET, 1) == 1) {
+			BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
+			level.setBlockAndUpdate(web, Blocks.WATER.defaultBlockState());
+			level.playSound(null, web, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1F, 1F);
+			Compat.swing(self, InteractionHand.MAIN_HAND);
+			webWater = web;
+			webWaterTicks = 0;
+			b.stats.inc("web_water");
+			return true;
+		}
+		if (s.level >= 520 && b.pearlAway(level, self, s, t)) {
+			b.stats.inc("web_pearl");
+			return true;
+		}
+		if (BotInventory.has(s.inventory, Items.CHORUS_FRUIT)) {
+			// the chorus fruit's own teleport: a random spot up to 8 blocks away
+			for (int i = 0; i < 16; i++) {
+				double x = self.getX() + (self.getRandom().nextDouble() - 0.5) * 16;
+				double y = net.minecraft.util.Mth.clamp(self.getY() + (self.getRandom().nextInt(16) - 8), level.getMinY(), level.getMaxY());
+				double z = self.getZ() + (self.getRandom().nextDouble() - 0.5) * 16;
+				Vec3 from = self.position();
+				if (Compat.randomTeleport(self, x, y, z)) {
+					BotInventory.remove(s.inventory, Items.CHORUS_FRUIT, 1);
+					level.playSound(null, from.x, from.y, from.z, SoundEvents.CHORUS_FRUIT_TELEPORT, SoundSource.PLAYERS, 1F, 1F);
+					b.stats.inc("web_chorus");
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * An enemy diving down at us from high up (mace smash, elytra dive, pearl catch): a cobweb in the block above
 	 * our head. They land in it, can't swing and sit in the web; we step out of it ourselves.
 	 */
-	private boolean webCounter(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+	private boolean webCounter(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
 		if (s.level < 500 || webCooldown > 0 || !BotInventory.has(s.inventory, Items.COBWEB) || !self.onGround()) return false;
 		double dy = t.getY() - self.getY();
 		if (dy < 3.5 || dy > 14 || t.getKnownMovement().y > -0.35 || horiz(self, t) > 2.5) return false;
@@ -252,7 +308,7 @@ final class Mobility {
 	}
 
 	/** Before eating or drinking with the enemy close: cobwebs between us (web bubbling). */
-	boolean bubble(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+	boolean bubble(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
 		if (s.level < 420 || t == null || self.distanceTo(t) > 4.5 || !BotInventory.has(s.inventory, Items.COBWEB)) return false;
 		Vec3 toward = t.position().subtract(self.position());
 		toward = new Vec3(toward.x, 0, toward.z).normalize();
@@ -274,7 +330,7 @@ final class Mobility {
 	// ------------------------------------------------------------------ pearls
 
 	/** Pearl in from 8 blocks (12 before 1.9); from level 160 often beside or behind them rather than in front. */
-	private boolean pearlIn(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean pearlIn(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		double min = s.level >= 420 ? 8 : 12;
 		if (dist <= min || dist > 45 || !s.usePearls || !t.onGround()) return false;
 		Vec3 to = t.position();
@@ -295,7 +351,7 @@ final class Mobility {
 		return b.pearl(level, self, s, to, dist);
 	}
 
-	private static double horiz(Mannequin self, Player t) {
+	private static double horiz(Mannequin self, LivingEntity t) {
 		double dx = t.getX() - self.getX(), dz = t.getZ() - self.getZ();
 		return Math.sqrt(dx * dx + dz * dz);
 	}

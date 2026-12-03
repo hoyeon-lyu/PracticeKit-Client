@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.bot.nav.Nav;
 import kr.hoyeon.practicekit.bot.nav.Walker;
 import net.minecraft.core.BlockPos;
@@ -33,7 +34,7 @@ final class CartTactic implements Tactic {
 		draw = 0;
 	}
 
-	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (cart != null && (cart.isRemoved() || cart.distanceTo(self) > 20 || ++phaseTicks > 160)) {
 			cart = null;
 			draw = 0;
@@ -105,7 +106,7 @@ final class CartTactic implements Tactic {
 	}
 
 	/** Where a falling target lands: its path for the next ticks, down to the first solid block. */
-	private static BlockPos landingSpot(ServerLevel level, Player t) {
+	private static BlockPos landingSpot(ServerLevel level, LivingEntity t) {
 		Vec3 v = t.getKnownMovement();
 		Vec3 p = t.position();
 		for (int i = 0; i < 30; i++) {

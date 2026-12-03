@@ -80,10 +80,11 @@ final class Wilds {
 		return MAPS.containsKey(map);
 	}
 
-	/** Every map name, natural ones first, then the three built arenas. */
+	/** Every map name, natural ones first, then the three built arenas and the round maps (1.18). */
 	static List<String> allNames() {
 		List<String> names = new java.util.ArrayList<>(MAPS.keySet());
 		names.addAll(Arena.BUILT);
+		names.addAll(Ring.NAMES);
 		return names;
 	}
 

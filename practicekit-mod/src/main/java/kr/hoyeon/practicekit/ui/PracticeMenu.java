@@ -1,10 +1,14 @@
 package kr.hoyeon.practicekit.ui;
 
 import com.mojang.brigadier.CommandDispatcher;
+import kr.hoyeon.practicekit.PracticeKit;
 import kr.hoyeon.practicekit.battlefield.Battlefields;
 import kr.hoyeon.practicekit.bot.BotSettings;
+import kr.hoyeon.practicekit.bot.BotTargets;
 import kr.hoyeon.practicekit.bot.Kits;
 import kr.hoyeon.practicekit.bot.Persona;
+import kr.hoyeon.practicekit.bot.PracticeBotHolder;
+import kr.hoyeon.practicekit.bot.SkinLibrary;
 import kr.hoyeon.practicekit.bot.Skins;
 import kr.hoyeon.practicekit.kit.KitMenus;
 import kr.hoyeon.practicekit.kit.PlayerKits;
@@ -15,11 +19,13 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AnvilMenu;
@@ -29,14 +35,18 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ResolvableProfile;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import static kr.hoyeon.practicekit.kit.KitMenus.named;
 import static kr.hoyeon.practicekit.kit.KitMenus.pane;
@@ -44,15 +54,51 @@ import static kr.hoyeon.practicekit.kit.KitMenus.plain;
 
 /**
  * One menu for every PracticeKit command (1.17): /pk (or the client key, Right Shift) opens it. Every button runs
- * the same command a player would type (so the messages, checks and rules are the commands' own):
- * /practicebot spawn|list|stats|clear|learning, /kit (menu, save, load, delete), /ping, /battlefield new|join|leave|
- * modify|del|list. Values that need typing (a kit or arena name, a seed) are typed into an anvil.
+ * the same command a player would type (so the messages, checks and rules are the commands' own). Values that need
+ * typing (a name, a number, a seed) are typed into an anvil.
+ * <p>
+ * 1.18 (the "pk Menu UI" spec): white titles; heads that show the real skins; a skin list with sorting, search and
+ * skins added from Mojang; bot names, targets and an inventory bot list; the new-arena wizard (one choice a page)
+ * with several bots, their own settings, a target and a countdown.
  */
 public final class PracticeMenu {
 	private static final List<Runnable> LATER = new ArrayList<>();
 	private static final Map<UUID, State> STATES = new HashMap<>();
+	/** Spaced grid inside the border: 4 a row, 4 rows (not packed, 1.18). */
+	private static final int[] GRID = {10, 12, 14, 16, 19, 21, 23, 25, 28, 30, 32, 34, 37, 39, 41, 43};
 
 	private PracticeMenu() {
+	}
+
+	/** One bot of an arena being made or changed. */
+	private static final class BotDraft {
+		int level;
+		String persona; // null: none
+		String target = "this";
+
+		BotDraft(int level, String persona, String target) {
+			this.level = level;
+			this.persona = persona;
+			this.target = target;
+		}
+
+		BotDraft copy() {
+			return new BotDraft(level, persona, target);
+		}
+	}
+
+	/** An arena being made (the wizard) or changed. */
+	private static final class Draft {
+		Battlefields.View edit; // null: a new arena
+		String type = "sword", opponent = "bot", name, seed, map; // map null: the kit's default
+		int rounds = 1, wins = 1, countdown = 5, step;
+		boolean custom = true, forceLevel;
+		final List<BotDraft> bots = new ArrayList<>(List.of(new BotDraft(500, null, "this")));
+		String pendingDelete;
+
+		boolean bot() {
+			return opponent.equals("bot");
+		}
 	}
 
 	/** What the player has picked so far in the menus (kept while the game runs). */
@@ -61,15 +107,13 @@ public final class PracticeMenu {
 		String kit = "sword";
 		String skin; // null: random
 		String persona; // null: an ordinary bot
+		String botName; // null: automatic
+		String target = BotTargets.DEFAULT;
+		boolean forceLevel;
 		int ping = FakeLag.pingMs, jitter = FakeLag.jitterMs;
-		// a new arena
-		String bfType = "sword", bfOpponent = "bot", bfPersona, bfName, bfSeed;
-		int bfRounds = 1, bfWins = 1, bfLevel = 500;
-		boolean bfCustom = true;
-		// an arena being changed
-		String editName, editMap, editSeed;
-		int editRounds, editWins, editLevel;
-		boolean editCustom;
+		SkinLibrary.Sort skinSort = SkinLibrary.Sort.ADDED, botSort = SkinLibrary.Sort.ADDED;
+		String skinSearch, botSearch;
+		Draft draft;
 		String pendingDelete;
 	}
 
@@ -103,13 +147,47 @@ public final class PracticeMenu {
 		return p.level().getServer().isSingleplayer();
 	}
 
+	private static MinecraftServer server(ServerPlayer p) {
+		return p.level().getServer();
+	}
+
 	/** Runs a command exactly as if the player had typed it. */
 	private static void run(ServerPlayer p, String command) {
-		p.level().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), command);
+		server(p).getCommands().performPrefixedCommand(p.createCommandSourceStack(), command);
+	}
+
+	/** The same, without the command's own chat messages (a batch of settings the menu sums up itself). */
+	private static void runQuiet(ServerPlayer p, String command) {
+		server(p).getCommands().performPrefixedCommand(p.createCommandSourceStack().withSuppressedOutput(), command);
 	}
 
 	private static void click(ServerPlayer p) {
 		p.level().playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.4F, 1F);
+	}
+
+	/** Something went wrong: the menu closes (with a note in chat). */
+	private static void failed(ServerPlayer p, Throwable t) {
+		PracticeKit.LOGGER.warn("PracticeKit menu error", t);
+		later(() -> {
+			p.closeContainer();
+			p.sendSystemMessage(Component.literal("[PracticeKit] 메뉴 오류로 메뉴를 닫았습니다: " + t.getClass().getSimpleName())
+				.withStyle(ChatFormatting.RED));
+		});
+	}
+
+	/** Something went badly wrong: save what can be saved, then leave the game. */
+	private static void fatal(ServerPlayer p, Throwable t) {
+		PracticeKit.LOGGER.error("PracticeKit: serious error, saving and leaving", t);
+		MinecraftServer s = server(p);
+		later(() -> {
+			try {
+				SkinLibrary.save(s);
+				s.saveEverything(true, true, true);
+			} catch (Throwable ignored) {
+				// leaving anyway
+			}
+			p.connection.disconnect(Component.literal("PracticeKit 오류로 저장 후 게임을 나갔습니다: " + t));
+		});
 	}
 
 	// ------------------------------------------------------------------ building blocks
@@ -118,6 +196,9 @@ public final class PracticeMenu {
 		/** button: 0 left, 1 right; shift: shift-click */
 		void click(ServerPlayer p, int button, boolean shift);
 	}
+
+	private static final Action NONE = (p, b, s) -> {
+	};
 
 	private record Button(ItemStack icon, Action action) {
 	}
@@ -128,9 +209,7 @@ public final class PracticeMenu {
 	}
 
 	private static ItemStack icon(Item item, String name, ChatFormatting color, String... lore) {
-		List<Component> l = new ArrayList<>();
-		for (String line : lore) l.add(line.isEmpty() ? Component.empty() : plain(line, line.startsWith("ℹ") ? ChatFormatting.YELLOW : ChatFormatting.GRAY));
-		return named(new ItemStack(item), plain(name, color, ChatFormatting.BOLD), l);
+		return icon(new ItemStack(item), name, color, List.of(lore));
 	}
 
 	private static ItemStack icon(ItemStack base, String name, ChatFormatting color, String... lore) {
@@ -141,6 +220,31 @@ public final class PracticeMenu {
 		List<Component> l = new ArrayList<>();
 		for (String line : lore) l.add(line.isEmpty() ? Component.empty() : plain(line, line.startsWith("ℹ") ? ChatFormatting.YELLOW : ChatFormatting.GRAY));
 		return named(base, plain(name, color, ChatFormatting.BOLD), l);
+	}
+
+	private static ItemStack glow(ItemStack s, boolean on) {
+		if (on) s.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+		return s;
+	}
+
+	/** A player head wearing this skin. */
+	private static ItemStack head(ResolvableProfile profile) {
+		ItemStack h = new ItemStack(Items.PLAYER_HEAD);
+		try {
+			h.set(DataComponents.PROFILE, profile != null ? profile : SkinLibrary.steve());
+		} catch (RuntimeException e) {
+			h.set(DataComponents.PROFILE, SkinLibrary.steve());
+		}
+		return h;
+	}
+
+	private static ItemStack skinHead(ServerPlayer p, String name) {
+		return head(SkinLibrary.profile(server(p), name));
+	}
+
+	private static ItemStack personaHead(String persona) {
+		Persona.P pp = Persona.find(persona);
+		return head(pp == null ? SkinLibrary.steve() : Skins.bundled(pp.name()));
 	}
 
 	/** A chest menu that is all buttons: nothing can be taken out, every click goes to the button under it. */
@@ -207,12 +311,20 @@ public final class PracticeMenu {
 			Button b = buttons.get(slot);
 			if (b == null) return;
 			click(sp);
-			b.action().click(sp, button, input == ContainerInput.QUICK_MOVE);
-			if (sp.containerMenu == this) refresh();
+			try {
+				b.action().click(sp, button, input == ContainerInput.QUICK_MOVE);
+				if (sp.containerMenu == this) refresh();
+			} catch (RuntimeException e) {
+				locked = true;
+				failed(sp, e);
+			} catch (Error e) {
+				locked = true;
+				fatal(sp, e);
+			}
 		}
 	}
 
-	private static void open(ServerPlayer p, String title, int rows, java.util.function.Consumer<Page> builder) {
+	private static void open(ServerPlayer p, String title, int rows, Consumer<Page> builder) {
 		p.openMenu(new SimpleMenuProvider((id, inv, pl) -> {
 			Page page = new Page(id, inv, (ServerPlayer) pl, rows) {
 				@Override
@@ -222,7 +334,49 @@ public final class PracticeMenu {
 			};
 			page.refresh();
 			return page;
-		}, Component.literal(title)));
+		}, KitMenus.title(title))); // 1.18: titles always white
+	}
+
+	/** One entry of a spaced, paged list. */
+	private record Entry(ItemStack icon, Action action) {
+	}
+
+	/** Puts entries on the spaced grid; previous/next arrows when they don't fit on one page. */
+	private static void grid(Page page, List<Entry> entries, int pageNo, java.util.function.IntConsumer turn) {
+		int per = GRID.length, pages = Math.max(1, (entries.size() + per - 1) / per);
+		int pg = Math.floorMod(pageNo, pages);
+		for (int i = 0; i < per && pg * per + i < entries.size(); i++) {
+			Entry e = entries.get(pg * per + i);
+			page.put(GRID[i], e.icon(), e.action());
+		}
+		if (pages > 1) {
+			page.put(48, icon(Items.SPECTRAL_ARROW, "← 이전 쪽 (" + (pg + 1) + "/" + pages + ")", ChatFormatting.YELLOW), (pl, b, s) -> turn.accept(pg - 1));
+			page.put(50, icon(Items.SPECTRAL_ARROW, "다음 쪽 → (" + (pg + 1) + "/" + pages + ")", ChatFormatting.YELLOW), (pl, b, s) -> turn.accept(pg + 1));
+		}
+	}
+
+	/** The sort button (hopper): its name is the order in use; the tooltip lists all three, the one in use yellow. */
+	private static ItemStack sortIcon(SkinLibrary.Sort sort) {
+		String[] names = {"A-Z 순", "추가된 순", "Z-A 순"};
+		List<Component> lines = new ArrayList<>();
+		for (SkinLibrary.Sort s : SkinLibrary.Sort.values()) {
+			lines.add(s == sort ? plain(names[s.ordinal()], ChatFormatting.YELLOW, ChatFormatting.BOLD) : plain(names[s.ordinal()], ChatFormatting.GRAY));
+		}
+		// no "hopper" title: the first option is the tooltip's top line, the others follow
+		List<Component> lore = new ArrayList<>(lines.subList(1, lines.size()));
+		lore.add(Component.empty());
+		lore.add(plain("ℹ 클릭: 다음 정렬 · 우클릭: 이전 정렬", ChatFormatting.YELLOW));
+		return named(new ItemStack(Items.HOPPER), lines.get(0), lore);
+	}
+
+	private static SkinLibrary.Sort nextSort(SkinLibrary.Sort s, int button) {
+		SkinLibrary.Sort[] v = SkinLibrary.Sort.values();
+		return v[Math.floorMod(s.ordinal() + (button == 1 ? -1 : 1), v.length)];
+	}
+
+	private static ItemStack searchIcon(String search) {
+		return icon(Items.OAK_SIGN, "검색: " + (search == null ? "없음" : search), ChatFormatting.WHITE, "이름 일부로 찾기 (정렬은 그대로)", "",
+			"ℹ 클릭: 검색어 입력", "ℹ 우클릭: 검색 지우기");
 	}
 
 	// ------------------------------------------------------------------ main
@@ -231,28 +385,24 @@ public final class PracticeMenu {
 		boolean sp = singleplayer(p);
 		open(p, "PracticeKit", 5, page -> {
 			if (sp) {
-				page.put(11, icon(Items.ARMOR_STAND, "연습 봇", ChatFormatting.AQUA, "/practicebot", "봇 소환 (개수·레벨·키트·스킨·캐릭터)",
-					"목록, 통계, 학습 기록, 모두 제거", "", "ℹ 클릭: 열기"), (pl, b, s) -> later(() -> openBots(pl)));
+				page.put(11, icon(Items.ARMOR_STAND, "연습 봇", ChatFormatting.AQUA, "/practicebot", "봇 소환 (개수·레벨·키트·스킨·캐릭터·이름·타겟)",
+					"목록, 제거", "", "ℹ 클릭: 열기"), (pl, b, s) -> later(() -> openBots(pl)));
 				page.put(13, icon(Items.DIAMOND_SWORD, "키트", ChatFormatting.AQUA, "/kit", "MCPVP 키트 메뉴·배치 편집",
 					"인벤토리 저장, 저장한 키트 받기·삭제", "", "ℹ 클릭: 열기"), (pl, b, s) -> later(() -> openKits(pl)));
 				page.put(29, icon(Items.CLOCK, "핑 흉내", ChatFormatting.AQUA, "/ping", "지금: " + FakeLag.pingMs + "ms ± " + FakeLag.jitterMs + "ms",
 					"", "ℹ 클릭: 열기"), (pl, b, s) -> later(() -> openPing(pl)));
 			} else {
-				page.put(11, icon(Items.BARRIER, "연습 봇", ChatFormatting.DARK_GRAY, "싱글플레이 월드에서만 됩니다"), (pl, b, s) -> {
-				});
-				page.put(13, icon(Items.BARRIER, "키트", ChatFormatting.DARK_GRAY, "싱글플레이 월드에서만 됩니다"), (pl, b, s) -> {
-				});
-				page.put(29, icon(Items.BARRIER, "핑 흉내", ChatFormatting.DARK_GRAY, "싱글플레이 월드에서만 됩니다"), (pl, b, s) -> {
-				});
+				page.put(11, icon(Items.BARRIER, "연습 봇", ChatFormatting.DARK_GRAY, "싱글플레이 월드에서만 됩니다"), NONE);
+				page.put(13, icon(Items.BARRIER, "키트", ChatFormatting.DARK_GRAY, "싱글플레이 월드에서만 됩니다"), NONE);
+				page.put(29, icon(Items.BARRIER, "핑 흉내", ChatFormatting.DARK_GRAY, "싱글플레이 월드에서만 됩니다"), NONE);
 			}
 			String joined = Battlefields.joinedName(p.getUUID());
 			page.put(15, icon(Items.LODESTONE, "대결장", ChatFormatting.AQUA, "/battlefield", "대결장 만들기·참가·나가기·설정·삭제",
 				"대결장 " + Battlefields.views().size() + "개" + (joined != null ? " (참가 중: " + joined + ")" : ""), "", "ℹ 클릭: 열기"),
 				(pl, b, s) -> later(() -> openArenas(pl)));
-			page.put(31, icon(Items.SPYGLASS, "조준선", ChatFormatting.AQUA, "F7: 조준선 켜기/끄기 (설정 > 조작에서 바꿀 수 있음)"), (pl, b, s) -> {
-			});
+			page.put(31, icon(Items.SPYGLASS, "조준선", ChatFormatting.AQUA, "F7: 조준선 켜기/끄기 (설정 > 조작에서 바꿀 수 있음)"), NONE);
 			page.put(33, icon(Items.BOOK, "모든 명령어", ChatFormatting.AQUA,
-				"/pk - 이 메뉴 (오른쪽 Shift)", "/practicebot spawn|list|stats|clear|learning", "/kit, /kit edit|save|load|delete|list",
+				"/pk - 이 메뉴 (오른쪽 Shift)", "/practicebot spawn|list|target|remove|clear|stats|learning", "/kit, /kit edit|save|load|delete|list",
 				"/ping set|off|get", "/battlefield new|join|leave|modify|del|list", "", "ℹ 클릭: 채팅에 사용법"),
 				(pl, b, s) -> help(pl));
 			page.close();
@@ -262,12 +412,16 @@ public final class PracticeMenu {
 	private static void help(ServerPlayer p) {
 		String[] lines = {
 			"§b/pk§7 - 이 메뉴 (오른쪽 Shift)",
-			"§b/practicebot spawn [개수] [레벨|티어] [키트] [스킨 | as 캐릭터]§7 (/bot 도 같음)",
-			"§b/practicebot list | stats [reset] | clear | kits | skins | learning stats|reset [키트]",
+			"§b/practicebot spawn [개수] [레벨|티어] [키트] [스킨 | as 캐릭터] [target <타겟>] [name <이름>]§7 (/bot 도 같음)",
+			"§b/practicebot list | target <이름|all> <타겟> | remove <이름> | clear [all] | kits | skins",
+			"§b/practicebot stats [reset] | learning stats|reset [키트]§7 (행동 통계·학습은 명령어로만)",
+			"§7타겟: " + String.join(", ", BotTargets.MODES) + ", <플레이어>, <봇 이름>",
 			"§b/kit§7 키트 메뉴 · §b/kit edit <키트>§7 배치 편집 · §b/kit save|load|delete <이름>§7 · §b/kit load default <키트>",
 			"§b/ping set <ms> [흔들림] | off | get",
-			"§b/battlefield new <키트> <bot [as 캐릭터]|플레이어> <이름> [판수 승수 [커스텀키트 [봇레벨|- [시드]]]]",
-			"§b/battlefield join <이름> [키트] | leave | modify <이름> ... | del <이름> | list",
+			"§b/battlefield new <키트> <bot [as 캐릭터]|플레이어> <이름> [판수 승수 [커스텀키트 [봇레벨|- [시드 [카운트다운 [맵]]]]]]",
+			"§b/battlefield modify <이름> <판수> <승수> | customkit | level | map | seed | countdown <초> | bots <수> | kit | target <타겟>",
+			"§b/battlefield modify <이름> bot <번호> kit|level|persona|target <값>",
+			"§b/battlefield join <이름> [키트] | leave | del <이름> | list",
 		};
 		for (String l : lines) p.sendSystemMessage(Component.literal(l));
 	}
@@ -310,51 +464,79 @@ public final class PracticeMenu {
 		return Math.max(lo, Math.min(hi, v));
 	}
 
+	/** The level the bots get: the character's own level when that is forced. */
+	private static int spawnLevel(State st) {
+		Persona.P pp = st.persona == null ? null : Persona.find(st.persona);
+		return pp != null && st.forceLevel ? pp.level() : st.level;
+	}
+
 	static void openBots(ServerPlayer p) {
 		State st = state(p);
 		open(p, "연습 봇 (/practicebot)", 6, page -> {
+			// 1.18: the name tag top left: the bot's name (unique, used by commands, shown above it)
+			page.put(0, icon(Items.NAME_TAG, "봇 이름: " + (st.botName == null ? "자동" : st.botName), ChatFormatting.AQUA,
+				"영문·숫자·_ 16자까지, 겹치지 않는 이름", "명령어(타겟·제거)에 쓰이고 봇 머리 위에 표시", "여러 마리면 이름2, 이름3...", "",
+				"ℹ 좌클릭: 이름 바꾸기", "ℹ 우클릭: 자동"), (pl, b, s) -> {
+				if (b == 1) st.botName = null;
+				else later(() -> ask(pl, "봇 이름", st.botName == null ? "Bot" : st.botName, n -> {
+					if (n.matches("[A-Za-z0-9_]{1,16}") && !BotTargets.isMode(n.toLowerCase(Locale.ROOT))) {
+						if (BotTargets.botByName(server(pl), n) != null) {
+							pl.sendSystemMessage(Component.translatable("command.practicekit.botname.taken", n));
+						} else {
+							st.botName = n;
+						}
+					} else {
+						pl.sendSystemMessage(Component.translatable("command.practicekit.botname.invalid", n));
+					}
+					openBots(pl);
+				}, () -> openBots(pl)));
+			});
 			// count
 			page.put(10, icon(item("red_stained_glass_pane"), "-10", ChatFormatting.RED), (pl, b, s) -> st.count = clamp(st.count - 10, 1, 100));
 			page.put(11, icon(item("pink_stained_glass_pane"), "-1", ChatFormatting.RED), (pl, b, s) -> st.count = clamp(st.count - 1, 1, 100));
 			ItemStack c = icon(Items.ARMOR_STAND, "개수: " + st.count, ChatFormatting.WHITE, "1~100");
 			c.setCount(clamp(st.count, 1, 64));
-			page.put(13, c, (pl, b, s) -> {
-			});
+			page.put(13, c, NONE);
 			page.put(15, icon(item("lime_stained_glass_pane"), "+1", ChatFormatting.GREEN), (pl, b, s) -> st.count = clamp(st.count + 1, 1, 100));
 			page.put(16, icon(item("green_stained_glass_pane"), "+10", ChatFormatting.GREEN), (pl, b, s) -> st.count = clamp(st.count + 10, 1, 100));
 			// level
+			boolean forced = st.persona != null && st.forceLevel;
 			page.put(19, icon(item("red_stained_glass_pane"), "-100", ChatFormatting.RED), (pl, b, s) -> st.level = clamp(st.level - 100, 0, 1000));
 			page.put(20, icon(item("pink_stained_glass_pane"), "-10", ChatFormatting.RED), (pl, b, s) -> st.level = clamp(st.level - 10, 0, 1000));
-			page.put(22, icon(Items.EXPERIENCE_BOTTLE, "레벨: " + st.level + " (" + tierOf(st.level) + ")", ChatFormatting.WHITE,
-				"0~1000", "", "ℹ 좌클릭: 다음 티어 · 우클릭: 이전 티어"), (pl, b, s) -> st.level = nextPreset(st.level, b == 1 ? -1 : 1));
+			page.put(22, icon(Items.EXPERIENCE_BOTTLE, "레벨: " + spawnLevel(st) + " (" + tierOf(spawnLevel(st)) + ")", ChatFormatting.WHITE,
+				forced ? "캐릭터 고유 레벨 강제 적용 중" : "0~1000", "", "ℹ 좌클릭: 다음 티어 · 우클릭: 이전 티어"),
+				(pl, b, s) -> st.level = nextPreset(st.level, b == 1 ? -1 : 1));
 			page.put(24, icon(item("lime_stained_glass_pane"), "+10", ChatFormatting.GREEN), (pl, b, s) -> st.level = clamp(st.level + 10, 0, 1000));
 			page.put(25, icon(item("green_stained_glass_pane"), "+100", ChatFormatting.GREEN), (pl, b, s) -> st.level = clamp(st.level + 100, 0, 1000));
-			// kit, skin, persona
-			List<String> kitLore = new ArrayList<>(KitMenus.wrap(Kits.DESCRIPTIONS.getOrDefault(st.kit, "저장한 키트"), 34));
+			// kit (built-in only, 1.18), skin, persona
+			List<String> kitLore = new ArrayList<>(KitMenus.wrap(Kits.DESCRIPTIONS.getOrDefault(st.kit, ""), 34));
 			kitLore.add("");
 			kitLore.add("ℹ 클릭: 키트 고르기");
 			page.put(29, icon(KitMenus.kitItem(st.kit), "키트: " + KitMenus.displayName(st.kit), ChatFormatting.AQUA, kitLore),
-				(pl, b, s) -> later(() -> pickKit(pl, true, k -> {
+				(pl, b, s) -> later(() -> pickKit(pl, k -> {
 					st.kit = k;
 					openBots(pl);
 				}, () -> openBots(pl))));
-			page.put(31, icon(Items.PLAYER_HEAD, "스킨: " + (st.skin == null ? "무작위" : st.skin), ChatFormatting.AQUA,
+			ItemStack skinIcon = st.persona != null ? personaHead(st.persona) : st.skin == null ? new ItemStack(Items.PLAYER_HEAD) : skinHead(p, st.skin);
+			page.put(31, icon(skinIcon, "스킨: " + (st.skin == null ? "무작위" : st.skin), ChatFormatting.AQUA,
 				st.persona != null ? "캐릭터를 고르면 그 캐릭터의 스킨" : "", "ℹ 클릭: 스킨 고르기 · 우클릭: 무작위"), (pl, b, s) -> {
 				if (b == 1) st.skin = null;
-				else later(() -> pick(pl, "스킨", Skins.names(), n -> new ItemStack(Items.PLAYER_HEAD), n -> {
+				else later(() -> pickSkin(pl, 0, n -> {
 					st.skin = n;
 					openBots(pl);
 				}, () -> openBots(pl)));
 			});
-			page.put(33, icon(Items.WITHER_SKELETON_SKULL, "캐릭터: " + (st.persona == null ? "없음 (일반 봇)" : st.persona), ChatFormatting.AQUA,
-				"Unstable SMP 캐릭터 (as <이름>)", "캐릭터는 자기 레벨·스킨이 있음 (레벨은 위 값 사용)", "", "ℹ 클릭: 고르기 · 우클릭: 없음"), (pl, b, s) -> {
+			ItemStack personaIcon = st.persona == null ? new ItemStack(Items.WITHER_SKELETON_SKULL) : personaHead(st.persona);
+			page.put(33, icon(personaIcon, "캐릭터: " + (st.persona == null ? "없음 (일반 봇)" : st.persona), ChatFormatting.AQUA,
+				"Unstable SMP 캐릭터 (as <이름>)", "캐릭터 고유 레벨: " + (st.forceLevel ? "강제 적용" : "적용 안 함 (위 레벨 사용)"), "",
+				"ℹ 클릭: 고르기 · 우클릭: 없음"), (pl, b, s) -> {
 				if (b == 1) st.persona = null;
-				else later(() -> pick(pl, "캐릭터", Persona.names(), n -> new ItemStack(Items.PLAYER_HEAD), n -> {
+				else later(() -> pickPersona(pl, () -> st.forceLevel, v -> st.forceLevel = v, n -> {
 					st.persona = n;
 					openBots(pl);
 				}, () -> openBots(pl)));
 			});
-			// actions
+			// 1.18 actions: spawn, list, target, remove (a gap between each)
 			String cmd = spawnCommand(st);
 			page.put(37, icon(Items.EMERALD_BLOCK, "소환", ChatFormatting.GREEN, "/" + cmd, "", "ℹ 클릭: 소환 (메뉴 닫힘)"), (pl, b, s) -> {
 				page.locked = true;
@@ -363,17 +545,15 @@ public final class PracticeMenu {
 					run(pl, cmd);
 				});
 			});
-			page.put(38, icon(Items.PAPER, "봇 목록", ChatFormatting.WHITE, "/practicebot list", "ℹ 클릭: 채팅에 표시"),
-				(pl, b, s) -> run(pl, "practicebot list"));
-			page.put(39, icon(Items.WRITABLE_BOOK, "행동 통계", ChatFormatting.WHITE, "/practicebot stats", "ℹ 좌클릭: 채팅에 표시 · 우클릭: 초기화"),
-				(pl, b, s) -> run(pl, b == 1 ? "practicebot stats reset" : "practicebot stats"));
-			page.put(41, icon(Items.KNOWLEDGE_BOOK, "학습 기록", ChatFormatting.WHITE, "/practicebot learning",
-				"ℹ 좌클릭: 기록 보기", "ℹ 우클릭: 지금 키트(" + st.kit + ") 기록 지우기", "ℹ Shift+클릭: 전부 지우기"), (pl, b, s) -> {
-				if (s) run(pl, "practicebot learning reset");
-				else if (b == 1) run(pl, "practicebot learning reset " + Kits.styleOf(st.kit));
-				else run(pl, "practicebot learning stats");
-			});
-			page.put(43, icon(Items.TNT, "봇 모두 제거", ChatFormatting.RED, "/practicebot clear", "ℹ 클릭: 이 월드의 봇을 모두 없앱니다"),
+			long mine = BotTargets.allBots(server(p)).stream().filter(m -> BotTargets.ownedBy(m, p.getUUID())).count();
+			page.put(39, icon(Items.PAPER, "내 봇 목록", ChatFormatting.WHITE, "/practicebot list", "지금 " + mine + "마리", "", "ℹ 클릭: 열기"),
+				(pl, b, s) -> later(() -> openBotList(pl, 0)));
+			page.put(41, icon(Items.TARGET, "타겟: " + targetLabel(st.target), ChatFormatting.AQUA, "새로 소환하는 봇이 노릴 상대", "", "ℹ 클릭: 고르기"),
+				(pl, b, s) -> later(() -> pickTarget(pl, "소환할 봇의 타겟", st.target, t -> {
+					st.target = t;
+					openBots(pl);
+				}, () -> openBots(pl), 0)));
+			page.put(43, icon(Items.TNT, "내 봇 모두 제거", ChatFormatting.RED, "/practicebot clear", "내가 소환한 봇만 없앱니다 (" + mine + "마리)"),
 				(pl, b, s) -> run(pl, "practicebot clear"));
 			page.put(49, icon(Items.BOOK, "키트 설명", ChatFormatting.WHITE, "/practicebot kits", "ℹ 클릭: 채팅에 표시"),
 				(pl, b, s) -> run(pl, "practicebot kits"));
@@ -383,27 +563,164 @@ public final class PracticeMenu {
 	}
 
 	private static String spawnCommand(State st) {
-		String base = "practicebot spawn " + st.count + " " + st.level + " " + st.kit;
-		if (st.persona != null) return base + " as " + st.persona;
-		return st.skin != null ? base + " " + st.skin : base;
+		StringBuilder c = new StringBuilder("practicebot spawn " + st.count + " " + spawnLevel(st) + " " + st.kit);
+		if (st.persona != null) c.append(" as ").append(st.persona);
+		else if (st.skin != null) c.append(' ').append(st.skin);
+		if (!BotTargets.DEFAULT.equals(st.target)) c.append(" target ").append(st.target);
+		if (st.botName != null) c.append(" name ").append(st.botName);
+		return c.toString();
+	}
+
+	private static String targetLabel(String t) {
+		return switch (t) {
+			case "this" -> "나 (이 플레이어)";
+			case "nearest_player" -> "가장 가까운 플레이어";
+			case "random_player" -> "무작위 플레이어";
+			case "most_damaged_player" -> "가장 많이 다친 플레이어";
+			case "most_dangerous_player" -> "가장 위험한 플레이어";
+			case "least_dangerous_player" -> "가장 덜 위험한 플레이어";
+			case "nearest_bot" -> "가장 가까운 봇";
+			case "random_bot" -> "무작위 봇";
+			case "random" -> "무작위 (플레이어·봇)";
+			case "nearest" -> "가장 가까운 (플레이어·봇)";
+			case "most_damaged" -> "가장 많이 다친 (플레이어·봇)";
+			case "most_dangerous" -> "가장 위험한 (플레이어·봇)";
+			case "least_dangerous" -> "가장 덜 위험한 (플레이어·봇)";
+			default -> t;
+		};
+	}
+
+	private static Item targetItem(String t) {
+		return switch (t) {
+			case "this" -> Items.PLAYER_HEAD;
+			case "nearest_player", "nearest_bot", "nearest" -> Items.COMPASS;
+			case "random_player", "random_bot", "random" -> Items.ENDER_EYE;
+			case "most_damaged_player", "most_damaged" -> Items.REDSTONE;
+			case "most_dangerous_player", "most_dangerous" -> Items.NETHERITE_SWORD;
+			case "least_dangerous_player", "least_dangerous" -> Items.WOODEN_SWORD;
+			default -> Items.ARMOR_STAND;
+		};
+	}
+
+	/** Target picker (1.18): the modes, then every player online and every living bot by name. */
+	private static void pickTarget(ServerPlayer p, String title, String current, Consumer<String> done, Runnable back, int pageNo) {
+		List<Entry> entries = new ArrayList<>();
+		for (String m : BotTargets.MODES) {
+			ItemStack base = m.equals("this") ? head(ResolvableProfile.createResolved(p.getGameProfile())) : new ItemStack(targetItem(m));
+			if (m.endsWith("_bot")) base = new ItemStack(Items.ARMOR_STAND);
+			entries.add(new Entry(glow(icon(base, targetLabel(m), m.equals(current) ? ChatFormatting.YELLOW : ChatFormatting.AQUA, m,
+				m.equals(current) ? "✔ 지금 선택됨" : "", "ℹ 클릭: 고르기"), m.equals(current)), (pl, b, s) -> later(() -> done.accept(m))));
+		}
+		for (ServerPlayer o : server(p).getPlayerList().getPlayers()) {
+			String n = o.getName().getString();
+			entries.add(new Entry(glow(icon(head(ResolvableProfile.createResolved(o.getGameProfile())), n, n.equals(current) ? ChatFormatting.YELLOW
+				: ChatFormatting.LIGHT_PURPLE, "플레이어", "ℹ 클릭: 이 플레이어만 노림"), n.equals(current)), (pl, b, s) -> later(() -> done.accept(n))));
+		}
+		for (Mannequin m : BotTargets.allBots(server(p))) {
+			String n = ((PracticeBotHolder) m).practicekit$getSettings().name;
+			if (n == null) continue;
+			entries.add(new Entry(glow(icon(head(m.get(DataComponents.PROFILE)), n, n.equals(current) ? ChatFormatting.YELLOW : ChatFormatting.GREEN,
+				"봇", "ℹ 클릭: 이 봇만 노림"), n.equals(current)), (pl, b, s) -> later(() -> done.accept(n))));
+		}
+		open(p, title, 6, page -> {
+			grid(page, entries, pageNo, pg -> later(() -> pickTarget(p, title, current, done, back, pg)));
+			page.back(back);
+			page.close();
+		});
+	}
+
+	private static List<Entry> botEntries(ServerPlayer p, int pageNo) {
+		State st = state(p);
+		List<Mannequin> bots = new ArrayList<>(BotTargets.allBots(server(p)));
+		bots.removeIf(m -> !BotTargets.ownedBy(m, p.getUUID()));
+		Function<Mannequin, String> nameOf = m -> {
+			String n = ((PracticeBotHolder) m).practicekit$getSettings().name;
+			return n == null ? m.getName().getString() : n;
+		};
+		if (st.botSearch != null) bots.removeIf(m -> !nameOf.apply(m).toLowerCase(Locale.ROOT).contains(st.botSearch.toLowerCase(Locale.ROOT)));
+		Comparator<Mannequin> byName = Comparator.comparing(m -> nameOf.apply(m).toLowerCase(Locale.ROOT));
+		switch (st.botSort) {
+			case AZ -> bots.sort(byName);
+			case ZA -> bots.sort(byName.reversed());
+			case ADDED -> bots.sort(Comparator.comparingInt(Mannequin::getId));
+		}
+		List<Entry> entries = new ArrayList<>();
+		for (Mannequin m : bots) {
+			BotSettings s = ((PracticeBotHolder) m).practicekit$getSettings();
+			String n = nameOf.apply(m);
+			boolean confirm = ("bot:" + n).equals(st.pendingDelete);
+			entries.add(new Entry(icon(head(m.get(DataComponents.PROFILE)), n, confirm ? ChatFormatting.RED : ChatFormatting.AQUA,
+				"레벨 " + s.level + " · 키트 " + KitMenus.displayName(s.kit),
+				"체력 " + Math.round(m.getHealth()) + "/" + Math.round(m.getMaxHealth()),
+				"타겟: " + targetLabel(s.targetMode),
+				"위치: " + m.blockPosition().toShortString(), "",
+				"ℹ 좌클릭: 타겟 바꾸기", confirm ? "ℹ 한 번 더 우클릭하면 제거됩니다" : "ℹ 우클릭: 제거"), (pl, b, sh) -> {
+				if (b == 1) {
+					if (confirm) {
+						st.pendingDelete = null;
+						run(pl, "practicebot remove " + n);
+						later(() -> openBotList(pl, pageNo));
+					} else {
+						st.pendingDelete = "bot:" + n;
+					}
+				} else {
+					st.pendingDelete = null;
+					later(() -> pickTarget(pl, n + "의 타겟", s.targetMode, t -> {
+						run(pl, "practicebot target " + n + " " + t);
+						openBotList(pl, pageNo);
+					}, () -> openBotList(pl, pageNo), 0));
+				}
+			}));
+		}
+		return entries;
+	}
+
+	/** The player's own bots, laid out like the skin list (1.18). */
+	static void openBotList(ServerPlayer p, int pageNo) {
+		State st = state(p);
+		int count = (int) BotTargets.allBots(server(p)).stream().filter(m -> BotTargets.ownedBy(m, p.getUUID())).count();
+		open(p, "내 봇 목록 (" + count + ")", 6, page -> {
+			List<Entry> entries = botEntries(p, pageNo);
+			page.put(0, sortIcon(st.botSort), (pl, b, s) -> {
+				st.botSort = nextSort(st.botSort, b);
+				later(() -> openBotList(pl, 0));
+			});
+			page.put(1, searchIcon(st.botSearch), (pl, b, s) -> {
+				if (b == 1) {
+					st.botSearch = null;
+					later(() -> openBotList(pl, 0));
+				} else {
+					later(() -> ask(pl, "봇 이름 검색", st.botSearch == null ? "" : st.botSearch, q -> {
+						st.botSearch = q.isBlank() ? null : q;
+						openBotList(pl, 0);
+					}, () -> openBotList(pl, 0)));
+				}
+			});
+			if (entries.isEmpty()) page.put(22, icon(Items.PAPER, "봇 없음", ChatFormatting.GRAY, "내가 소환한 봇이 여기 보입니다"), NONE);
+			grid(page, entries, pageNo, pg -> later(() -> openBotList(p, pg)));
+			page.back(() -> openBots(p));
+			page.close();
+		});
 	}
 
 	// ------------------------------------------------------------------ pickers
 
-	/** Built-in kits (and the saved ones when asked) as a picker. */
-	private static void pickKit(ServerPlayer p, boolean withSaved, Consumer<String> done, Runnable back) {
-		List<String> all = new ArrayList<>(Kits.DESCRIPTIONS.keySet());
-		if (withSaved) all.addAll(PlayerKits.list(p.level().getServer()));
-		pick(p, "키트", all, k -> Kits.exists(k) ? KitMenus.kitItem(k) : new ItemStack(Items.WRITABLE_BOOK), done, back);
+	/** Built-in kits only (1.18: a bot or an arena never takes a saved kit from here). */
+	private static void pickKit(ServerPlayer p, Consumer<String> done, Runnable back) {
+		pickKitPage(p, done, back, 0);
 	}
 
-	private static void pick(ServerPlayer p, String what, List<String> options, java.util.function.Function<String, ItemStack> iconOf,
-		Consumer<String> done, Runnable back) {
+	private static void pickKitPage(ServerPlayer p, Consumer<String> done, Runnable back, int pageNo) {
+		List<String> all = new ArrayList<>(Kits.DESCRIPTIONS.keySet());
+		pickPage(p, "키트", all, KitMenus::kitItem, done, back, pageNo);
+	}
+
+	private static void pick(ServerPlayer p, String what, List<String> options, Function<String, ItemStack> iconOf, Consumer<String> done, Runnable back) {
 		pickPage(p, what, options, iconOf, done, back, 0);
 	}
 
-	private static void pickPage(ServerPlayer p, String what, List<String> options, java.util.function.Function<String, ItemStack> iconOf,
-		Consumer<String> done, Runnable back, int pageNo) {
+	private static void pickPage(ServerPlayer p, String what, List<String> options, Function<String, ItemStack> iconOf,
+								 Consumer<String> done, Runnable back, int pageNo) {
 		int per = 36, pages = Math.max(1, (options.size() + per - 1) / per);
 		int pg = Math.floorMod(pageNo, pages);
 		open(p, what + " 고르기" + (pages > 1 ? " (" + (pg + 1) + "/" + pages + ")" : ""), 6, page -> {
@@ -424,11 +741,183 @@ public final class PracticeMenu {
 		});
 	}
 
+	/**
+	 * Skins (1.18): heads wearing the real skins, spaced out. Top left: sort (hopper), add a player's skin from
+	 * Mojang (nether star), search (sign). A saved skin can be deleted with a right-click (twice).
+	 */
+	private static void pickSkin(ServerPlayer p, int pageNo, Consumer<String> done, Runnable back) {
+		State st = state(p);
+		MinecraftServer server = server(p);
+		open(p, "스킨 고르기", 6, page -> {
+			List<Entry> entries = skinEntries(p, pageNo, done, back);
+			page.put(0, sortIcon(st.skinSort), (pl, b, s) -> {
+				st.skinSort = nextSort(st.skinSort, b);
+				later(() -> pickSkin(pl, 0, done, back));
+			});
+			page.put(1, icon(Items.NETHER_STAR, "스킨 추가", ChatFormatting.LIGHT_PURPLE, "플레이어 닉네임으로 Mojang에서 스킨을 받아 저장",
+				"인터넷 연결이 필요합니다", "", "ℹ 클릭: 닉네임 입력"), (pl, b, s) -> {
+				page.locked = true;
+				addSkin(pl, () -> pickSkin(pl, 0, done, back));
+			});
+			page.put(2, searchIcon(st.skinSearch), (pl, b, s) -> {
+				if (b == 1) {
+					st.skinSearch = null;
+					later(() -> pickSkin(pl, 0, done, back));
+				} else {
+					later(() -> ask(pl, "스킨 검색", st.skinSearch == null ? "" : st.skinSearch, q -> {
+						st.skinSearch = q.isBlank() ? null : q;
+						pickSkin(pl, 0, done, back);
+					}, () -> pickSkin(pl, 0, done, back)));
+				}
+			});
+			page.put(8, icon(Items.ENDER_EYE, "무작위", ChatFormatting.WHITE, "봇마다 들어 있는 스킨 중 하나", "", "ℹ 클릭: 고르기"),
+				(pl, b, s) -> later(() -> done.accept(null)));
+			if (entries.isEmpty()) page.put(22, icon(Items.PAPER, "찾는 스킨 없음", ChatFormatting.GRAY, "검색어: " + st.skinSearch), NONE);
+			grid(page, entries, pageNo, pg -> later(() -> pickSkin(p, pg, done, back)));
+			page.back(back);
+			page.close();
+		});
+	}
+
+	private static List<Entry> skinEntries(ServerPlayer p, int pageNo, Consumer<String> done, Runnable back) {
+		State st = state(p);
+		MinecraftServer server = server(p);
+		List<Entry> entries = new ArrayList<>();
+		for (SkinLibrary.Entry e : SkinLibrary.list(server, st.skinSort, st.skinSearch)) {
+			boolean confirm = ("skin:" + e.name()).equals(st.pendingDelete);
+			boolean chosen = e.name().equalsIgnoreCase(st.skin);
+			List<String> lore = new ArrayList<>();
+			lore.add(e.bundled() ? "모드에 들어 있는 스킨" : "추가한 스킨");
+			if (chosen) lore.add("✔ 지금 선택됨");
+			lore.add("");
+			lore.add("ℹ 클릭: 고르기");
+			if (!e.bundled()) lore.add(confirm ? "ℹ 한 번 더 우클릭하면 삭제됩니다" : "ℹ 우클릭: 목록에서 삭제");
+			entries.add(new Entry(glow(icon(head(e.profile()), e.name(), confirm ? ChatFormatting.RED : chosen ? ChatFormatting.YELLOW : ChatFormatting.AQUA, lore),
+				chosen), (pl, b, s) -> {
+				if (b == 1 && !e.bundled()) {
+					if (confirm) {
+						st.pendingDelete = null;
+						SkinLibrary.remove(server, e.name());
+						later(() -> pickSkin(pl, pageNo, done, back));
+					} else {
+						st.pendingDelete = "skin:" + e.name();
+					}
+				} else if (b != 1) {
+					st.pendingDelete = null;
+					later(() -> done.accept(e.name()));
+				}
+			}));
+		}
+		return entries;
+	}
+
+	/** The pearl-teleport sound, lower: "not now". */
+	private static void denied(ServerPlayer p) {
+		p.level().playSound(null, p.getX(), p.getY(), p.getZ(), SoundEvents.PLAYER_TELEPORT, SoundSource.PLAYERS, 1F, 0.5F);
+	}
+
+	/**
+	 * Adding a skin: whether Mojang can be reached is checked the moment the star is clicked. Offline: the menu
+	 * closes with a low pearl sound. Online: type a nickname; that player's skin is fetched and saved (a player that
+	 * doesn't exist is saved as Steve). A failed lookup closes the menu; anything worse saves and leaves the game.
+	 */
+	private static void addSkin(ServerPlayer p, Runnable reopen) {
+		MinecraftServer server = server(p);
+		p.sendSystemMessage(Component.literal("[PracticeKit] 인터넷 연결 확인 중...").withStyle(ChatFormatting.GRAY));
+		SkinLibrary.online(server).whenCompleteAsync((ok, err) -> {
+			try {
+				if (err != null || ok == null || !ok) {
+					p.closeContainer();
+					denied(p);
+					p.sendSystemMessage(Component.literal("[PracticeKit] 오프라인이라 스킨을 추가할 수 없습니다.").withStyle(ChatFormatting.RED));
+					return;
+				}
+				ask(p, "추가할 플레이어 닉네임", "", name -> {
+					p.closeContainer();
+					p.sendSystemMessage(Component.literal("[PracticeKit] " + name + " 스킨 받는 중...").withStyle(ChatFormatting.GRAY));
+					SkinLibrary.fetch(server, name).whenCompleteAsync((res, err2) -> {
+						try {
+							if (err2 != null) {
+								fatal(p, err2);
+								return;
+							}
+							switch (res) {
+								case FOUND -> {
+									p.sendSystemMessage(Component.literal("[PracticeKit] " + name + " 스킨을 저장했습니다.").withStyle(ChatFormatting.GREEN));
+									reopen.run();
+								}
+								case NO_PLAYER -> {
+									p.sendSystemMessage(Component.literal("[PracticeKit] " + name + " 플레이어가 없어 스티브로 저장했습니다.").withStyle(ChatFormatting.YELLOW));
+									reopen.run();
+								}
+								case FAILED -> {
+									p.closeContainer();
+									denied(p);
+									p.sendSystemMessage(Component.literal("[PracticeKit] 스킨을 받지 못했습니다 (연결 오류).").withStyle(ChatFormatting.RED));
+								}
+							}
+						} catch (RuntimeException e) {
+							failed(p, e);
+						} catch (Throwable t) {
+							fatal(p, t);
+						}
+					}, server);
+				}, reopen);
+			} catch (RuntimeException e) {
+				failed(p, e);
+			} catch (Throwable t) {
+				fatal(p, t);
+			}
+		}, server);
+	}
+
+	/**
+	 * Characters (1.18): heads wearing each character's skin; bottom right, whether the character's own level is
+	 * forced (lime pane on, red pane off).
+	 */
+	private static void pickPersona(ServerPlayer p, java.util.function.BooleanSupplier force, Consumer<Boolean> setForce,
+									Consumer<String> done, Runnable back) {
+		List<Entry> entries = new ArrayList<>();
+		for (String n : Persona.names()) {
+			Persona.P pp = Persona.find(n);
+			List<String> lore = new ArrayList<>();
+			if (pp != null) {
+				lore.add("고유 레벨 " + pp.level() + " (" + tierOf(pp.level()) + ") · 키트 " + KitMenus.displayName(pp.kit()));
+				lore.addAll(KitMenus.wrap(pp.note(), 34));
+			}
+			lore.add("");
+			lore.add("ℹ 클릭: 고르기");
+			entries.add(new Entry(icon(personaHead(n), n, ChatFormatting.AQUA, lore), (pl, b, s) -> later(() -> done.accept(n))));
+		}
+		open(p, "캐릭터 고르기", 6, page -> {
+			grid(page, entries, 0, pg -> {
+			});
+			boolean on = force.getAsBoolean();
+			page.put(53, icon(item(on ? "lime_stained_glass_pane" : "red_stained_glass_pane"), "캐릭터 고유 레벨 강제 적용: " + (on ? "켜짐" : "꺼짐"),
+				on ? ChatFormatting.GREEN : ChatFormatting.RED, "켜면 고른 레벨 대신 캐릭터 자신의 레벨", "", "ℹ 클릭: 바꾸기"),
+				(pl, b, s) -> setForce.accept(!force.getAsBoolean()));
+			page.back(back);
+		});
+	}
+
 	// ------------------------------------------------------------------ text input (anvil)
 
 	/** Asks for a word in an anvil: the name field starts with {@code start}; taking the result item confirms. */
 	static void ask(ServerPlayer p, String title, String start, Consumer<String> done, Runnable cancel) {
-		p.openMenu(new SimpleMenuProvider((id, inv, pl) -> new Prompt(id, inv, start, done, cancel), Component.literal(title)));
+		p.openMenu(new SimpleMenuProvider((id, inv, pl) -> new Prompt(id, inv, start, done, cancel),
+			KitMenus.title(title)));
+	}
+
+	/** Asks for a whole number; anything else is refused with a message and asks again. */
+	static void askNumber(ServerPlayer p, String title, int start, int lo, int hi, java.util.function.IntConsumer done, Runnable cancel) {
+		ask(p, title + " (" + lo + "~" + hi + ")", Integer.toString(start), t -> {
+			try {
+				done.accept(clamp(Integer.parseInt(t.trim()), lo, hi));
+			} catch (NumberFormatException e) {
+				p.sendSystemMessage(Component.literal("[PracticeKit] 숫자가 아닙니다: " + t).withStyle(ChatFormatting.RED));
+				askNumber(p, title, start, lo, hi, done, cancel);
+			}
+		}, cancel);
 	}
 
 	private static final class Prompt extends AnvilMenu {
@@ -443,7 +932,7 @@ public final class PracticeMenu {
 			this.cancel = cancel;
 			this.text = start;
 			ItemStack paper = new ItemStack(Items.PAPER);
-			paper.set(DataComponents.CUSTOM_NAME, Component.literal(start));
+			paper.set(DataComponents.CUSTOM_NAME, Component.literal(start.isEmpty() ? " " : start));
 			inputSlots.setItem(0, paper);
 			createResult();
 		}
@@ -469,7 +958,13 @@ public final class PracticeMenu {
 				finished = true;
 				click(sp);
 				String t = text;
-				later(() -> done.accept(t));
+				later(() -> {
+					try {
+						done.accept(t);
+					} catch (RuntimeException e) {
+						failed(sp, e);
+					}
+				});
 			}
 		}
 
@@ -498,15 +993,17 @@ public final class PracticeMenu {
 		open(p, "키트 (/kit)", 6, page -> {
 			page.put(10, icon(Items.DIAMOND_SWORD, "키트 메뉴", ChatFormatting.AQUA, "/kit", "MCPVP처럼: 좌클릭 배치 편집, 우클릭 받기", "", "ℹ 클릭: 열기"),
 				(pl, b, s) -> later(() -> KitMenus.openSelect(pl, 0)));
+			int have = PlayerKits.countOwnedBy(server(p), p.getUUID().toString());
 			page.put(12, icon(Items.CHEST, "지금 인벤토리 저장", ChatFormatting.AQUA, "/kit save <이름>", "이름: 영문 소문자·숫자·_·- (모루에 입력)",
-				"", "ℹ 클릭: 이름 입력"), (pl, b, s) -> later(() -> ask(pl, "저장할 키트 이름", "mykit", name -> {
-				run(pl, "kit save " + name);
-				openKits(pl);
-			}, () -> openKits(pl))));
+				"한 사람당 " + PlayerKits.MAX_PER_PLAYER + "개까지 (지금 " + have + "개)", "", "ℹ 클릭: 이름 입력"),
+				(pl, b, s) -> later(() -> ask(pl, "저장할 키트 이름", "mykit", name -> {
+					run(pl, "kit save " + name);
+					openKits(pl);
+				}, () -> openKits(pl))));
 			page.put(14, icon(Items.PAPER, "저장한 키트 목록", ChatFormatting.WHITE, "/kit list", "ℹ 클릭: 채팅에 표시"), (pl, b, s) -> run(pl, "kit list"));
 			page.put(16, icon(Items.ANVIL, "배치 편집", ChatFormatting.AQUA, "/kit edit <키트>", "", "ℹ 클릭: 키트 고르기"),
-				(pl, b, s) -> later(() -> pickKit(pl, false, k -> KitMenus.openEditor(pl, k, 0), () -> openKits(pl))));
-			List<String> saved = PlayerKits.list(p.level().getServer());
+				(pl, b, s) -> later(() -> pickKit(pl, k -> KitMenus.openEditor(pl, k, 0), () -> openKits(pl))));
+			List<String> saved = PlayerKits.list(server(p));
 			for (int i = 0; i < Math.min(18, saved.size()); i++) {
 				String n = saved.get(i);
 				boolean confirm = n.equals(st.pendingDelete);
@@ -530,8 +1027,7 @@ public final class PracticeMenu {
 				});
 			}
 			if (saved.isEmpty()) {
-				page.put(31, icon(Items.PAPER, "저장한 키트 없음", ChatFormatting.GRAY, "위의 상자로 지금 인벤토리를 저장"), (pl, b, s) -> {
-				});
+				page.put(31, icon(Items.PAPER, "저장한 키트 없음", ChatFormatting.GRAY, "위의 상자로 지금 인벤토리를 저장"), NONE);
 			}
 			page.back(() -> openMain(p));
 			page.close();
@@ -545,15 +1041,25 @@ public final class PracticeMenu {
 		open(p, "핑 흉내 (/ping)", 5, page -> {
 			page.put(10, icon(item("red_stained_glass_pane"), "-50ms", ChatFormatting.RED), (pl, b, s) -> st.ping = clamp(st.ping - 50, 0, 2000));
 			page.put(11, icon(item("pink_stained_glass_pane"), "-10ms", ChatFormatting.RED), (pl, b, s) -> st.ping = clamp(st.ping - 10, 0, 2000));
-			page.put(13, icon(Items.CLOCK, "핑: " + st.ping + "ms", ChatFormatting.WHITE, "0~2000ms", "지금 적용된 값: " + FakeLag.pingMs + "ms"), (pl, b, s) -> {
+			// 1.18: left-click the clock to type the number
+			page.put(13, icon(Items.CLOCK, "핑: " + st.ping + "ms", ChatFormatting.WHITE, "0~2000ms", "지금 적용된 값: " + FakeLag.pingMs + "ms", "",
+				"ℹ 좌클릭: 숫자 입력"), (pl, b, s) -> {
+				if (b == 0) later(() -> askNumber(pl, "핑 (ms)", st.ping, 0, 2000, v -> {
+					st.ping = v;
+					openPing(pl);
+				}, () -> openPing(pl)));
 			});
 			page.put(15, icon(item("lime_stained_glass_pane"), "+10ms", ChatFormatting.GREEN), (pl, b, s) -> st.ping = clamp(st.ping + 10, 0, 2000));
 			page.put(16, icon(item("green_stained_glass_pane"), "+50ms", ChatFormatting.GREEN), (pl, b, s) -> st.ping = clamp(st.ping + 50, 0, 2000));
 			page.put(19, icon(item("red_stained_glass_pane"), "-20ms", ChatFormatting.RED), (pl, b, s) -> st.jitter = clamp(st.jitter - 20, 0, 500));
 			page.put(20, icon(item("pink_stained_glass_pane"), "-5ms", ChatFormatting.RED), (pl, b, s) -> st.jitter = clamp(st.jitter - 5, 0, 500));
-			page.put(22, icon(Items.REPEATER, "흔들림: ±" + st.jitter + "ms", ChatFormatting.WHITE, "0~500ms", "지금 적용된 값: ±" + FakeLag.jitterMs + "ms"),
-				(pl, b, s) -> {
-				});
+			page.put(22, icon(Items.REPEATER, "흔들림: ±" + st.jitter + "ms", ChatFormatting.WHITE, "0~500ms", "지금 적용된 값: ±" + FakeLag.jitterMs + "ms", "",
+				"ℹ 좌클릭: 숫자 입력"), (pl, b, s) -> {
+				if (b == 0) later(() -> askNumber(pl, "흔들림 (ms)", st.jitter, 0, 500, v -> {
+					st.jitter = v;
+					openPing(pl);
+				}, () -> openPing(pl)));
+			});
 			page.put(24, icon(item("lime_stained_glass_pane"), "+5ms", ChatFormatting.GREEN), (pl, b, s) -> st.jitter = clamp(st.jitter + 5, 0, 500));
 			page.put(25, icon(item("green_stained_glass_pane"), "+20ms", ChatFormatting.GREEN), (pl, b, s) -> st.jitter = clamp(st.jitter + 20, 0, 500));
 			page.put(30, icon(Items.EMERALD_BLOCK, "적용", ChatFormatting.GREEN, "/ping set " + st.ping + " " + st.jitter),
@@ -584,7 +1090,7 @@ public final class PracticeMenu {
 				lore.add("키트: " + KitMenus.displayName(v.type()) + " (" + v.type() + ")");
 				lore.add(v.ownerName() + " vs " + v.opponentLabel());
 				lore.add("전적 " + v.ownerWins() + " : " + v.opponentWins() + " · " + v.rounds() + "판 " + v.wins() + "선승");
-				lore.add("맵: " + v.map() + " · 커스텀 키트 " + (v.customKits() ? "허용" : "금지"));
+				lore.add("맵: " + v.map() + " · 커스텀 키트 " + (v.customKits() ? "허용" : "금지") + " · 카운트다운 " + v.countdown() + "초");
 				lore.add("상태: " + phase(v.phase()) + " · 참가 " + v.joined() + "명");
 				lore.add("");
 				if (part && joined == null) {
@@ -598,10 +1104,13 @@ public final class PracticeMenu {
 				if (mine) lore.add("ℹ Shift+클릭: 설정·삭제");
 				page.put(9 + i++, icon(KitMenus.kitItem(v.type()), v.name(), part ? ChatFormatting.AQUA : ChatFormatting.GRAY, lore), (pl, b, s) -> {
 					if (s && mine) {
-						later(() -> openArenaEdit(pl, v));
+						later(() -> {
+							state(pl).draft = draftOf(v);
+							wizard(pl);
+						});
 					} else if (part && joined == null) {
 						if (b == 1 && v.customKits()) {
-							later(() -> pick(pl, "참가할 키트", PlayerKits.list(pl.level().getServer()), n -> new ItemStack(Items.WRITABLE_BOOK), k -> {
+							later(() -> pick(pl, "참가할 키트", PlayerKits.list(server(pl)), n -> new ItemStack(Items.WRITABLE_BOOK), k -> {
 								pl.closeContainer();
 								run(pl, "battlefield join " + v.name() + " " + k);
 							}, () -> openArenas(pl)));
@@ -616,11 +1125,15 @@ public final class PracticeMenu {
 				});
 			}
 			if (views.isEmpty()) {
-				page.put(22, icon(Items.PAPER, "대결장 없음", ChatFormatting.GRAY, "아래 '새 대결장'으로 만들기"), (pl, b, s) -> {
-				});
+				page.put(22, icon(Items.PAPER, "대결장 없음", ChatFormatting.GRAY, "아래 '새 대결장'으로 만들기"), NONE);
 			}
-			page.put(47, icon(Items.EMERALD, "새 대결장", ChatFormatting.GREEN, "/battlefield new ...", "", "ℹ 클릭: 만들기"),
-				(pl, b, s) -> later(() -> openArenaNew(pl)));
+			page.put(47, icon(Items.EMERALD, "새 대결장", ChatFormatting.GREEN, "/battlefield new ...", "한 사람당 " + Battlefields.MAX_PER_OWNER + "개까지",
+				"", "ℹ 클릭: 만들기"), (pl, b, s) -> later(() -> {
+				Draft d = new Draft();
+				d.name = nextArenaName();
+				state(pl).draft = d;
+				wizard(pl);
+			}));
 			page.put(49, icon(Items.OAK_DOOR, "나가기", joined != null ? ChatFormatting.RED : ChatFormatting.DARK_GRAY, "/battlefield leave",
 				joined != null ? "참가 중: " + joined + " (진행 중이면 기권)" : "참가한 대결장 없음"), (pl, b, s) -> {
 				if (joined != null) run(pl, "battlefield leave");
@@ -640,160 +1153,473 @@ public final class PracticeMenu {
 		};
 	}
 
-	private static String nextArenaName(ServerPlayer p) {
+	private static String nextArenaName() {
 		java.util.Set<String> used = new java.util.HashSet<>();
 		for (Battlefields.View v : Battlefields.views()) used.add(v.name());
 		for (int i = 1; ; i++) if (!used.contains("arena" + i)) return "arena" + i;
 	}
 
-	static void openArenaNew(ServerPlayer p) {
+	/** An arena's settings as a draft to change. */
+	private static Draft draftOf(Battlefields.View v) {
+		Draft d = new Draft();
+		d.edit = v;
+		d.type = v.type();
+		d.opponent = v.botBattle() ? "bot" : v.opponentLabel();
+		d.name = v.name();
+		d.map = v.map();
+		d.rounds = v.rounds();
+		d.wins = v.wins();
+		d.custom = v.customKits();
+		d.countdown = v.countdown();
+		d.bots.clear();
+		for (String line : v.botLines()) {
+			String[] f = line.split("\\|", -1);
+			int lv;
+			try {
+				lv = Integer.parseInt(f[1]);
+			} catch (RuntimeException e) {
+				lv = v.botLevel();
+			}
+			d.bots.add(new BotDraft(lv, f.length > 2 && !f[2].isEmpty() ? f[2] : null, f.length > 3 && !f[3].isEmpty() ? f[3] : "this"));
+		}
+		if (d.bots.isEmpty()) d.bots.add(new BotDraft(v.botLevel(), v.persona(), "this"));
+		return d;
+	}
+
+	// ---- the wizard: one choice a page, previous/next arrows (1.18)
+
+	private enum Step { KIT, OPPONENT, BOT_COUNT, BOTS, TARGET, MAP, NAME, SEED, RULES, CUSTOM, COUNTDOWN, DONE }
+
+	private static List<Step> steps(Draft d) {
+		List<Step> s = new ArrayList<>();
+		if (d.edit == null) {
+			s.add(Step.KIT);
+			s.add(Step.OPPONENT);
+		}
+		if (d.bot()) {
+			s.add(Step.BOT_COUNT);
+			s.add(Step.BOTS);
+			s.add(Step.TARGET);
+		}
+		s.add(Step.MAP);
+		if (d.edit == null) s.add(Step.NAME);
+		s.add(Step.SEED);
+		s.add(Step.RULES);
+		s.add(Step.CUSTOM);
+		s.add(Step.COUNTDOWN);
+		s.add(Step.DONE);
+		return s;
+	}
+
+	private static String stepTitle(Step s) {
+		return switch (s) {
+			case KIT -> "키트";
+			case OPPONENT -> "상대";
+			case BOT_COUNT -> "봇 수";
+			case BOTS -> "봇별 설정";
+			case TARGET -> "봇의 타겟";
+			case MAP -> "맵";
+			case NAME -> "이름";
+			case SEED -> "시드";
+			case RULES -> "판 수";
+			case CUSTOM -> "커스텀 키트";
+			case COUNTDOWN -> "카운트다운";
+			case DONE -> "확인";
+		};
+	}
+
+	private static void wizard(ServerPlayer p) {
+		wizard(p, 0);
+	}
+
+	private static void wizard(ServerPlayer p, int pageNo) {
 		State st = state(p);
-		if (st.bfName == null) st.bfName = nextArenaName(p);
-		boolean bot = st.bfOpponent.equals("bot");
-		open(p, "새 대결장 (/battlefield new)", 6, page -> {
-			page.put(10, icon(KitMenus.kitItem(st.bfType), "키트: " + KitMenus.displayName(st.bfType), ChatFormatting.AQUA, "경기장 크기와 모두가 받는 키트",
-				"", "ℹ 클릭: 고르기"), (pl, b, s) -> later(() -> pickKit(pl, false, k -> {
-				st.bfType = k;
-				openArenaNew(pl);
-			}, () -> openArenaNew(pl))));
-			List<String> opponents = new ArrayList<>(List.of("bot"));
-			for (ServerPlayer o : p.level().getServer().getPlayerList().getPlayers()) if (o != p) opponents.add(o.getName().getString());
-			if (!opponents.contains(st.bfOpponent)) st.bfOpponent = "bot";
-			page.put(12, icon(bot ? Items.ARMOR_STAND : Items.PLAYER_HEAD, "상대: " + (bot ? "봇" : st.bfOpponent), ChatFormatting.AQUA,
-				"접속한 플레이어 " + (opponents.size() - 1) + "명", "", "ℹ 클릭: 고르기"), (pl, b, s) -> later(() -> pick(pl, "상대", opponents,
-				n -> new ItemStack(n.equals("bot") ? Items.ARMOR_STAND : Items.PLAYER_HEAD), n -> {
-					st.bfOpponent = n;
-					openArenaNew(pl);
-				}, () -> openArenaNew(pl))));
-			page.put(14, icon(Items.NAME_TAG, "이름: " + st.bfName, ChatFormatting.AQUA, "영문 소문자·숫자·_·- 24자까지", "", "ℹ 클릭: 입력"),
-				(pl, b, s) -> later(() -> ask(pl, "대결장 이름", st.bfName, n -> {
-					st.bfName = n.toLowerCase(java.util.Locale.ROOT);
-					openArenaNew(pl);
-				}, () -> openArenaNew(pl))));
-			page.put(16, icon(Items.WHEAT_SEEDS, "시드: " + (st.bfSeed == null ? "무작위" : st.bfSeed), ChatFormatting.AQUA, "자연 맵의 지형",
-				"", "ℹ 클릭: 입력 · 우클릭: 무작위"), (pl, b, s) -> {
-				if (b == 1) st.bfSeed = null;
-				else later(() -> ask(pl, "시드 (숫자나 단어)", st.bfSeed == null ? "random" : st.bfSeed, n -> {
-					st.bfSeed = n.equalsIgnoreCase("random") ? null : n;
-					openArenaNew(pl);
-				}, () -> openArenaNew(pl)));
-			});
-			seriesButtons(page, 19, () -> st.bfRounds, v -> st.bfRounds = v, () -> st.bfWins, v -> st.bfWins = v);
-			page.put(25, icon(st.bfCustom ? item("lime_dye") : item("gray_dye"), "커스텀 키트: " + (st.bfCustom ? "허용" : "금지"), ChatFormatting.AQUA,
-				"/kit save 로 저장한 키트를 들고 참가", "", "ℹ 클릭: 바꾸기"), (pl, b, s) -> st.bfCustom = !st.bfCustom);
-			if (bot) {
-				page.put(28, icon(item("pink_stained_glass_pane"), "-10", ChatFormatting.RED), (pl, b, s) -> st.bfLevel = clamp(st.bfLevel - 10, 0, 1000));
-				page.put(29, icon(Items.EXPERIENCE_BOTTLE, "봇 레벨: " + st.bfLevel + " (" + tierOf(st.bfLevel) + ")", ChatFormatting.WHITE,
-					"ℹ 좌클릭: 다음 티어 · 우클릭: 이전 티어"), (pl, b, s) -> st.bfLevel = nextPreset(st.bfLevel, b == 1 ? -1 : 1));
-				page.put(30, icon(item("lime_stained_glass_pane"), "+10", ChatFormatting.GREEN), (pl, b, s) -> st.bfLevel = clamp(st.bfLevel + 10, 0, 1000));
-				page.put(32, icon(Items.WITHER_SKELETON_SKULL, "캐릭터: " + (st.bfPersona == null ? "없음" : st.bfPersona), ChatFormatting.AQUA,
-					"봇이 Unstable SMP 캐릭터로 (as <이름>)", "", "ℹ 클릭: 고르기 · 우클릭: 없음"), (pl, b, s) -> {
-					if (b == 1) st.bfPersona = null;
-					else later(() -> pick(pl, "캐릭터", Persona.names(), n -> new ItemStack(Items.PLAYER_HEAD), n -> {
-						st.bfPersona = n;
-						openArenaNew(pl);
-					}, () -> openArenaNew(pl)));
+		Draft d = st.draft;
+		if (d == null) {
+			openArenas(p);
+			return;
+		}
+		List<Step> steps = steps(d);
+		d.step = clamp(d.step, 0, steps.size() - 1);
+		Step step = steps.get(d.step);
+		String head = d.edit == null ? "새 대결장" : "대결장 설정: " + d.name;
+		open(p, head + " (" + (d.step + 1) + "/" + steps.size() + ") " + stepTitle(step), 6, page -> {
+			switch (step) {
+				case KIT -> stepKit(page, d, pageNo);
+				case OPPONENT -> stepOpponent(page, d);
+				case BOT_COUNT -> stepBotCount(page, d);
+				case BOTS -> stepBots(page, d);
+				case TARGET -> stepTarget(page, d, pageNo);
+				case MAP -> stepMap(page, d, pageNo);
+				case NAME -> stepName(page, d);
+				case SEED -> stepSeed(page, d);
+				case RULES -> stepRules(page, d);
+				case CUSTOM -> stepCustom(page, d);
+				case COUNTDOWN -> stepCountdown(page, d);
+				case DONE -> stepDone(page, d);
+			}
+			// previous / next arrows, and leaving the wizard
+			if (d.step > 0) {
+				page.put(45, icon(Items.ARROW, "← 이전: " + stepTitle(steps.get(d.step - 1)), ChatFormatting.GREEN), (pl, b, s) -> {
+					d.step--;
+					later(() -> wizard(pl));
 				});
 			}
-			String cmd = newArenaCommand(st);
-			page.put(40, icon(Items.EMERALD_BLOCK, "만들기", ChatFormatting.GREEN, "/" + cmd), (pl, b, s) -> {
-				page.locked = true;
-				run(pl, cmd);
-				st.bfName = null;
-				later(() -> openArenas(pl));
-			});
-			page.back(() -> openArenas(p));
-			page.close();
-		});
-	}
-
-	private static String newArenaCommand(State st) {
-		boolean bot = st.bfOpponent.equals("bot");
-		StringBuilder c = new StringBuilder("battlefield new " + st.bfType + " " + st.bfOpponent);
-		if (bot && st.bfPersona != null) c.append(" as ").append(st.bfPersona);
-		c.append(' ').append(st.bfName).append(' ').append(st.bfRounds).append(' ').append(Math.min(st.bfWins, st.bfRounds))
-			.append(' ').append(st.bfCustom).append(' ').append(bot ? Integer.toString(st.bfLevel) : "-")
-			.append(' ').append(st.bfSeed == null ? "random" : st.bfSeed);
-		return c.toString();
-	}
-
-	/** rounds -/+ at slot, slot+1, the display at slot+2, wins -/+ after it. */
-	private static void seriesButtons(Page page, int slot, java.util.function.IntSupplier rounds, java.util.function.IntConsumer setRounds,
-		java.util.function.IntSupplier wins, java.util.function.IntConsumer setWins) {
-		page.put(slot, icon(item("pink_stained_glass_pane"), "판 수 -1", ChatFormatting.RED), (pl, b, s) -> {
-			setRounds.accept(clamp(rounds.getAsInt() - 1, 1, 99));
-			if (wins.getAsInt() > rounds.getAsInt()) setWins.accept(rounds.getAsInt());
-		});
-		page.put(slot + 1, icon(item("lime_stained_glass_pane"), "판 수 +1", ChatFormatting.GREEN), (pl, b, s) -> setRounds.accept(clamp(rounds.getAsInt() + 1, 1, 99)));
-		ItemStack disp = icon(Items.TARGET, rounds.getAsInt() + "판 중 " + wins.getAsInt() + "선승", ChatFormatting.WHITE, "판 수(1~99)와 이겨야 할 판 수");
-		page.put(slot + 2, disp, (pl, b, s) -> {
-		});
-		page.put(slot + 3, icon(item("pink_stained_glass_pane"), "선승 -1", ChatFormatting.RED), (pl, b, s) -> setWins.accept(clamp(wins.getAsInt() - 1, 1, rounds.getAsInt())));
-		page.put(slot + 4, icon(item("lime_stained_glass_pane"), "선승 +1", ChatFormatting.GREEN), (pl, b, s) -> setWins.accept(clamp(wins.getAsInt() + 1, 1, rounds.getAsInt())));
-	}
-
-	static void openArenaEdit(ServerPlayer p, Battlefields.View v) {
-		State st = state(p);
-		if (!v.name().equals(st.editName)) {
-			st.editName = v.name();
-			st.editRounds = v.rounds();
-			st.editWins = v.wins();
-			st.editCustom = v.customKits();
-			st.editLevel = v.botLevel();
-			st.editMap = v.map();
-			st.editSeed = null;
-		}
-		String name = v.name();
-		open(p, "대결장 설정: " + name, 6, page -> {
-			page.put(4, icon(KitMenus.kitItem(v.type()), name, ChatFormatting.AQUA, v.ownerName() + " vs " + v.opponentLabel()), (pl, b, s) -> {
-			});
-			seriesButtons(page, 10, () -> st.editRounds, x -> st.editRounds = x, () -> st.editWins, x -> st.editWins = x);
-			page.put(16, icon(st.editCustom ? item("lime_dye") : item("gray_dye"), "커스텀 키트: " + (st.editCustom ? "허용" : "금지"), ChatFormatting.AQUA,
-				"ℹ 클릭: 바꾸기"), (pl, b, s) -> st.editCustom = !st.editCustom);
-			if (v.botBattle()) {
-				page.put(19, icon(item("pink_stained_glass_pane"), "-10", ChatFormatting.RED), (pl, b, s) -> st.editLevel = clamp(st.editLevel - 10, 0, 1000));
-				page.put(20, icon(Items.EXPERIENCE_BOTTLE, "봇 레벨: " + st.editLevel + " (" + tierOf(st.editLevel) + ")", ChatFormatting.WHITE,
-					"ℹ 좌클릭: 다음 티어 · 우클릭: 이전 티어"), (pl, b, s) -> st.editLevel = nextPreset(st.editLevel, b == 1 ? -1 : 1));
-				page.put(21, icon(item("lime_stained_glass_pane"), "+10", ChatFormatting.GREEN), (pl, b, s) -> st.editLevel = clamp(st.editLevel + 10, 0, 1000));
+			if (d.step < steps.size() - 1) {
+				page.put(53, icon(Items.ARROW, "다음: " + stepTitle(steps.get(d.step + 1)) + " →", ChatFormatting.GREEN), (pl, b, s) -> {
+					d.step++;
+					later(() -> wizard(pl));
+				});
 			}
-			page.put(23, icon(Items.FILLED_MAP, "맵: " + st.editMap, ChatFormatting.AQUA, "ℹ 클릭: 고르기"), (pl, b, s) -> later(() -> pick(pl, "맵",
-				Battlefields.mapNames(), n -> new ItemStack(Items.MAP), n -> {
-					st.editMap = n;
-					openArenaEdit(pl, v);
-				}, () -> openArenaEdit(pl, v))));
-			page.put(25, icon(Items.WHEAT_SEEDS, "시드: " + (st.editSeed == null ? "그대로" : st.editSeed), ChatFormatting.AQUA,
-				"바꾸면 지형을 새로 만듭니다", "ℹ 클릭: 입력 · 우클릭: 무작위 새 지형"), (pl, b, s) -> {
-				if (b == 1) st.editSeed = "random";
-				else later(() -> ask(pl, "시드 (숫자나 단어)", st.editSeed == null ? "random" : st.editSeed, n -> {
-					st.editSeed = n;
-					openArenaEdit(pl, v);
-				}, () -> openArenaEdit(pl, v)));
-			});
-			page.put(40, icon(Items.EMERALD_BLOCK, "적용", ChatFormatting.GREEN, "바뀐 것만 /battlefield modify 로 적용"), (pl, b, s) -> {
-				page.locked = true;
-				if (st.editRounds != v.rounds() || st.editWins != v.wins()) run(pl, "battlefield modify " + name + " " + st.editRounds + " " + st.editWins);
-				if (st.editCustom != v.customKits()) run(pl, "battlefield modify " + name + " customkit " + st.editCustom);
-				if (v.botBattle() && st.editLevel != v.botLevel()) run(pl, "battlefield modify " + name + " level " + st.editLevel);
-				if (!st.editMap.equals(v.map())) run(pl, "battlefield modify " + name + " map " + st.editMap);
-				if (st.editSeed != null) run(pl, "battlefield modify " + name + " seed " + st.editSeed);
-				st.editName = null;
+			page.put(49, icon(Items.BARRIER, "그만두기", ChatFormatting.RED, "대결장 목록으로 (바꾼 것은 적용되지 않음)"), (pl, b, s) -> {
+				st.draft = null;
 				later(() -> openArenas(pl));
 			});
-			boolean confirm = ("del:" + name).equals(st.pendingDelete);
-			page.put(44, icon(Items.LAVA_BUCKET, confirm ? "정말 삭제? (한 번 더 클릭)" : "삭제", ChatFormatting.RED, "/battlefield del " + name,
+		});
+	}
+
+	/** Moves the wizard on after a pick that settles the page's choice. */
+	private static void next(ServerPlayer p, Draft d) {
+		d.step++;
+		later(() -> wizard(p));
+	}
+
+	private static void stepKit(Page page, Draft d, int pageNo) {
+		List<Entry> entries = new ArrayList<>();
+		for (String k : Kits.DESCRIPTIONS.keySet()) {
+			boolean on = k.equals(d.type);
+			List<String> lore = new ArrayList<>(KitMenus.wrap(Kits.DESCRIPTIONS.get(k), 34));
+			lore.add("경기장 크기와 모두가 받는 키트 (봇 모두 같은 키트)");
+			if (on) lore.add("✔ 선택됨");
+			lore.add("ℹ 클릭: 고르기");
+			entries.add(new Entry(glow(icon(KitMenus.kitItem(k), KitMenus.displayName(k) + " (" + k + ")", on ? ChatFormatting.YELLOW : ChatFormatting.AQUA, lore), on),
+				(pl, b, s) -> {
+					d.type = k;
+					next(pl, d);
+				}));
+		}
+		grid(page, entries, pageNo, pg -> later(() -> wizard(page.owner, pg)));
+	}
+
+	private static void stepOpponent(Page page, Draft d) {
+		ServerPlayer p = page.owner;
+		List<Entry> entries = new ArrayList<>();
+		entries.add(new Entry(glow(icon(Items.ARMOR_STAND, "봇", d.bot() ? ChatFormatting.YELLOW : ChatFormatting.AQUA, "연습 봇과 싸움 (1~10마리)",
+			d.bot() ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), d.bot()), (pl, b, s) -> {
+			d.opponent = "bot";
+			next(pl, d);
+		}));
+		for (ServerPlayer o : server(p).getPlayerList().getPlayers()) {
+			if (o == p) continue;
+			String n = o.getName().getString();
+			boolean on = n.equals(d.opponent);
+			entries.add(new Entry(glow(icon(head(ResolvableProfile.createResolved(o.getGameProfile())), n, on ? ChatFormatting.YELLOW : ChatFormatting.AQUA,
+				"접속 중인 플레이어", on ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), on), (pl, b, s) -> {
+				d.opponent = n;
+				next(pl, d);
+			}));
+		}
+		grid(page, entries, 0, pg -> {
+		});
+	}
+
+	private static void stepBotCount(Page page, Draft d) {
+		int[] slots = {11, 12, 13, 14, 15, 29, 30, 31, 32, 33};
+		for (int i = 0; i < 10; i++) {
+			int n = i + 1;
+			boolean on = d.bots.size() == n;
+			ItemStack s = glow(icon(Items.ARMOR_STAND, "봇 " + n + "마리", on ? ChatFormatting.YELLOW : ChatFormatting.AQUA, on ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), on);
+			s.setCount(n);
+			page.put(slots[i], s, (pl, b, sh) -> {
+				while (d.bots.size() < n) d.bots.add(d.bots.get(d.bots.size() - 1).copy());
+				while (d.bots.size() > n) d.bots.remove(d.bots.size() - 1);
+				next(pl, d);
+			});
+		}
+	}
+
+	private static void stepBots(Page page, Draft d) {
+		for (int i = 0; i < d.bots.size() && i < GRID.length; i++) {
+			BotDraft bd = d.bots.get(i);
+			int idx = i;
+			ItemStack h = bd.persona != null ? personaHead(bd.persona) : new ItemStack(Items.PLAYER_HEAD);
+			h.setCount(i + 1);
+			page.put(GRID[i], icon(h, (i + 1) + "번 봇", ChatFormatting.AQUA,
+				"레벨 " + bd.level + " (" + tierOf(bd.level) + ")",
+				"캐릭터: " + (bd.persona == null ? "없음" : bd.persona),
+				"타겟: " + (bd.target.equals("this") ? "대결장 주인" : targetLabel(bd.target)), "키트: " + KitMenus.displayName(d.type) + " (모든 봇 같음)", "",
+				"ℹ 클릭: 이 봇 설정"), (pl, b, s) -> later(() -> openBotDraft(pl, d, idx)));
+		}
+		page.put(4, icon(Items.BOOK, "봇마다 레벨·캐릭터·타겟을 따로", ChatFormatting.WHITE, "머리를 눌러 설정 · 다 되면 '다음'"), NONE);
+	}
+
+	/** One bot of the arena: level, character (with the forced-level switch) and target. */
+	private static void openBotDraft(ServerPlayer p, Draft d, int i) {
+		BotDraft bd = d.bots.get(i);
+		open(p, (i + 1) + "번 봇 설정", 5, page -> {
+			page.put(10, icon(item("red_stained_glass_pane"), "-100", ChatFormatting.RED), (pl, b, s) -> bd.level = clamp(bd.level - 100, 0, 1000));
+			page.put(11, icon(item("pink_stained_glass_pane"), "-10", ChatFormatting.RED), (pl, b, s) -> bd.level = clamp(bd.level - 10, 0, 1000));
+			page.put(13, icon(Items.EXPERIENCE_BOTTLE, "레벨: " + bd.level + " (" + tierOf(bd.level) + ")", ChatFormatting.WHITE, "0~1000", "",
+				"ℹ 좌클릭: 다음 티어 · 우클릭: 이전 티어", "ℹ Shift+클릭: 숫자 입력"), (pl, b, s) -> {
+				if (s) later(() -> askNumber(pl, "레벨", bd.level, 0, 1000, v -> {
+					bd.level = v;
+					openBotDraft(pl, d, i);
+				}, () -> openBotDraft(pl, d, i)));
+				else bd.level = nextPreset(bd.level, b == 1 ? -1 : 1);
+			});
+			page.put(15, icon(item("lime_stained_glass_pane"), "+10", ChatFormatting.GREEN), (pl, b, s) -> bd.level = clamp(bd.level + 10, 0, 1000));
+			page.put(16, icon(item("green_stained_glass_pane"), "+100", ChatFormatting.GREEN), (pl, b, s) -> bd.level = clamp(bd.level + 100, 0, 1000));
+			ItemStack ph = bd.persona == null ? new ItemStack(Items.WITHER_SKELETON_SKULL) : personaHead(bd.persona);
+			page.put(29, icon(ph, "캐릭터: " + (bd.persona == null ? "없음" : bd.persona), ChatFormatting.AQUA, "ℹ 클릭: 고르기 · 우클릭: 없음"), (pl, b, s) -> {
+				if (b == 1) bd.persona = null;
+				else later(() -> pickPersona(pl, () -> d.forceLevel, v -> d.forceLevel = v, n -> {
+					bd.persona = n;
+					Persona.P pp = Persona.find(n);
+					if (pp != null && d.forceLevel) bd.level = pp.level();
+					openBotDraft(pl, d, i);
+				}, () -> openBotDraft(pl, d, i)));
+			});
+			page.put(33, icon(Items.TARGET, "타겟: " + targetLabel(bd.target), ChatFormatting.AQUA, "ℹ 클릭: 고르기"),
+				(pl, b, s) -> later(() -> pickTarget(pl, (i + 1) + "번 봇의 타겟", bd.target, t -> {
+					bd.target = t;
+					openBotDraft(pl, d, i);
+				}, () -> openBotDraft(pl, d, i), 0)));
+			page.back(() -> wizard(p));
+		});
+	}
+
+	private static void stepTarget(Page page, Draft d, int pageNo) {
+		ServerPlayer p = page.owner;
+		String cur = d.bots.stream().map(b -> b.target).distinct().count() == 1 ? d.bots.get(0).target : null;
+		List<Entry> entries = new ArrayList<>();
+		for (String m : BotTargets.MODES) {
+			boolean on = m.equals(cur);
+			String label = m.equals("this") ? "대결장 주인" : targetLabel(m);
+			entries.add(new Entry(glow(icon(new ItemStack(targetItem(m)), label, on ? ChatFormatting.YELLOW : ChatFormatting.AQUA, m, "모든 봇에 적용",
+				on ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), on), (pl, b, s) -> {
+				for (BotDraft bd : d.bots) bd.target = m;
+				next(pl, d);
+			}));
+		}
+		for (ServerPlayer o : server(p).getPlayerList().getPlayers()) {
+			String n = o.getName().getString();
+			boolean on = n.equals(cur);
+			entries.add(new Entry(glow(icon(head(ResolvableProfile.createResolved(o.getGameProfile())), n, on ? ChatFormatting.YELLOW : ChatFormatting.LIGHT_PURPLE,
+				"이 플레이어만 노림 (모든 봇)", "ℹ 클릭: 고르기"), on), (pl, b, s) -> {
+				for (BotDraft bd : d.bots) bd.target = n;
+				next(pl, d);
+			}));
+		}
+		if (cur == null) page.put(4, icon(Items.BOOK, "봇마다 타겟이 다릅니다", ChatFormatting.WHITE, "여기서 고르면 모든 봇이 같은 타겟", "그대로 두려면 '다음'"), NONE);
+		grid(page, entries, pageNo, pg -> later(() -> wizard(p, pg)));
+	}
+
+	private static ItemStack mapIcon(String m) {
+		Item it = switch (m) {
+			case "ring_plain" -> Items.GRASS_BLOCK;
+			case "ring_desert" -> Items.SAND;
+			case "ring_stone" -> Items.STONE;
+			case "colosseum" -> Items.CHISELED_SANDSTONE;
+			case "castle" -> Items.STONE_BRICKS;
+			case "tiles" -> Items.QUARTZ_BLOCK;
+			case "desert", "badlands" -> Items.DEAD_BUSH;
+			case "nether", "crimson", "warped", "soul_valley", "basalt" -> Items.NETHERRACK;
+			case "end" -> Items.END_STONE;
+			case "snowy", "snowy_taiga", "peaks" -> Items.SNOW_BLOCK;
+			case "mountains", "windswept" -> Items.COBBLESTONE;
+			default -> Items.OAK_SAPLING;
+		};
+		return new ItemStack(it);
+	}
+
+	private static String mapNote(String m) {
+		if (m.startsWith("ring_")) return "PvP 서버식 원형 대결장 (매우 넓음, 지붕 없음)";
+		if (m.equals("colosseum") || m.equals("castle") || m.equals("tiles")) return "만든 경기장";
+		return "자연 지형";
+	}
+
+	private static void stepMap(Page page, Draft d, int pageNo) {
+		List<String> maps = new ArrayList<>(Battlefields.mapNames());
+		// the round PvP-server maps first
+		maps.sort(Comparator.comparingInt(m -> m.startsWith("ring_") ? 0 : 1));
+		List<Entry> entries = new ArrayList<>();
+		boolean defaultOn = d.map == null;
+		entries.add(new Entry(glow(icon(Items.MAP, "키트 기본 맵", defaultOn ? ChatFormatting.YELLOW : ChatFormatting.AQUA, "키트에 맞는 맵을 알아서",
+			defaultOn ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), defaultOn), (pl, b, s) -> {
+			d.map = d.edit != null ? d.edit.map() : null;
+			next(pl, d);
+		}));
+		for (String m : maps) {
+			boolean on = m.equals(d.map);
+			entries.add(new Entry(glow(icon(mapIcon(m), m, on ? ChatFormatting.YELLOW : ChatFormatting.AQUA, mapNote(m), on ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), on),
+				(pl, b, s) -> {
+					d.map = m;
+					next(pl, d);
+				}));
+		}
+		if (d.edit != null) entries.remove(0); // changing an arena: it already has a map
+		grid(page, entries, pageNo, pg -> later(() -> wizard(page.owner, pg)));
+	}
+
+	private static void stepName(Page page, Draft d) {
+		page.put(22, icon(Items.NAME_TAG, "이름: " + d.name, ChatFormatting.AQUA, "영문 소문자·숫자·_·- 24자까지", "", "ℹ 클릭: 입력"),
+			(pl, b, s) -> later(() -> ask(pl, "대결장 이름", d.name, n -> {
+				d.name = n.toLowerCase(Locale.ROOT);
+				wizard(pl);
+			}, () -> wizard(pl))));
+	}
+
+	private static void stepSeed(Page page, Draft d) {
+		String cur = d.seed == null ? (d.edit != null ? "그대로" : "무작위") : d.seed;
+		page.put(22, icon(Items.WHEAT_SEEDS, "시드: " + cur, ChatFormatting.AQUA, "지형을 만드는 시드 (숫자나 단어)", d.edit != null ? "바꾸면 지형을 새로 만듭니다" : "",
+			"", "ℹ 클릭: 입력", "ℹ 우클릭: " + (d.edit != null ? "그대로" : "무작위")), (pl, b, s) -> {
+			if (b == 1) d.seed = null;
+			else later(() -> ask(pl, "시드 (숫자나 단어)", d.seed == null ? "random" : d.seed, n -> {
+				d.seed = n;
+				wizard(pl);
+			}, () -> wizard(pl)));
+		});
+		if (d.edit != null) {
+			page.put(24, icon(Items.ENDER_EYE, "무작위 새 지형", ChatFormatting.AQUA, "ℹ 클릭: 고르기"), (pl, b, s) -> {
+				d.seed = "random";
+				next(pl, d);
+			});
+		}
+	}
+
+	private static void stepRules(Page page, Draft d) {
+		page.put(19, icon(item("pink_stained_glass_pane"), "판 수 -1", ChatFormatting.RED), (pl, b, s) -> {
+			d.rounds = clamp(d.rounds - 1, 1, 99);
+			if (d.wins > d.rounds) d.wins = d.rounds;
+		});
+		page.put(20, icon(item("lime_stained_glass_pane"), "판 수 +1", ChatFormatting.GREEN), (pl, b, s) -> d.rounds = clamp(d.rounds + 1, 1, 99));
+		page.put(22, icon(Items.TARGET, d.rounds + "판 중 " + d.wins + "선승", ChatFormatting.WHITE, "판 수(1~99)와 이겨야 할 판 수"), NONE);
+		page.put(24, icon(item("pink_stained_glass_pane"), "선승 -1", ChatFormatting.RED), (pl, b, s) -> d.wins = clamp(d.wins - 1, 1, d.rounds));
+		page.put(25, icon(item("lime_stained_glass_pane"), "선승 +1", ChatFormatting.GREEN), (pl, b, s) -> d.wins = clamp(d.wins + 1, 1, d.rounds));
+	}
+
+	private static void stepCustom(Page page, Draft d) {
+		page.put(20, glow(icon(item("lime_dye"), "커스텀 키트 허용", d.custom ? ChatFormatting.YELLOW : ChatFormatting.GREEN, "/kit save 로 저장한 키트를 들고 참가",
+			d.custom ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), d.custom), (pl, b, s) -> {
+			d.custom = true;
+			next(pl, d);
+		});
+		page.put(24, glow(icon(item("gray_dye"), "커스텀 키트 금지", !d.custom ? ChatFormatting.YELLOW : ChatFormatting.RED, "모두 키트 기본 구성으로",
+			!d.custom ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), !d.custom), (pl, b, s) -> {
+			d.custom = false;
+			next(pl, d);
+		});
+	}
+
+	private static void stepCountdown(Page page, Draft d) {
+		page.put(19, icon(item("red_stained_glass_pane"), "-5초", ChatFormatting.RED), (pl, b, s) -> d.countdown = clamp(d.countdown - 5, 0, 60));
+		page.put(20, icon(item("pink_stained_glass_pane"), "-1초", ChatFormatting.RED), (pl, b, s) -> d.countdown = clamp(d.countdown - 1, 0, 60));
+		ItemStack c = icon(Items.CLOCK, "카운트다운: " + d.countdown + "초", ChatFormatting.WHITE, "판이 시작하기 전 (0~60초, 기본 5초)", "", "ℹ 좌클릭: 숫자 입력");
+		c.setCount(clamp(d.countdown, 1, 64));
+		page.put(22, c, (pl, b, s) -> {
+			if (b == 0) later(() -> askNumber(pl, "카운트다운 (초)", d.countdown, 0, 60, v -> {
+				d.countdown = v;
+				wizard(pl);
+			}, () -> wizard(pl)));
+		});
+		page.put(24, icon(item("lime_stained_glass_pane"), "+1초", ChatFormatting.GREEN), (pl, b, s) -> d.countdown = clamp(d.countdown + 1, 0, 60));
+		page.put(25, icon(item("green_stained_glass_pane"), "+5초", ChatFormatting.GREEN), (pl, b, s) -> d.countdown = clamp(d.countdown + 5, 0, 60));
+	}
+
+	private static List<String> summary(Draft d) {
+		List<String> l = new ArrayList<>();
+		l.add("키트: " + KitMenus.displayName(d.type) + " (" + d.type + ")");
+		l.add("상대: " + (d.bot() ? "봇 " + d.bots.size() + "마리" : d.opponent));
+		if (d.bot()) {
+			for (int i = 0; i < d.bots.size(); i++) {
+				BotDraft b = d.bots.get(i);
+				l.add("  " + (i + 1) + ". Lv" + b.level + (b.persona != null ? " " + b.persona : "") + " → "
+					+ (b.target.equals("this") ? "대결장 주인" : targetLabel(b.target)));
+			}
+		}
+		l.add("맵: " + (d.map == null ? "키트 기본" : d.map) + " · 시드: " + (d.seed == null ? (d.edit != null ? "그대로" : "무작위") : d.seed));
+		l.add(d.rounds + "판 " + d.wins + "선승 · 커스텀 키트 " + (d.custom ? "허용" : "금지") + " · 카운트다운 " + d.countdown + "초");
+		return l;
+	}
+
+	private static void stepDone(Page page, Draft d) {
+		ServerPlayer p = page.owner;
+		State st = state(p);
+		List<String> lore = summary(d);
+		lore.add("");
+		if (d.edit == null) {
+			lore.add("ℹ 클릭: 만들기");
+			page.put(22, icon(new ItemStack(Items.EMERALD_BLOCK), "만들기: " + d.name, ChatFormatting.GREEN, lore), (pl, b, s) -> {
+				page.locked = true;
+				create(pl, d);
+				st.draft = null;
+				later(() -> openArenas(pl));
+			});
+		} else {
+			lore.add("ℹ 클릭: 바뀐 것만 적용");
+			page.put(20, icon(new ItemStack(Items.EMERALD_BLOCK), "적용", ChatFormatting.GREEN, lore), (pl, b, s) -> {
+				page.locked = true;
+				apply(pl, d);
+				st.draft = null;
+				later(() -> openArenas(pl));
+			});
+			boolean confirm = ("del:" + d.name).equals(d.pendingDelete);
+			page.put(24, icon(Items.LAVA_BUCKET, confirm ? "정말 삭제? (한 번 더 클릭)" : "대결장 삭제", ChatFormatting.RED, "/battlefield del " + d.name,
 				"차원(지형)도 함께 지워집니다"), (pl, b, s) -> {
 				if (confirm) {
 					page.locked = true;
-					st.pendingDelete = null;
-					run(pl, "battlefield del " + name);
-					st.editName = null;
+					run(pl, "battlefield del " + d.name);
+					st.draft = null;
 					later(() -> openArenas(pl));
 				} else {
-					st.pendingDelete = "del:" + name;
+					d.pendingDelete = "del:" + d.name;
 				}
 			});
-			page.back(() -> openArenas(p));
-			page.close();
-		});
+		}
+	}
+
+	/** /battlefield new for the draft, then (quietly) the bots' own settings. */
+	private static void create(ServerPlayer p, Draft d) {
+		BotDraft first = d.bots.get(0);
+		StringBuilder c = new StringBuilder("battlefield new " + d.type + " " + d.opponent);
+		if (d.bot() && first.persona != null) c.append(" as ").append(first.persona);
+		c.append(' ').append(d.name).append(' ').append(d.rounds).append(' ').append(Math.min(d.wins, d.rounds))
+			.append(' ').append(d.custom).append(' ').append(d.bot() ? Integer.toString(first.level) : "-")
+			.append(' ').append(d.seed == null ? "random" : d.seed).append(' ').append(d.countdown);
+		if (d.map != null) c.append(' ').append(d.map);
+		run(p, c.toString());
+		if (!d.bot() || Battlefields.views().stream().noneMatch(v -> v.name().equals(d.name))) return;
+		botCommands(p, d, null);
+	}
+
+	/** The bots' settings as modify commands (only what differs from {@code was}, or everything). */
+	private static void botCommands(ServerPlayer p, Draft d, Draft was) {
+		String base = "battlefield modify " + d.name + " ";
+		if (was == null || was.bots.size() != d.bots.size()) runQuiet(p, base + "bots " + d.bots.size());
+		for (int i = 0; i < d.bots.size(); i++) {
+			BotDraft b = d.bots.get(i), o = was != null && i < was.bots.size() ? was.bots.get(i) : null;
+			if (o == null || o.level != b.level) runQuiet(p, base + "bot " + (i + 1) + " level " + b.level);
+			if (o == null || !java.util.Objects.equals(o.persona, b.persona)) runQuiet(p, base + "bot " + (i + 1) + " persona " + (b.persona == null ? "none" : b.persona));
+			if (o == null || !o.target.equals(b.target)) runQuiet(p, base + "bot " + (i + 1) + " target " + b.target);
+		}
+	}
+
+	/** Changing an arena: only what changed, as /battlefield modify commands; one message at the end. */
+	private static void apply(ServerPlayer p, Draft d) {
+		Battlefields.View v = d.edit;
+		if (!v.phase().equals("WAITING")) {
+			p.sendSystemMessage(Component.translatable("battlefield.practicekit.busy"));
+			return;
+		}
+		Draft was = draftOf(v);
+		String base = "battlefield modify " + d.name + " ";
+		if (d.rounds != was.rounds || d.wins != was.wins) runQuiet(p, base + d.rounds + " " + Math.min(d.wins, d.rounds));
+		if (d.custom != was.custom) runQuiet(p, base + "customkit " + d.custom);
+		if (d.countdown != was.countdown) runQuiet(p, base + "countdown " + d.countdown);
+		if (d.bot()) botCommands(p, d, was);
+		if (d.map != null && !d.map.equals(was.map)) runQuiet(p, base + "map " + d.map);
+		if (d.seed != null) runQuiet(p, base + "seed " + d.seed);
+		p.sendSystemMessage(Component.literal("[PracticeKit] 대결장 '" + d.name + "' 설정을 적용했습니다.").withStyle(ChatFormatting.GREEN));
+		for (String line : summary(d)) p.sendSystemMessage(Component.literal("  " + line).withStyle(ChatFormatting.GRAY));
 	}
 }

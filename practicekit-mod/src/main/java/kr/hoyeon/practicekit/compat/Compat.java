@@ -21,4 +21,9 @@ public final class Compat {
 	public static void markVelocityChanged(Entity e) {
 		e.hurtMarked = true;
 	}
+
+	/** A chorus-fruit style teleport to (about) this spot; false when there is nowhere safe to stand. */
+	public static boolean randomTeleport(LivingEntity e, double x, double y, double z) {
+		return e.randomTeleport(x, y, z, true);
+	}
 }

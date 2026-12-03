@@ -9,6 +9,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import kr.hoyeon.practicekit.PracticeKit;
 import kr.hoyeon.practicekit.bot.BotSettings;
 import kr.hoyeon.practicekit.bot.Persona;
+import kr.hoyeon.practicekit.bot.BotTargets;
 import kr.hoyeon.practicekit.bot.Kits;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -78,7 +79,45 @@ public final class BattlefieldCommands {
 					.then(Commands.literal("seed")
 						.then(Commands.argument("seed", StringArgumentType.word())
 							.suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("random"), b))
-							.executes(ctx -> modify(ctx, "seed", StringArgumentType.getString(ctx, "seed")))))))
+							.executes(ctx -> modify(ctx, "seed", StringArgumentType.getString(ctx, "seed")))))
+					// 1.18: seconds before a round starts
+					.then(Commands.literal("countdown")
+						.then(Commands.argument("seconds", IntegerArgumentType.integer(0, 60))
+							.executes(ctx -> modify(ctx, "countdown", null))))
+					// 1.18: several bots, each with its own kit, level, character and target
+					.then(Commands.literal("bots")
+						.then(Commands.argument("count", IntegerArgumentType.integer(1, Battlefield.MAX_BOTS))
+							.executes(ctx -> modify(ctx, "bots", null))))
+					.then(Commands.literal("target")
+						.then(Commands.argument("spec", StringArgumentType.word())
+							.suggests((c, b) -> SharedSuggestionProvider.suggest(BotTargets.suggestions(c.getSource().getServer()), b))
+							.executes(ctx -> modify(ctx, "target", StringArgumentType.getString(ctx, "spec")))))
+					.then(Commands.literal("kit")
+						.then(Commands.argument("kit", StringArgumentType.word())
+							.suggests((c, b) -> SharedSuggestionProvider.suggest(kitChoices(), b))
+							.executes(ctx -> modify(ctx, "kit", StringArgumentType.getString(ctx, "kit")))))
+					.then(Commands.literal("bot")
+						.then(Commands.argument("index", IntegerArgumentType.integer(1, Battlefield.MAX_BOTS))
+							.then(Commands.literal("kit")
+								.then(Commands.argument("value", StringArgumentType.word())
+									.suggests((c, b) -> SharedSuggestionProvider.suggest(kitChoices(), b))
+									.executes(ctx -> modify(ctx, "bot.kit", StringArgumentType.getString(ctx, "value")))))
+							.then(Commands.literal("level")
+								.then(Commands.argument("value", StringArgumentType.word())
+									.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
+									.executes(ctx -> modify(ctx, "bot.level", StringArgumentType.getString(ctx, "value")))))
+							.then(Commands.literal("persona")
+								.then(Commands.argument("value", StringArgumentType.word())
+									.suggests((c, b) -> {
+										List<String> n = new ArrayList<>(Persona.names());
+										n.add("none");
+										return SharedSuggestionProvider.suggest(n, b);
+									})
+									.executes(ctx -> modify(ctx, "bot.persona", StringArgumentType.getString(ctx, "value")))))
+							.then(Commands.literal("target")
+								.then(Commands.argument("value", StringArgumentType.word())
+									.suggests((c, b) -> SharedSuggestionProvider.suggest(BotTargets.suggestions(c.getSource().getServer()), b))
+									.executes(ctx -> modify(ctx, "bot.target", StringArgumentType.getString(ctx, "value")))))))))
 			.then(Commands.literal("join")
 				// gone from the command list (and refused) while the player has already joined an arena
 				.requires(src -> !(src.getEntity() instanceof ServerPlayer p) || !Battlefields.isJoined(p))
@@ -124,7 +163,16 @@ public final class BattlefieldCommands {
 							.then(Commands.argument("seed", StringArgumentType.word())
 								.suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("random"), b))
 								.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
-									BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel"))))))));
+									BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel")))
+								// 1.18: seconds of countdown before each round (default 5)
+								.then(Commands.argument("countdown", IntegerArgumentType.integer(0, 60))
+									.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
+										BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel")))
+									// 1.18: the map to start with (instead of the kit's default)
+									.then(Commands.argument("map", StringArgumentType.word())
+										.suggests((c, b) -> SharedSuggestionProvider.suggest(Wilds.allNames(), b))
+										.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
+											BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel"))))))))));
 	}
 
 	/**
@@ -147,6 +195,31 @@ public final class BattlefieldCommands {
 		} catch (IllegalArgumentException e) {
 			return null;
 		}
+	}
+
+	/** The "countdown" argument of /battlefield new, or 5. */
+	private static int countdownArg(CommandContext<CommandSourceStack> ctx) {
+		try {
+			return IntegerArgumentType.getInteger(ctx, "countdown");
+		} catch (IllegalArgumentException e) {
+			return 5;
+		}
+	}
+
+	/** The "map" argument of /battlefield new, or null. */
+	private static String mapArg(CommandContext<CommandSourceStack> ctx) {
+		try {
+			return StringArgumentType.getString(ctx, "map").toLowerCase(Locale.ROOT);
+		} catch (IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	/** Kits a bot of an arena can be given: "default" (the arena's own) or any built-in kit. */
+	private static List<String> kitChoices() {
+		List<String> n = new ArrayList<>(List.of("default"));
+		n.addAll(Kits.DESCRIPTIONS.keySet());
+		return n;
 	}
 
 	/** The "as <Name>" argument, or null when the command had none. */
@@ -245,8 +318,13 @@ public final class BattlefieldCommands {
 			return 0;
 		}
 		String seedText = seedArg(ctx);
+		String map = mapArg(ctx);
+		if (map != null && !Wilds.allNames().contains(map)) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.unknown_map", map, String.join(", ", Wilds.allNames())));
+			return 0;
+		}
 		Battlefield bf = Battlefields.create(name, type, owner, opponent, botLevel, rounds, wins, customKits, persona != null ? persona.id() : null,
-			seedText != null ? parseSeed(seedText) : null);
+			seedText != null ? parseSeed(seedText) : null, map, countdownArg(ctx));
 		src.sendSuccess(() -> Component.translatable("battlefield.practicekit.created", bf.name, type, bf.opponentLabel(),
 			rules(bf), mapLabel(bf), bf.name), false);
 		if (opponent != null) {
@@ -270,6 +348,71 @@ public final class BattlefieldCommands {
 		if (wins > rounds) {
 			src.sendFailure(Component.translatable("battlefield.practicekit.bad_rounds", rounds, wins));
 			return false;
+		}
+		return true;
+	}
+
+	/** The bot-battle settings of /battlefield modify (1.18). False (with a message) when the value is wrong. */
+	private static boolean modifyBots(CommandSourceStack src, CommandContext<CommandSourceStack> ctx, Battlefield bf, String what, String value) {
+		List<Battlefield.BotSpec> specs = bf.specs();
+		if (what.equals("bots")) {
+			bf.setBotCount(IntegerArgumentType.getInteger(ctx, "count"));
+			return true;
+		}
+		if (what.equals("target") || what.equals("bot.target")) {
+			if (!BotTargets.validSpec(value)) {
+				src.sendFailure(Component.translatable("command.practicekit.target.invalid", value, String.join(", ", BotTargets.MODES)));
+				return false;
+			}
+		}
+		if (what.equals("target")) {
+			for (Battlefield.BotSpec b : specs) b.target = BotTargets.normalize(value);
+			return true;
+		}
+		if (what.equals("kit") || what.equals("bot.kit")) {
+			String k = value.toLowerCase(Locale.ROOT);
+			if (!k.equals("default") && !Kits.exists(k)) {
+				src.sendFailure(Component.translatable("battlefield.practicekit.unknown_type", value, String.join(", ", Kits.DESCRIPTIONS.keySet())));
+				return false;
+			}
+			value = k.equals("default") ? null : Kits.canonical(k);
+		}
+		if (what.equals("kit")) {
+			for (Battlefield.BotSpec b : specs) b.kit = value; // one kit for every bot
+			return true;
+		}
+		int i = IntegerArgumentType.getInteger(ctx, "index") - 1;
+		if (i >= specs.size()) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.no_bot", i + 1, specs.size()));
+			return false;
+		}
+		Battlefield.BotSpec b = specs.get(i);
+		switch (what) {
+			case "bot.kit" -> b.kit = value;
+			case "bot.level" -> {
+				int lv = BotSettings.parseLevel(value);
+				if (lv < 0) {
+					src.sendFailure(Component.translatable("command.practicekit.unknown_level", value));
+					return false;
+				}
+				b.level = lv;
+			}
+			case "bot.persona" -> {
+				if (value.equalsIgnoreCase("none")) {
+					b.persona = null;
+				} else {
+					Persona.P p = Persona.find(value);
+					if (p == null) {
+						src.sendFailure(Component.translatable("command.practicekit.unknown_persona", value, String.join(", ", Persona.names())));
+						return false;
+					}
+					b.persona = p.id();
+				}
+			}
+			case "bot.target" -> b.target = BotTargets.normalize(value);
+			default -> {
+				return false;
+			}
 		}
 		return true;
 	}
@@ -311,6 +454,15 @@ public final class BattlefieldCommands {
 					return 0;
 				}
 				bf.botLevel = lv;
+				for (Battlefield.BotSpec b : bf.specs()) b.level = lv; // every bot
+			}
+			case "countdown" -> bf.countdown = IntegerArgumentType.getInteger(ctx, "seconds");
+			case "bots", "target", "kit", "bot.kit", "bot.level", "bot.persona", "bot.target" -> {
+				if (!bf.isBotBattle()) {
+					src.sendFailure(Component.translatable("battlefield.practicekit.not_bot"));
+					return 0;
+				}
+				if (!modifyBots(src, ctx, bf, what, value)) return 0;
 			}
 			case "seed" -> {
 				long sd = parseSeed(value);

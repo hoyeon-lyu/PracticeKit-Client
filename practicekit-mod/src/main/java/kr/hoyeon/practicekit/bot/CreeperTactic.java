@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.compat.Compat;
 import kr.hoyeon.practicekit.bot.nav.Nav;
 import kr.hoyeon.practicekit.bot.nav.Walker;
@@ -32,16 +33,24 @@ final class CreeperTactic implements Tactic {
 	private int launchTicks;
 	private int tntCooldown, draw;
 	private net.minecraft.world.entity.item.PrimedTnt myTnt;
+	private boolean pearledOut;
 
 	public void reset() {
 	}
 
-	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (cooldown > 0) cooldown--;
 		if (tntCooldown > 0) tntCooldown--;
 		mine.removeIf(c -> c.isRemoved() || !c.isAlive());
 		// 1.15.1: our own TNT goes off quickly (2 s since 1.15.2) - get clear at once (no reaction time: we lit it)
 		if (myTnt != null && myTnt.isRemoved()) myTnt = null;
+		// 1.18 "TNT, then pearl out" (creeper guides): the fuse is short and the way out is blocked - pearl clear
+		if (myTnt != null && !pearledOut && s.level >= 600 && self.distanceTo(myTnt) < 3.6 && myTnt.getFuse() < Kits.LIT_TNT_FUSE - 8
+			&& (self.horizontalCollision || self.distanceTo(myTnt) < 2.5) && b.pearlAway(level, self, s, t)) {
+			pearledOut = true;
+			b.stats.inc("tnt_pearl_out");
+			return true;
+		}
 		if (myTnt != null && self.distanceTo(myTnt) < 6.5) {
 			Walker.steer(self, self.position().subtract(myTnt.position()).multiply(1, 0, 1), 1F);
 			self.setSprinting(true);
@@ -58,6 +67,31 @@ final class CreeperTactic implements Tactic {
 				return true;
 			} else {
 				b.lookAt(self, s, launch.position().add(0, 0.8, 0), 0F, 0F);
+				return true;
+			}
+		}
+		// 1.18 "TNT right before the creeper blows" (creeper guides): lit TNT on our side of our own creeper next to
+		// them - the creeper's blast throws the TNT onto them (a second blast they can't walk out of in time)
+		if (s.level >= 650 && tntCooldown <= 0 && BotInventory.count(s.inventory, Kits::isLitTnt) > 0) {
+			for (var c : mine) {
+				if (!c.isIgnited() || c.tickCount < 18 || c.tickCount > 26 || c.distanceTo(t) > 2.6) continue;
+				Vec3 back = self.position().subtract(c.position()).multiply(1, 0, 1);
+				if (back.lengthSqr() < 1e-4) continue;
+				BlockPos spot = BlockPos.containing(c.position().add(back.normalize().scale(1.1)));
+				Vec3 at = Vec3.atBottomCenterOf(spot);
+				if (at.distanceTo(self.position()) < 2.8 || self.getEyePosition().distanceTo(at) > 4.8) continue;
+				if (!level.getBlockState(spot).canBeReplaced() || !Nav.solid(level, spot.below())) continue;
+				if (BotInventory.remove(s.inventory, Kits::isLitTnt, 1) != 1) break;
+				var tnt = new net.minecraft.world.entity.item.PrimedTnt(level, at.x, spot.getY(), at.z, self);
+				tnt.setFuse(Kits.LIT_TNT_FUSE);
+				myTnt = tnt;
+				pearledOut = false;
+				level.addFreshEntity(tnt);
+				level.playSound(null, tnt.getX(), tnt.getY(), tnt.getZ(), SoundEvents.TNT_PRIMED, SoundSource.BLOCKS, 1F, 1F);
+				b.lookAt(self, s, at, 0F, 0F);
+				Compat.swing(self, InteractionHand.MAIN_HAND);
+				b.stats.inc("tnt_before_creeper");
+				tntCooldown = 100 - Math.round(40 * s.utility);
 				return true;
 			}
 		}
@@ -131,7 +165,7 @@ final class CreeperTactic implements Tactic {
 	 * in, or right beside it when it is cornered against a wall; the brain's TNT dodge takes the bot out of the
 	 * blast afterwards.
 	 */
-	private boolean placeTnt(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean placeTnt(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		// 1.15.1: a short fuse - only from 3 blocks or more, so there is time to get out of the blast
 		if (tntCooldown > 0 || b.actionCooldown > 0 || dist > 4.6 || dist < 3.0 || s.utility < 0.4F) return false;
 		if (BotInventory.count(s.inventory, Kits::isLitTnt) == 0) return false;
@@ -160,6 +194,7 @@ final class CreeperTactic implements Tactic {
 			var tnt = new net.minecraft.world.entity.item.PrimedTnt(level, c.x, spot.getY(), c.z, self);
 			tnt.setFuse(Kits.LIT_TNT_FUSE);
 			myTnt = tnt;
+			pearledOut = false;
 			level.addFreshEntity(tnt);
 			level.playSound(null, tnt.getX(), tnt.getY(), tnt.getZ(), SoundEvents.TNT_PRIMED, SoundSource.BLOCKS, 1F, 1F);
 			b.lookAt(self, s, c, 0F, 0F);
@@ -173,7 +208,7 @@ final class CreeperTactic implements Tactic {
 	}
 
 	/** A sword hit on a creeper, facing the target so the knockback sends it their way. */
-	private static boolean smack(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, net.minecraft.world.entity.monster.Creeper c, Player t) {
+	private static boolean smack(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, net.minecraft.world.entity.monster.Creeper c, LivingEntity t) {
 		if (self.distanceTo(c) > s.reach + 0.8 || !self.hasLineOfSight(c)) return false;
 		float yaw = Walker.yawTo(self.position(), t.position());
 		BotBrain.face(self, yaw, 180F);

@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.entity.player.Player;
@@ -48,11 +49,11 @@ public final class Learner {
 		return TABLES.computeIfAbsent(style, k -> new float[STATES][ACTIONS]);
 	}
 
-	static int state(Mannequin self, Player t, double reach) {
+	static int state(Mannequin self, LivingEntity t, double reach) {
 		int d = reach < 2.5 ? 0 : reach < 3.5 ? 1 : reach < 5 ? 2 : reach < 9 ? 3 : 4;
 		int me = band(self.getHealth() + self.getAbsorptionAmount(), self.getMaxHealth());
 		int them = band(t.getHealth() + t.getAbsorptionAmount(), t.getMaxHealth());
-		int charged = t.getAttackStrengthScale(0F) > 0.9F ? 1 : 0;
+		int charged = BotBrain.chargeOf(t) > 0.9F ? 1 : 0;
 		int blocking = t.isBlocking() ? 1 : 0;
 		return (((d * 3 + me) * 3 + them) * 2 + charged) * 2 + blocking;
 	}
@@ -182,7 +183,7 @@ public final class Learner {
 		Stance action = Stance.MECH;
 		float targetHp, selfHp;
 		int timer;
-		Player target;
+		LivingEntity target;
 
 		void reset() {
 			state = -1;

@@ -26,6 +26,45 @@ public final class Battlefield {
 
 	enum Phase { WAITING, COUNTDOWN, FIGHT, ENDING }
 
+	/** 1.18: one bot of a bot battle. kit null: the arena's own kit. */
+	static final class BotSpec {
+		@Nullable String kit;
+		int level;
+		@Nullable String persona;
+		String target = "this";
+
+		BotSpec(@Nullable String kit, int level, @Nullable String persona, String target) {
+			this.kit = kit;
+			this.level = level;
+			this.persona = persona;
+			this.target = target;
+		}
+
+		BotSpec copy() {
+			return new BotSpec(kit, level, persona, target);
+		}
+
+		CompoundTag save() {
+			CompoundTag t = new CompoundTag();
+			if (kit != null) t.putString("Kit", kit);
+			t.putInt("Level", level);
+			if (persona != null) t.putString("Persona", persona);
+			t.putString("Target", target);
+			return t;
+		}
+
+		static BotSpec load(CompoundTag t) {
+			String k = t.getStringOr("Kit", ""), p = t.getStringOr("Persona", "");
+			return new BotSpec(k.isEmpty() ? null : k, t.getIntOr("Level", 500), p.isEmpty() ? null : p, t.getStringOr("Target", "this"));
+		}
+	}
+
+	/** 1.18: the bots of a bot battle (at least one, at most MAX_BOTS). */
+	static final int MAX_BOTS = 10;
+	final List<BotSpec> botSpecs = new java.util.ArrayList<>();
+	/** 1.18: seconds of countdown before a round starts (default 5). */
+	int countdown = 5;
+
 	final String name;
 	final String type;            // a built-in kit id: decides the arena size and the kit everyone gets
 	final UUID owner;
@@ -57,10 +96,11 @@ public final class Battlefield {
 	final Set<UUID> joined = new LinkedHashSet<>(); // players who ran /battlefield join and are waiting or fighting
 	Phase phase = Phase.WAITING;
 	int timer;                    // countdown / ending ticks left
-	@Nullable Mannequin bot;
+	/** 1.18: the bots of the running round (a bot battle may have several). */
+	final List<Mannequin> bots = new java.util.ArrayList<>();
 	@Nullable String result;      // shown when the match ends
 	int roundNo, ownerRounds, opponentRounds; // the series in progress
-	@Nullable ResolvableProfile botSkin; // kept for every round of a series
+	final Map<Integer, ResolvableProfile> botSkins = new HashMap<>(); // kept for every round of a series
 	boolean seriesOver;           // the round that just ended also ended the series
 	Set<Long> forced = new java.util.HashSet<>(), spawnChunks = new java.util.HashSet<>(); // natural maps: chunks kept loaded
 	@Nullable Boolean seriesOwnerTakes; // who took the series that just ended (null = a draw)
@@ -95,8 +135,9 @@ public final class Battlefield {
 		return (float) (Mth.atan2(to.z - from.z, to.x - from.x) * Mth.RAD_TO_DEG) - 90F;
 	}
 
-	/** The built arena (only for the built maps). */
-	Arena arena() {
+	/** The built map (only for the built arenas and the round maps). */
+	Layout arena() {
+		if (Ring.is(map)) return Ring.of(map, type, seed);
 		Arena.Theme t = Arena.Theme.byName(map);
 		return Arena.of(type, t != null ? t : Arena.defaultTheme(type, name), seed);
 	}
@@ -106,13 +147,30 @@ public final class Battlefield {
 		return rounds == 1 ? "1" : rounds + "/" + winsNeeded;
 	}
 
-	/** "Bot Lv50" or the opponent's player name. */
+	/** "Bot Lv50", "Bot x3 Lv500" or the opponent's player name. */
 	String opponentLabel() {
 		if (opponent == null) {
-			kr.hoyeon.practicekit.bot.Persona.P p = kr.hoyeon.practicekit.bot.Persona.find(persona);
-			return (p != null ? p.name() + " " : "Bot ") + "Lv" + botLevel;
+			List<BotSpec> sp = specs();
+			if (sp.size() > 1) return "Bot x" + sp.size() + " Lv" + sp.get(0).level;
+			kr.hoyeon.practicekit.bot.Persona.P p = kr.hoyeon.practicekit.bot.Persona.find(sp.get(0).persona);
+			return (p != null ? p.name() + " " : "Bot ") + "Lv" + sp.get(0).level;
 		}
 		return opponentName;
+	}
+
+	/** The bots of a bot battle (an arena from before 1.18 has one, from botLevel and persona). */
+	/** 1.18: n bots; new ones copy the last one. */
+	void setBotCount(int n) {
+		List<BotSpec> sp = specs();
+		n = Math.max(1, Math.min(MAX_BOTS, n));
+		while (sp.size() < n) sp.add(sp.get(sp.size() - 1).copy());
+		while (sp.size() > n) sp.remove(sp.size() - 1);
+		botSkins.keySet().removeIf(k -> k >= sp.size());
+	}
+
+	List<BotSpec> specs() {
+		if (botSpecs.isEmpty()) botSpecs.add(new BotSpec(null, botLevel, persona, "this"));
+		return botSpecs;
 	}
 
 	boolean isBotBattle() {
@@ -159,6 +217,10 @@ public final class Battlefield {
 		t.putInt("DimGen", dimGen);
 		if (spawnA != null) t.putLong("SpawnA", spawnA.asLong());
 		if (spawnB != null) t.putLong("SpawnB", spawnB.asLong());
+		net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+		for (BotSpec b : botSpecs) list.add(b.save());
+		t.put("Bots", list);
+		t.putInt("Countdown", countdown);
 		return t;
 	}
 
@@ -181,6 +243,10 @@ public final class Battlefield {
 			bf.rounds = Math.max(1, t.getIntOr("Rounds", 1));
 			bf.winsNeeded = Math.max(1, Math.min(bf.rounds, t.getIntOr("WinsNeeded", 1)));
 			bf.customKits = t.getBooleanOr("CustomKits", true);
+			bf.countdown = Math.max(0, Math.min(60, t.getIntOr("Countdown", 5)));
+			for (net.minecraft.nbt.Tag e : t.getListOrEmpty("Bots")) {
+				if (e instanceof CompoundTag c && bf.botSpecs.size() < MAX_BOTS) bf.botSpecs.add(BotSpec.load(c));
+			}
 			String map = t.getStringOr("Map", "");
 			bf.seed = t.getLongOr("Seed", bf.seed);
 			bf.borderX = t.getDoubleOr("BorderX", 0);
@@ -201,7 +267,7 @@ public final class Battlefield {
 				bf.map = now;
 				bf.needsNewWorld = bf.natural();
 			} else {
-				if (Wilds.isNatural(map) || Arena.BUILT.contains(map)) bf.map = map;
+				if (Wilds.isNatural(map) || Arena.BUILT.contains(map) || Ring.is(map)) bf.map = map;
 				if (t.contains("SpawnA")) bf.spawnA = BlockPos.of(t.getLongOr("SpawnA", 0));
 				if (t.contains("SpawnB")) bf.spawnB = BlockPos.of(t.getLongOr("SpawnB", 0));
 			}

@@ -68,9 +68,8 @@ public final class Battlefields {
 	static final String NAMESPACE = "practicekit";
 	private static final String DIM_PREFIX = "bf_";
 	static final String BOT_TAG = "practicekit.battlefield_bot";
-	static final int MAX_PER_OWNER = 5;
+	public static final int MAX_PER_OWNER = 15; // 1.18: was 5
 	static final int MAX_TOTAL = 32;
-	private static final int COUNTDOWN_TICKS = 60;
 	private static final int ENDING_TICKS = 60;
 
 	private static final Map<String, Battlefield> ALL = new TreeMap<>();
@@ -122,7 +121,8 @@ public final class Battlefields {
 
 	/** What the menus (/pk) show of an arena: read-only. */
 	public record View(String name, String type, UUID owner, String ownerName, @Nullable UUID opponent, String opponentLabel, int botLevel,
-		@Nullable String persona, int rounds, int wins, boolean customKits, String map, String phase, int joined, int ownerWins, int opponentWins) {
+		@Nullable String persona, int rounds, int wins, boolean customKits, String map, String phase, int joined, int ownerWins, int opponentWins,
+		int bots, int countdown, List<String> botLines) {
 		public boolean botBattle() {
 			return opponent == null;
 		}
@@ -135,8 +135,15 @@ public final class Battlefields {
 	public static java.util.List<View> views() {
 		java.util.List<View> out = new java.util.ArrayList<>();
 		for (Battlefield bf : ALL.values()) {
+			List<String> lines = new java.util.ArrayList<>();
+			if (bf.isBotBattle()) {
+				for (Battlefield.BotSpec b : bf.specs()) {
+					lines.add((b.kit != null ? b.kit : bf.type) + "|" + b.level + "|" + (b.persona != null ? b.persona : "") + "|" + b.target);
+				}
+			}
 			out.add(new View(bf.name, bf.type, bf.owner, bf.ownerName, bf.opponent, bf.opponentLabel(), bf.botLevel, bf.persona, bf.rounds,
-				bf.winsNeeded, bf.customKits, bf.map, bf.phase.name(), bf.joined.size(), bf.ownerWins, bf.opponentWins));
+				bf.winsNeeded, bf.customKits, bf.map, bf.phase.name(), bf.joined.size(), bf.ownerWins, bf.opponentWins,
+				bf.isBotBattle() ? bf.specs().size() : 0, bf.countdown, lines));
 		}
 		return out;
 	}
@@ -265,7 +272,8 @@ public final class Battlefields {
 	}
 
 	static Battlefield create(String name, String type, ServerPlayer owner, @Nullable ServerPlayer opponent, int botLevel,
-							  int rounds, int winsNeeded, boolean customKits, @Nullable String persona, @Nullable Long seed) {
+							  int rounds, int winsNeeded, boolean customKits, @Nullable String persona, @Nullable Long seed,
+							  @Nullable String map, int countdown) {
 		Battlefield bf = new Battlefield(name, type, owner.getUUID(), owner.getName().getString(),
 			opponent == null ? null : opponent.getUUID(), opponent == null ? "bot" : opponent.getName().getString(), botLevel);
 		bf.persona = persona;
@@ -273,6 +281,8 @@ public final class Battlefields {
 		bf.rounds = rounds;
 		bf.winsNeeded = winsNeeded;
 		bf.customKits = customKits;
+		if (map != null) bf.map = map;
+		bf.countdown = countdown;
 		ServerLevel level = openLevel(bf);
 		prepare(bf, level);
 		ALL.put(name, bf);
@@ -399,7 +409,7 @@ public final class Battlefields {
 			}
 		}
 		bf.roundNo = 0;
-		bf.botSkin = null; // a new series picks a new skin
+		bf.botSkins.clear(); // a new series picks new skins
 		bf.ownerRounds = 0;
 		bf.opponentRounds = 0;
 		for (ServerPlayer p : players) refreshCommands(p);
@@ -436,7 +446,7 @@ public final class Battlefields {
 			}
 			clearEntities(level);
 		} else {
-			Arena arena = bf.arena();
+			Layout arena = bf.arena();
 			arena.forceLoad(level, true); // the whole arena stays loaded: a bot far from the player must not unload
 			clearEntities(level);
 			changed = arena.build(level);
@@ -455,10 +465,17 @@ public final class Battlefields {
 			p.totalExperience = 0;
 			if (!giveKit(bf, level, p)) return;
 		}
-		if (bf.bot != null) bf.bot.discard();
-		bf.bot = bf.isBotBattle() ? spawnBot(bf, level) : null;
+		discardBots(bf);
+		if (bf.isBotBattle()) {
+			List<Battlefield.BotSpec> specs = bf.specs();
+			java.util.Set<String> taken = new java.util.HashSet<>();
+			for (int i = 0; i < specs.size(); i++) {
+				Mannequin b = spawnBot(bf, level, i, specs.size(), taken);
+				if (b != null) bf.bots.add(b);
+			}
+		}
 		bf.phase = Battlefield.Phase.COUNTDOWN;
-		bf.timer = COUNTDOWN_TICKS;
+		bf.timer = bf.countdown * 20; // 1.18: set per arena (default 5 s)
 		bf.result = null;
 		Component round = Component.translatable("battlefield.practicekit.round", bf.roundNo, bf.ownerName, bf.ownerRounds,
 			bf.opponentRounds, bf.opponentLabel(), bf.rounds, bf.winsNeeded);
@@ -502,34 +519,51 @@ public final class Battlefields {
 		p.getFoodData().setSaturation(5F);
 	}
 
-	private static Mannequin spawnBot(Battlefield bf, ServerLevel level) {
+	private static void discardBots(Battlefield bf) {
+		for (Mannequin b : bf.bots) b.discard();
+		bf.bots.clear();
+	}
+
+	/**
+	 * Bot i of n (1.18: a bot battle may have up to 10, each with its own kit, level, character and target), side by
+	 * side on the far spawn, 1.6 blocks apart.
+	 */
+	private static Mannequin spawnBot(Battlefield bf, ServerLevel level, int i, int n, java.util.Set<String> taken) {
+		Battlefield.BotSpec spec = bf.specs().get(i);
 		Mannequin bot = EntityTypes.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
 		if (bot == null) return null;
 		Vec3 at = bf.spawn(1);
-		bot.snapTo(at.x, at.y, at.z, bf.spawnYaw(1), 0F);
-		bot.setYHeadRot(bf.spawnYaw(1));
-		bot.setYBodyRot(bf.spawnYaw(1));
-		BotSettings s = BotSettings.forLevel(bf.botLevel);
-		// 1.9: the bot always fights with the built-in kit of the type the battlefield was made with
-		// (/battlefield new <name> <type> ...), whatever kit the player brought
-		Kits.apply(level, bot, s, bf.type);
-		kr.hoyeon.practicekit.bot.Persona.P persona = kr.hoyeon.practicekit.bot.Persona.find(bf.persona);
+		float yaw = bf.spawnYaw(1);
+		Vec3 side = new Vec3(Mth.cos(yaw * Mth.DEG_TO_RAD), 0, Mth.sin(yaw * Mth.DEG_TO_RAD));
+		at = at.add(side.scale((i - (n - 1) / 2.0) * 1.6));
+		bot.snapTo(at.x, at.y, at.z, yaw, 0F);
+		bot.setYHeadRot(yaw);
+		bot.setYBodyRot(yaw);
+		BotSettings s = BotSettings.forLevel(spec.level);
+		// the arena's kit unless this bot was given its own (built-in) kit
+		String kit = spec.kit != null && Kits.exists(spec.kit) ? spec.kit : bf.type;
+		Kits.apply(level, bot, s, kit);
+		kr.hoyeon.practicekit.bot.Persona.P persona = kr.hoyeon.practicekit.bot.Persona.find(spec.persona);
 		if (persona != null) s.setPersona(persona.id()); // "as <Name>": an Unstable SMP character
 		s.followRange = 4096F; // the whole battlefield is the fight: never wander off to farm a tracker
 		s.enabled = false;     // frozen until the countdown ends
+		s.owner = bf.owner;    // "this" = the arena's owner
+		s.targetMode = spec.target;
+		s.name = kr.hoyeon.practicekit.bot.BotTargets.freeName(level.getServer(), persona != null ? persona.name() : "Bot", taken);
+		taken.add(s.name.toLowerCase(java.util.Locale.ROOT));
 		((PracticeBotHolder) bot).practicekit$setSettings(s);
-		bot.setCustomName(Component.literal((persona != null ? persona.name() : "PvP Bot") + " [Lv" + bf.botLevel + " " + bf.type + "]"));
+		bot.setCustomName(Component.literal(s.name + " [Lv" + spec.level + " " + kit + "]"));
 		bot.setCustomNameVisible(true);
 		bot.addTag(BOT_TAG);
 		level.addFreshEntity(bot);
 		if (persona != null) {
 			Skins.set(bot, Skins.bundled(persona.name())); // the character's own skin, shipped with the mod
-		} else if (bf.botSkin != null) {
-			Skins.set(bot, bf.botSkin); // 1.9: the same face for every round of the series
+		} else if (bf.botSkins.containsKey(i)) {
+			Skins.set(bot, bf.botSkins.get(i)); // 1.9: the same face for every round of the series
 		} else {
 			MinecraftServer s0 = level.getServer();
 			Skins.apply(s0, s0.createCommandSourceStack().withSuppressedOutput(), List.of(bot), null);
-			bf.botSkin = bot.get(net.minecraft.core.component.DataComponents.PROFILE);
+			bf.botSkins.put(i, bot.get(net.minecraft.core.component.DataComponents.PROFILE));
 		}
 		return bot;
 	}
@@ -610,10 +644,7 @@ public final class Battlefields {
 			title = null;
 			bf.seriesOwnerTakes = ownerTakes;
 		}
-		if (bf.bot != null) {
-			bf.bot.discard();
-			bf.bot = null;
-		}
+		discardBots(bf);
 		ServerLevel level = level(bf);
 		int i = 0;
 		for (UUID id : bf.participants()) {
@@ -664,10 +695,7 @@ public final class Battlefields {
 				}
 			}
 		}
-		if (bf.bot != null) {
-			bf.bot.discard();
-			bf.bot = null;
-		}
+		discardBots(bf);
 		ServerLevel level = level(bf);
 		if (level != null) {
 			clearEntities(level);
@@ -788,13 +816,15 @@ public final class Battlefields {
 				lose(bf, gone, online(gone) == null ? "battlefield.practicekit.reason.disconnect" : "battlefield.practicekit.reason.left", true);
 				return;
 			}
-			if (bf.natural() && bf.bot != null && bf.bot.tickCount % 20 == 0) {
-				// a natural world is too big to keep loaded: the chunks round the bot (players load their own)
-				forceAround(bf, level, bf.bot.position());
+			bf.bots.removeIf(net.minecraft.world.entity.Entity::isRemoved);
+			if (bf.natural() && !bf.bots.isEmpty() && level.getGameTime() % 20 == 0) {
+				// a natural world is too big to keep loaded: the chunks round the bots (players load their own)
+				forceAround(bf, level, bf.bots.stream().map(net.minecraft.world.entity.Entity::position).toArray(Vec3[]::new));
 			}
+			if (bf.phase == Battlefield.Phase.FIGHT && Ring.is(bf.map) && bf.arena() instanceof Ring ring) ring.pushProjectiles(level);
 			if (bf.phase == Battlefield.Phase.FIGHT) keepInside(bf, level);
 			if (bf.phase == Battlefield.Phase.COUNTDOWN) countdown(bf, level);
-			else if (bf.isBotBattle() && (bf.bot == null || bf.bot.isRemoved())) {
+			else if (bf.isBotBattle() && bf.bots.isEmpty()) {
 				end(bf, bf.owner, Component.translatable("battlefield.practicekit.reason.bot_gone"), false);
 			}
 		}
@@ -811,7 +841,7 @@ public final class Battlefields {
 			ServerPlayer p = online(id);
 			if (p != null) who.add(p);
 		}
-		if (bf.bot != null && !bf.bot.isRemoved()) who.add(bf.bot);
+		for (Mannequin b : bf.bots) if (!b.isRemoved()) who.add(b);
 		for (net.minecraft.world.entity.LivingEntity e : who) {
 			if (!e.isAlive()) continue;
 			boolean inside = inside(bf, level, e);
@@ -820,7 +850,7 @@ public final class Battlefields {
 				continue;
 			}
 			Vec3 back = bf.lastInside.get(e.getUUID());
-			if (back == null) back = bf.spawn(e == bf.bot ? 1 : Math.max(0, bf.participants().indexOf(e.getUUID())));
+			if (back == null) back = bf.spawn(bf.bots.contains(e) ? 1 : Math.max(0, bf.participants().indexOf(e.getUUID())));
 			e.setDeltaMovement(Vec3.ZERO);
 			e.resetFallDistance();
 			if (e instanceof ServerPlayer p) {
@@ -838,11 +868,7 @@ public final class Battlefields {
 		if (bf.natural()) {
 			return level.getWorldBorder().isWithinBounds(e.getBoundingBox()) && e.getY() > level.getMinY();
 		}
-		Arena a = bf.arena();
-		// the ground inside the wall is blocks -half..half (x from -half to half + 1); the wall stands right outside
-		double lim = a.half() + 0.5 - e.getBbWidth() / 2 + 0.05;
-		return Math.abs(e.getX() - 0.5) <= lim && Math.abs(e.getZ() - 0.5) <= lim
-			&& e.getY() > a.bottomY() && e.getY() + e.getBbHeight() <= a.roofY() + 0.05;
+		return bf.arena().inside(e);
 	}
 
 	private static void countdown(Battlefield bf, ServerLevel level) {
@@ -861,8 +887,8 @@ public final class Battlefields {
 		}
 		if (--bf.timer < 0) {
 			bf.phase = Battlefield.Phase.FIGHT;
-			if (bf.bot != null && ((PracticeBotHolder) bf.bot).practicekit$getSettings() != null) {
-				((PracticeBotHolder) bf.bot).practicekit$getSettings().enabled = true;
+			for (Mannequin b : bf.bots) {
+				if (((PracticeBotHolder) b).practicekit$getSettings() != null) ((PracticeBotHolder) b).practicekit$getSettings().enabled = true;
 			}
 		}
 	}
@@ -902,8 +928,8 @@ public final class Battlefields {
 	private static void afterDeath(LivingEntity e, DamageSource source) {
 		if (!(e instanceof Mannequin m) || !m.entityTags().contains(BOT_TAG)) return;
 		for (Battlefield bf : ALL.values()) {
-			if (bf.bot == m && bf.inMatch()) {
-				bf.bot = null;
+			// 1.18: the round is won when the last bot of a bot battle goes down
+			if (bf.bots.remove(m) && bf.inMatch() && bf.bots.isEmpty() && bf.phase != Battlefield.Phase.ENDING) {
 				end(bf, bf.owner, Component.translatable("battlefield.practicekit.reason.bot_killed"), false);
 			}
 		}

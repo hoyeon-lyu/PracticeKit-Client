@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.compat.Compat;
 import kr.hoyeon.practicekit.bot.nav.Nav;
 import kr.hoyeon.practicekit.bot.nav.Walker;
@@ -36,7 +37,7 @@ final class CrystalTactic implements Tactic {
 		anchor = null;
 	}
 
-	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		// a crystal lands by our feet: jump now and then (not every time, or they learn it) so the blast hits
 		// lower on the body (crystal guide), from level 240
 		if (jumpCooldown > 0) jumpCooldown--;
@@ -61,6 +62,13 @@ final class CrystalTactic implements Tactic {
 			&& anchorExplodes(level, t.blockPosition());
 		if (!crystals && !anchors && anchor == null) return false;
 		Vec3 to = t.position().subtract(self.position());
+		// 1.18 y-level (crystal guides): being lower than them is losing - a crystal at their feet is above our
+		// head's cover. Jump onto the step when they stand higher and there is a block to get up on.
+		if (s.level >= 400 && t.getY() > self.getY() + 0.9 && self.onGround() && dist < 6) {
+			self.setJumping(true);
+			Walker.steer(self, to, 1F);
+			b.stats.inc("y_level");
+		}
 		if (dist < 2.8) Walker.steer(self, to.scale(-1), 0.9F);
 		else if (dist > 4.5) Walker.steer(self, to, 1F);
 		if (self.horizontalCollision && self.onGround()) self.setJumping(true);
@@ -121,6 +129,9 @@ final class CrystalTactic implements Tactic {
 					BlockState st = level.getBlockState(p);
 					if (isBase(level, p) && crystalSpace(level, p)) {
 						double score = crystalScore(level, self, t, p);
+						// 1.18 lowest-y chain (crystal guides): of two about as good bases, the lower one - the blast
+						// lifts them less and the next crystal can go right back on it
+						if (score > 0) score *= 1.0 - 0.06 * (p.getY() - (feet.getY() - 1));
 						if (score > bestScore && canClickTop(level, self, p)) {
 							bestScore = score;
 							base = p;
@@ -177,7 +188,9 @@ final class CrystalTactic implements Tactic {
 	}
 
 	/** Places an anchor right next to the target (not inside it, not next to itself). */
-	private boolean startAnchor(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+	private boolean startAnchor(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
+		// 1.18 (anchor guides): an anchor only when they are level with us or lower - from below, the blast hits us
+		if (t.getY() > self.getY() + 0.6) return false;
 		BlockPos feet = t.blockPosition();
 		BlockPos best = null;
 		double bestD = Double.MAX_VALUE;
@@ -216,7 +229,7 @@ final class CrystalTactic implements Tactic {
 	}
 
 	/** Charge with glowstone -> (safe anchor: glowstone wall) -> detonate. One step per action. */
-	private boolean anchorStep(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+	private boolean anchorStep(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
 		BlockState st = level.getBlockState(anchor);
 		if (!st.is(Blocks.RESPAWN_ANCHOR) || self.getEyePosition().distanceTo(Vec3.atCenterOf(anchor)) > 5.5
 			|| !BotBrain.canSee(level, self, Vec3.atCenterOf(anchor), anchor)) {
@@ -269,7 +282,7 @@ final class CrystalTactic implements Tactic {
 	}
 
 	/** Expected value of a crystal on this base: damage to the target minus a share of the damage to itself. */
-	private static double crystalScore(ServerLevel level, Mannequin self, Player t, BlockPos base) {
+	private static double crystalScore(ServerLevel level, Mannequin self, LivingEntity t, BlockPos base) {
 		Vec3 c = new Vec3(base.getX() + 0.5, base.getY() + 1, base.getZ() + 0.5);
 		if (self.getEyePosition().distanceTo(c) > 5.0) return 0;
 		float tD = effectiveBlast(level, c, 6F, t), sD = effectiveBlast(level, c, 6F, self);

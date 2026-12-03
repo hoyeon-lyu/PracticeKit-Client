@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.compat.Compat;
 import kr.hoyeon.practicekit.bot.nav.Walker;
 import net.minecraft.core.BlockPos;
@@ -39,7 +40,7 @@ final class TridentTactic implements Tactic {
 		riptideCharging = false;
 	}
 
-	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (throwCooldown > 0) throwCooldown--;
 		if (riptideCooldown > 0) riptideCooldown--;
 		if (pufferCooldown > 0) pufferCooldown--;
@@ -155,7 +156,7 @@ final class TridentTactic implements Tactic {
 	 * MCPVP Trident (1.15): a bucket of pufferfish emptied at the target's feet - the fish puffs up next to them
 	 * and poisons them, and the water is there for the next riptide. The bucket comes back empty.
 	 */
-	private boolean pufferfish(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean pufferfish(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (pufferCooldown > 0 || b.actionCooldown > 0 || dist > 3.8 || dist < 1.6 || !t.onGround() || s.utility < 0.4F) return false;
 		if (!BotInventory.has(s.inventory, Items.PUFFERFISH_BUCKET) || !los(self, t)) return false;
 		if (!BotSettings.tech(level.getRandom(), 0.03F + 0.1F * s.utility)) return false;
@@ -178,7 +179,7 @@ final class TridentTactic implements Tactic {
 		return true;
 	}
 
-	private static boolean los(Mannequin self, Player t) {
+	private static boolean los(Mannequin self, LivingEntity t) {
 		return self.hasLineOfSight(t);
 	}
 

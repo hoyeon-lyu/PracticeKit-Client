@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.compat.Compat;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -26,7 +27,7 @@ final class RodUse {
 		reel = -1;
 	}
 
-	boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (cooldown > 0) cooldown--;
 		if (flight >= 0) {
 			if (--flight < 0 && self.hasLineOfSight(t) && level.getRandom().nextFloat() < Math.min(0.85F, s.hitChance * 0.85F)) {

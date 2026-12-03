@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.bot.nav.Nav;
 import kr.hoyeon.practicekit.bot.nav.Walker;
 import kr.hoyeon.practicekit.compat.Compat;
@@ -38,7 +39,7 @@ final class ElytraTactic implements Tactic {
 		return glide > 0;
 	}
 
-	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (glideCooldown > 0) glideCooldown--;
 		if (glide > 0) {
 			flyTick(b, level, self, s, t);
@@ -89,7 +90,7 @@ final class ElytraTactic implements Tactic {
 		return true;
 	}
 
-	private void flyTick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t) {
+	private void flyTick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
 		glideTicks++;
 		PracticeBotHolder h = (PracticeBotHolder) self;
 		float yaw = Walker.yawTo(self.position(), t.position());

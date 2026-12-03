@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.bot.nav.Walker;
 import kr.hoyeon.practicekit.compat.Compat;
 import net.minecraft.core.Holder;
@@ -33,7 +34,7 @@ final class DebuffTactic implements Tactic {
 	public void reset() {
 	}
 
-	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (throwCooldown > 0) {
 			throwCooldown--;
 			return false;

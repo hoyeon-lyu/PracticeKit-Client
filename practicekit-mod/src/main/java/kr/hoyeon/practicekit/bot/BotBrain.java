@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.compat.Compat;
 import kr.hoyeon.practicekit.bot.nav.Walker;
 import kr.hoyeon.practicekit.item.ModItems;
@@ -62,7 +63,7 @@ public final class BotBrain {
 	final Mobility mobility = new Mobility(); // 1.9: pearl, wind charge and cobweb techniques for every kit
 	final CrossbowUse crossbow = new CrossbowUse(); // 1.15: loaded crossbows fired and loaded again like a player's
 	final Farming farming = new Farming();
-	private Player target;
+	private LivingEntity target;
 	private int reactionLeft;
 	int ticksSinceAttack = 100;
 	private int strafeTimer;
@@ -142,6 +143,7 @@ public final class BotBrain {
 		ticksSinceAttack++;
 		if (actionCooldown > 0) actionCooldown--;
 		if (pearlCooldown > 0) pearlCooldown--;
+		if (shieldCooldown > 0) shieldCooldown--;
 		if (potionCooldown > 0) potionCooldown--;
 		if (goldenHeadCooldown > 0) goldenHeadCooldown--;
 		if (giveUpTicks > 0) giveUpTicks--;
@@ -180,7 +182,7 @@ public final class BotBrain {
 		if (eating) {
 			// the enemy is back in reach early in the bite: stop and fight (from level 120; a nearly finished bite goes on)
 			if (self.isUsingItem() && target != null && s.level >= 340 && self.getTicksUsingItem() < 16
-				&& !"crystal".equals(s.style) && reachTo(self, target) < s.reach + 0.5 && target.getAttackStrengthScale(0F) > 0.8F) {
+				&& !"crystal".equals(s.style) && reachTo(self, target) < s.reach + 0.5 && chargeOf(target) > 0.8F) {
 				cancelEating(self, s);
 				disengageTicks = 0;
 			} else if (self.isUsingItem()) {
@@ -200,7 +202,8 @@ public final class BotBrain {
 		}
 		if (hazards(level, self, s)) return;
 
-		Player found = findTarget(level, self, s);
+		// 1.18: whom to fight comes from the bot's target spec (BotTargets); "most/least" picks are looked at again once a second
+		LivingEntity found = BotTargets.choose(level, self, s, target, self.tickCount % 20 == 0);
 		if (found != target) {
 			target = found;
 			reactionLeft = sampleReaction(s, self.getRandom());
@@ -279,23 +282,6 @@ public final class BotBrain {
 
 	// ------------------------------------------------------------------ targeting and aiming
 
-	static boolean validTarget(Mannequin self, Player p, BotSettings s) {
-		return p.isAlive() && !p.isSpectator() && p.level() == self.level() && (s.targetCreative || !p.isCreative());
-	}
-
-	private static Player findTarget(ServerLevel level, Mannequin self, BotSettings s) {
-		Player best = null;
-		double bestD = Double.MAX_VALUE;
-		for (Player p : level.players()) {
-			if (!validTarget(self, p, s)) continue;
-			double d = self.distanceToSqr(p);
-			if (d < bestD) {
-				bestD = d;
-				best = p;
-			}
-		}
-		return best;
-	}
 
 	/**
 	 * Turns head and body toward the target's chest like a hand on a mouse: it aims where the target was a moment
@@ -583,18 +569,18 @@ public final class BotBrain {
 	 * shield raised only when the enemy has a charged hit, axe swap to disable a raised shield,
 	 * zig-zag against a drawn bow, and blocking off a combo with a placed block.
 	 */
-	void melee(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist, boolean move) {
+	void melee(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist, boolean move) {
 		RandomSource random = self.getRandom();
 		pickMelee(self, s, reachTo(self, t));
 		// watch how the player moves up close (MoveLearner's human prior)
-		if (s.learn) MoveLearner.watch(s.style, t, self, reachTo(self, t), t.getAttackStrengthScale(0F) > 0.9F,
+		if (s.learn && t instanceof Player tp) MoveLearner.watch(s.style, tp, self, reachTo(self, t), chargeOf(t) > 0.9F,
 			ticksSinceAttack >= cooldownTicks(self));
 		int cooldown = cooldownTicks(self);
 		int needTicks = Math.max(1, Math.round(cooldown * s.swingTiming) + swingJitter);
 		boolean ready = ticksSinceAttack >= needTicks;
 		double reach = reachTo(self, t);
 		boolean los = canSeeTarget(self, t);
-		boolean targetCharged = t.getAttackStrengthScale(0F) > 0.9F;
+		boolean targetCharged = chargeOf(t) > 0.9F;
 		boolean targetAirborne = !t.onGround() && !t.isInWater();
 		boolean targetBlocking = t.isBlocking();
 		if (targetBlocking) {
@@ -622,7 +608,7 @@ public final class BotBrain {
 			}
 		}
 		// their swing just went off (the charge dropped): their shield needs 5 ticks to come back up (shield guide)
-		float charge0 = t.getAttackStrengthScale(0F);
+		float charge0 = chargeOf(t);
 		if (lastTargetCharge > 0.8F && charge0 < 0.3F) shieldWindow = 5;
 		lastTargetCharge = charge0;
 
@@ -651,6 +637,15 @@ public final class BotBrain {
 						sHoldCooldown = 30;
 						stats.inc("s_hold");
 					}
+				}
+				// 1.18 backstep behind the shield: their charged hit is coming and ours isn't ready - shield up and step
+				// back out of it (it lands on the shield, then their swing is spent)
+				if (shieldStepCooldown > 0) shieldStepCooldown--;
+				if (s.level >= 480 && shieldStepCooldown <= 0 && sTap <= 0 && !ready && targetCharged && reach < 3.3 && shieldCooldown <= 0
+						&& self.getOffhandItem().is(Items.SHIELD) && raiseShield(self, s)) {
+					sTap = 3;
+					shieldStepCooldown = 40;
+					stats.inc("shield_backstep");
 				}
 				if (targetHealing && sTap <= 0) {
 					forward = 1F;
@@ -855,6 +850,17 @@ public final class BotBrain {
 			if (--delayLeft > 0) return;
 			delayedThisSwing = true;
 		}
+		// 1.18 shield jump + axe (shield/UHC guides): our shield up, jump, and come down swinging the axe - a crit
+		// that also takes their shield down
+		if (shieldJumpCooldown > 0) shieldJumpCooldown--;
+		if (s.axeSwap && seesBlock && self.onGround() && s.level >= 520 && s.jumpCrits && reach <= s.reach + 0.3 && shieldJumpCooldown <= 0
+			&& (self.getOffhandItem().is(Items.SHIELD) || BotInventory.has(s.inventory, Items.SHIELD))
+			&& !findInHandsOrInv(self, s, st -> st.is(ItemTags.AXES)).isEmpty() && raiseShield(self, s)) {
+			self.setJumping(true);
+			shieldJumpCooldown = 50;
+			stats.inc("shield_jump_axe");
+			return;
+		}
 		// shield up? swap to an axe for this one hit (attribute swap): it disables the shield for 5 seconds
 		if (s.axeSwap && seesBlock && reach <= s.reach
 			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
@@ -960,7 +966,7 @@ public final class BotBrain {
 	}
 
 	/** Every half second: reward the last stance by the damage trade, then pick the next one. */
-	private void learnTick(Mannequin self, BotSettings s, Player t) {
+	private void learnTick(Mannequin self, BotSettings s, LivingEntity t) {
 		Learner.Episode ep = episode;
 		if (ep.target != t) {
 			ep.reset();
@@ -1741,7 +1747,7 @@ public final class BotBrain {
 	 * planks...); when it has too few, it digs some nearby ground first (dirt, stone, logs) with its best tool, and
 	 * keeps what drops. Pearls and wind charges (climb) go first at the levels that know them.
 	 */
-	private boolean tower(ServerLevel level, Mannequin self, BotSettings s, Player t) {
+	private boolean tower(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
 		if (towerCooldown > 0) towerCooldown--;
 		double dy = t.getY() - self.getY();
 		if (towerState == 0) {
@@ -1907,14 +1913,14 @@ public final class BotBrain {
 	}
 
 	/** True when `who` stands in the half-space the target is facing (where a raised shield blocks). */
-	static boolean inFrontOf(Player t, Entity who) {
+	static boolean inFrontOf(LivingEntity t, Entity who) {
 		Vec3 look = t.getViewVector(1F);
 		Vec3 to = who.position().subtract(t.position());
 		return new Vec3(look.x, 0, look.z).dot(new Vec3(to.x, 0, to.z)) > 0;
 	}
 
 	/** Counts hits taken from the target over the last two seconds (for block-off decisions). */
-	private void trackHits(Mannequin self, Player t) {
+	private void trackHits(Mannequin self, LivingEntity t) {
 		long now = self.level().getGameTime();
 		if (self.hurtTime == 9 && self.getLastHurtByMob() == t) {
 			stats.inc("taken");
@@ -1927,7 +1933,7 @@ public final class BotBrain {
 	}
 
 	/** Getting comboed and losing: put a block between us (UHC-style "block off"). */
-	private boolean blockOff(ServerLevel level, Mannequin self, BotSettings s, Player t) {
+	private boolean blockOff(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
 		if (!s.blockOff || comboHits < 3 || self.getHealth() > self.getMaxHealth() * 0.5F || actionCooldown > 0) return false;
 		ItemStack blocks = ItemStack.EMPTY;
 		for (ItemStack st : s.inventory) {
@@ -2060,7 +2066,7 @@ public final class BotBrain {
 			return false;
 		}
 		if (giveUpTicks > 0) return false; // couldn't get away: fighting it out for a moment
-		Player t = target;
+		LivingEntity t = target;
 		if (t != null && inDanger(self, s, t, dist)) {
 			// very low with nowhere to go: eat anyway behind cobwebs (the old way)
 			if (wantApple && (self.getHealth() <= 4F || ++disengageTicks > disengageLimit(s))) {
@@ -2118,7 +2124,7 @@ public final class BotBrain {
 	 *  - wind jump (level 80+): a wind charge at its feet throws it 6-7 blocks up, then it steers onto the ledge.
 	 * Mid-air it steers toward them; a long fall is landed by #landing.
 	 */
-	private boolean climb(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean climb(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (climbCooldown > 0) climbCooldown--;
 		Vec3 to = t.position().subtract(self.position());
 		double hd = Math.sqrt(to.x * to.x + to.z * to.z);
@@ -2325,7 +2331,7 @@ public final class BotBrain {
 	 * Is it too dangerous to stand still and eat? The enemy can see us and is close enough to reach us before an
 	 * apple is down (1.6 s), unless it is stuck in a cobweb, busy healing itself, or far above or below.
 	 */
-	private boolean inDanger(Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean inDanger(Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (!t.isAlive() || Math.abs(t.getY() - self.getY()) > 5) return false;
 		if (!canSeeTarget(self, t)) return dist < 3.5;
 		boolean webbed = t.level().getBlockState(t.blockPosition()).is(net.minecraft.world.level.block.Blocks.COBWEB);
@@ -2349,7 +2355,7 @@ public final class BotBrain {
 	 * its back to a charged enemy is how players die); further out it turns and sprint-jumps away, zig-zagging, and
 	 * uses its kit: a pearl away, a wind burst, cobwebs between us, a block in the way.
 	 */
-	private boolean disengage(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean disengage(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		stats.inc("disengage_ticks");
 		if (dist < 6 && pearlAway(level, self, s, t)) return true;
 		if (dist < 3.5 && mobility.escapeBurst(this, level, self, s, t)) return true;
@@ -2384,7 +2390,7 @@ public final class BotBrain {
 	 * Pearl out: low, the enemy is on top of it, and it can't heal this tick (potion on cooldown, eating would
 	 * be interrupted). Throw a pearl away from the enemy to buy room to pot or eat — the standard nethpot reset.
 	 */
-	private boolean escape(ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	private boolean escape(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (!s.usePearls || s.utility < 0.6F || dist > 4.5 || self.getHealth() > self.getMaxHealth() * 0.3F) return false;
 		boolean canHeal = BotInventory.count(s.inventory, st -> st.is(Items.SPLASH_POTION) || st.is(Items.POTION)) > 0 || hasApple(self, s);
 		if (!canHeal) return false;
@@ -2392,7 +2398,7 @@ public final class BotBrain {
 	}
 
 	/** Throws a pearl 14 blocks away from the enemy onto standable ground (straight back, or angled off). */
-	boolean pearlAway(ServerLevel level, Mannequin self, BotSettings s, Player t) {
+	boolean pearlAway(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
 		if (!s.usePearls || pearlCooldown > 0 || !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.NEEDED)) return false;
 		Vec3 away = self.position().subtract(t.position());
 		away = new Vec3(away.x, 0, away.z).normalize();
@@ -2742,6 +2748,7 @@ public final class BotBrain {
 	 * goes back in as soon as the shield is lowered. Without totems the shield lives in the offhand as before.
 	 */
 	boolean raiseShield(Mannequin self, BotSettings s) {
+		if (shieldCooldown > 0) return false; // 1.18: disabled by an axe (BlocksAttacksMixin)
 		if (self.getOffhandItem().is(Items.SHIELD)) {
 			self.startUsingItem(InteractionHand.OFF_HAND);
 			return true;
@@ -2753,8 +2760,32 @@ public final class BotBrain {
 		return true;
 	}
 
-	public Player target() {
+	public LivingEntity target() {
 		return target;
+	}
+
+	/** Ticks the shield stays down after an axe hit (1.18; a player's shield uses the item cooldown). */
+	private int shieldCooldown;
+	private int shieldJumpCooldown, shieldStepCooldown;
+
+	public void disableShield(int ticks) {
+		shieldCooldown = Math.max(shieldCooldown, ticks);
+	}
+
+	/** True when the target's shield is disabled right now (player: item cooldown, bot: shieldCooldown). */
+	static boolean shieldDisabled(LivingEntity t) {
+		if (t instanceof Player p) return p.getCooldowns().isOnCooldown(new ItemStack(Items.SHIELD));
+		if (t instanceof PracticeBotHolder h && h.practicekit$isBot()) return h.practicekit$getBrain().shieldCooldown > 0;
+		return false;
+	}
+
+	/** How charged the target's next hit is, 0..1 (player: attack strength; bot: time since its last swing). */
+	static float chargeOf(LivingEntity t) {
+		if (t instanceof Player p) return p.getAttackStrengthScale(0F);
+		if (t instanceof Mannequin m && m instanceof PracticeBotHolder h && h.practicekit$isBot()) {
+			return Math.min(1F, h.practicekit$getBrain().ticksSinceAttack / (float) Math.max(1, cooldownTicks(m)));
+		}
+		return 1F;
 	}
 
 	KitTactics.Tactic tactic() {

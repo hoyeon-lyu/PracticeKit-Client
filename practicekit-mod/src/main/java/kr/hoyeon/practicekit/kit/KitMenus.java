@@ -99,23 +99,31 @@ public final class KitMenus {
 
 	public static void openSelect(ServerPlayer player, int page) {
 		int p = Math.floorMod(page, PAGES.length);
-		player.openMenu(new SimpleMenuProvider((id, inv, pl) -> new SelectMenu(id, inv, p), Component.literal("Select Kit")));
+		player.openMenu(new SimpleMenuProvider((id, inv, pl) -> new SelectMenu(id, inv, p), title("Select Kit")));
 	}
 
 	public static void openCustom(ServerPlayer player) {
-		player.openMenu(new SimpleMenuProvider((id, inv, pl) -> new CustomMenu(id, inv, (ServerPlayer) pl), Component.literal("Custom Kits")));
+		player.openMenu(new SimpleMenuProvider((id, inv, pl) -> new CustomMenu(id, inv, (ServerPlayer) pl), title("Custom Kits")));
 	}
 
 	public static void openEditor(ServerPlayer player, String kit, int backPage) {
 		String k = Kits.canonical(kit);
 		player.openMenu(new SimpleMenuProvider((id, inv, pl) -> new EditMenu(id, inv, (ServerPlayer) pl, k, backPage),
-			Component.literal("🛠 Edit Layout (" + displayName(k) + ")")));
+			title("🛠 Edit Layout (" + displayName(k) + ")")));
 	}
 
 	// ------------------------------------------------------------------ items
 
 	public static MutableComponent plain(String text, ChatFormatting... style) {
 		return Component.literal(text).withStyle(s -> s.withItalic(false)).withStyle(style);
+	}
+
+	/**
+	 * A menu window's title (1.18/2.0): white with a dark shadow, so it reads on the plain light gray window as
+	 * well as on dark resource packs.
+	 */
+	public static net.minecraft.network.chat.MutableComponent title(String text) {
+		return Component.literal(text).withStyle(st -> st.withColor(net.minecraft.ChatFormatting.WHITE).withShadowColor(0xFF3F3F3F));
 	}
 
 	public static ItemStack named(ItemStack st, Component name, List<Component> lore) {

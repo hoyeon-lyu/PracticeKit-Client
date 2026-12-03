@@ -33,7 +33,7 @@ import java.util.function.BiConsumer;
  * entities), so {@link #build} can put it back exactly before every round. The two spawns face each other along
  * the x axis on flat pads at y = {@link #STAND_Y}.
  */
-record Arena(int half, int height, int depth, Theme theme, long seed) {
+record Arena(int half, int height, int depth, Theme theme, long seed) implements Layout {
 	static final int FLOOR_Y = 63;
 	static final int STAND_Y = FLOOR_Y + 1;
 	private static final int OUTSIDE = 8; // scenery ring outside the wall
@@ -104,17 +104,28 @@ record Arena(int half, int height, int depth, Theme theme, long seed) {
 	}
 
 	/** Spawn 0 at -x facing +x, spawn 1 at +x facing -x, 4 blocks in from the edge. */
-	Vec3 spawn(int i) {
+	@Override
+	public Vec3 spawn(int i) {
 		double x = (half - 4) * (i == 0 ? -1 : 1) + 0.5;
 		return new Vec3(x, STAND_Y, 0.5);
 	}
 
-	float spawnYaw(int i) {
+	@Override
+	public float spawnYaw(int i) {
 		return i == 0 ? -90F : 90F;
 	}
 
+	/** Within the wall, above the floor and under the roof (the ground inside the wall is blocks -half..half). */
+	@Override
+	public boolean inside(net.minecraft.world.entity.Entity e) {
+		double lim = half + 0.5 - e.getBbWidth() / 2 + 0.05;
+		return Math.abs(e.getX() - 0.5) <= lim && Math.abs(e.getZ() - 0.5) <= lim
+			&& e.getY() > bottomY() && e.getY() + e.getBbHeight() <= roofY() + 0.05;
+	}
+
 	/** Keeps every chunk of the arena loaded (and ticking) while a match runs, or lets them go. */
-	void forceLoad(ServerLevel level, boolean on) {
+	@Override
+	public void forceLoad(ServerLevel level, boolean on) {
 		int min = (-half - 1 - OUTSIDE) >> 4, max = (half + 1 + OUTSIDE) >> 4;
 		for (int cx = min; cx <= max; cx++) {
 			for (int cz = min; cz <= max; cz++) level.setChunkForced(cx, cz, on);
@@ -125,7 +136,8 @@ record Arena(int half, int height, int depth, Theme theme, long seed) {
 	 * Builds the arena, or puts it back as it was before the last round (craters, placed blocks, lava, cobwebs,
 	 * or another theme's blocks): only blocks that differ are set. Returns how many blocks were changed.
 	 */
-	int build(ServerLevel level) {
+	@Override
+	public int build(ServerLevel level) {
 		Plan plan = PLANS.computeIfAbsent(this, a -> {
 			SALT.set(salt(a.seed));
 			try {

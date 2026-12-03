@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import kr.hoyeon.practicekit.bot.nav.Walker;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
@@ -53,7 +54,7 @@ final class CrossbowUse {
 	 * Fires a loaded crossbow at the target when it is between {@code min} and {@code max} blocks away and in sight.
 	 * One tick: hold it, aim with lead, shoot, and take the weapon back.
 	 */
-	boolean fire(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist, double min, double max) {
+	boolean fire(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist, double min, double max) {
 		if (charging > 0 || dist < min || dist > max || b.actionCooldown > 0 || self.isUsingItem()) return false;
 		if (!hasLoaded(self, s) || !BotBrain.canSeeTarget(self, t)) return false;
 		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, CrossbowUse::isLoaded)) return false;
@@ -84,7 +85,7 @@ final class CrossbowUse {
 	 * Loads an empty crossbow when there is time for it (the target is not on top of it). Returns true while it is
 	 * charging (the brain lets it walk slowly meanwhile).
 	 */
-	boolean reload(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	boolean reload(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (charging > 0) {
 			ItemStack held = self.getMainHandItem();
 			// interrupted: the enemy closed in, or something else took the hand

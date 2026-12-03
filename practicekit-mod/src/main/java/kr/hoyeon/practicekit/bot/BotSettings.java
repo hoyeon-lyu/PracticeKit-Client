@@ -85,6 +85,12 @@ public final class BotSettings {
 	public String style = "diamond";
 	/** Unstable SMP character this bot plays as (Persona id), or null. */
 	public String persona;
+	/** 1.18: the bot's own name (unique among living bots; shown on its name tag, used by commands). */
+	public String name;
+	/** 1.18: who spawned it (list/clear/remove only touch your own bots); null: nobody (old saves, /summon). */
+	public java.util.UUID owner;
+	/** 1.18: whom it fights (BotTargets: this, nearest_player, random_bot, a player or bot name...). */
+	public String targetMode = BotTargets.DEFAULT;
 	/** Learn which stance works against the player (see Learner). */
 	public boolean learn = true;
 	public boolean enabled = true;     // set to false to freeze the bot
@@ -266,6 +272,9 @@ public final class BotSettings {
 		o.putInt("LevelScale", MAX_LEVEL); // 1000 since 1.14
 		o.putString("Kit", kit);
 		o.putString("Style", style);
+		if (name != null) o.putString("Name", name);
+		if (owner != null) o.putString("Owner", owner.toString());
+		if (!BotTargets.DEFAULT.equals(targetMode)) o.putString("Target", targetMode);
 		if (!learn) o.putBoolean("Learn", false);
 		o.putBoolean("Enabled", enabled);
 		if (reach != p.reach) o.putFloat("Reach", reach);
@@ -325,6 +334,15 @@ public final class BotSettings {
 		BotSettings s = forLevel(lv, Kits.exists(kit) ? Kits.styleOf(kit) : i.getStringOr("Style", "diamond").toLowerCase(Locale.ROOT),
 			kit, persona.isEmpty() ? null : persona);
 		s.learn = i.getBooleanOr("Learn", true);
+		String nm = i.getStringOr("Name", "");
+		s.name = nm.isEmpty() ? null : nm;
+		try {
+			String ow = i.getStringOr("Owner", "");
+			s.owner = ow.isEmpty() ? null : java.util.UUID.fromString(ow);
+		} catch (IllegalArgumentException e) {
+			s.owner = null;
+		}
+		s.targetMode = i.getStringOr("Target", BotTargets.DEFAULT);
 		s.enabled = i.getBooleanOr("Enabled", true);
 		s.reach = clamp(i.getFloatOr("Reach", s.reach), 0.5F, 6.0F);
 		s.hitChance = clamp(i.getFloatOr("HitChance", s.hitChance), 0F, 1F);

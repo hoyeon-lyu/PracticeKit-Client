@@ -113,6 +113,12 @@ public final class Skins {
 			for (Mannequin bot : bots) set(bot, bundled(randomName()));
 			return "random";
 		}
+		// 1.18: a skin added from the menu is used as saved (no network)
+		ResolvableProfile saved = bundledName(name) == null ? SkinLibrary.saved(server, name) : null;
+		if (saved != null) {
+			for (Mannequin bot : bots) set(bot, saved);
+			return name;
+		}
 		String bundledName = bundledName(name);
 		// show something right away; the online skin replaces it when it arrives
 		for (Mannequin bot : bots) set(bot, bundled(bundledName != null ? bundledName : randomName()));

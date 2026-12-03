@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.entity.player.Player;
@@ -32,7 +33,7 @@ final class ArcherTactic implements Tactic {
 		rod.reset();
 	}
 
-	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, Player t, double dist) {
+	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		boolean hasBow = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0;
 		boolean arrows = BotInventory.hasArrows(s.inventory);
 
@@ -90,7 +91,7 @@ final class ArcherTactic implements Tactic {
 		return BowUse.tick(b, level, self, s, lead(t, dist), true, () -> draw++, d -> draw = d);
 	}
 
-	private static Vec3 lead(Player t, double dist) {
+	private static Vec3 lead(LivingEntity t, double dist) {
 		return t.position().add(t.getDeltaMovement().scale(dist / 2.6)).add(0, t.getBbHeight() * 0.55, 0);
 	}
 

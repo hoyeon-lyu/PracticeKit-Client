@@ -88,5 +88,14 @@
 	"battlefield.practicekit.kit_chosen": "Joining with kit '%s'.",
 	"battlefield.practicekit.generating": "Making the new map for '%s' (%s)... (generating natural terrain, may take a few seconds)",
 	"command.practicekit.unknown_persona": "Unknown character: %s (%s)",
-	"battlefield.practicekit.map_seed": "%s (seed %s)"
+	"battlefield.practicekit.map_seed": "%s (seed %s)",
+	"command.practicekit.spawn.options": "After the kit only [skin | as <character>] [target <spec>] [name <botName>] are allowed: %s",
+	"command.practicekit.target.invalid": "Unknown target: %s (one of: %s, or a player or bot name)",
+	"command.practicekit.botname.invalid": "A bot name is 1-16 letters, digits or _: %s",
+	"command.practicekit.botname.taken": "There is already a bot named %s",
+	"command.practicekit.bot.removed_one": "Removed bot %s",
+	"command.practicekit.bot.not_yours": "None of your bots is called %s",
+	"command.practicekit.target.set": "%s bot(s) now target %s",
+	"command.practicekit.kit.limit": "You can keep up to %s kits. Remove one with /kit delete.",
+	"battlefield.practicekit.no_bot": "There is no bot #%s (%s bots)."
 }
