@@ -85,7 +85,7 @@ void applyToInstance(MinecraftInstance* instance)
             return modsDir.exists() ? modsDir.entryList({ prefix + "-*.jar" }, QDir::Files) : QStringList();
         };
         const bool hasPracticeKit = !installedOf("practicekit").isEmpty();
-        for (const QString prefix : { QStringLiteral("practicekit"), QStringLiteral("screenrecorder") }) {
+        for (const QString& prefix : { QStringLiteral("practicekit"), QStringLiteral("screenrecorder") }) {
             const QString src = bundledModJar(mc->getVersion(), prefix);
             const QStringList installed = installedOf(prefix);
             const QString name = QFileInfo(src).fileName();
