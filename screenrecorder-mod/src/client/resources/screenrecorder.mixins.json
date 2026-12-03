@@ -1,0 +1,9 @@
+{
+	"required": true,
+	"package": "kr.hoyeon.screenrecorder.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": ["MinecraftMixin", "LibraryMixin"],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

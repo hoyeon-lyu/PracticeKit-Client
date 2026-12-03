@@ -41,15 +41,15 @@ QString bundledModpack(const QString& mcVersion)
     return QFileInfo::exists(path) ? path : QString();
 }
 
-QString bundledModJar(const QString& mcVersion)
+QString bundledModJar(const QString& mcVersion, const QString& prefix)
 {
     const QString dir = bundleDir();
     if (dir.isEmpty())
         return {};
-    // 26.2 builds are named practicekit-<v>.jar, other Minecraft versions practicekit-<v>+<mc>.jar.
+    // 26.2 builds are named <prefix>-<v>.jar, other Minecraft versions <prefix>-<v>+<mc>.jar.
     QDir bundledMods(FS::PathCombine(dir, "mods"));
     QStringList matches;
-    for (const auto& name : bundledMods.entryList({ "practicekit-*.jar" }, QDir::Files)) {
+    for (const auto& name : bundledMods.entryList({ prefix + "-*.jar" }, QDir::Files)) {
         const bool tagged = name.contains('+');
         if ((mcVersion == "26.2" && !tagged) || (tagged && name.endsWith("+" + mcVersion + ".jar")))
             matches << name;
@@ -76,18 +76,26 @@ void applyToInstance(MinecraftInstance* instance)
     auto profile = instance->getPackProfile();
     auto mc = profile ? profile->getComponent("net.minecraft") : nullptr;
     QDateTime released = mc ? mc->getReleaseDateTime() : QDateTime();
-    // Keep the built-in mod current: an instance that already has PracticeKit gets the bundled jar built for its
-    // Minecraft version in place of an older one (only replaces practicekit-*.jar, nothing else).
+    // Keep the built-in mods current: an instance that already has PracticeKit gets the bundled jars built for its
+    // Minecraft version in place of older ones (only replaces practicekit-*.jar / screenrecorder-*.jar, nothing else).
+    // Screen Recorder is added to PracticeKit instances that don't have it yet.
     if (mc) {
-        const QString src = bundledModJar(mc->getVersion());
         QDir modsDir(instance->modsRoot());
-        const QStringList installed = modsDir.exists() ? modsDir.entryList({ "practicekit-*.jar" }, QDir::Files) : QStringList();
-        const QString name = QFileInfo(src).fileName();
-        if (!src.isEmpty() && !installed.isEmpty() && !installed.contains(name)) {
+        const auto installedOf = [&](const QString& prefix) {
+            return modsDir.exists() ? modsDir.entryList({ prefix + "-*.jar" }, QDir::Files) : QStringList();
+        };
+        const bool hasPracticeKit = !installedOf("practicekit").isEmpty();
+        for (const QString prefix : { QStringLiteral("practicekit"), QStringLiteral("screenrecorder") }) {
+            const QString src = bundledModJar(mc->getVersion(), prefix);
+            const QStringList installed = installedOf(prefix);
+            const QString name = QFileInfo(src).fileName();
+            const bool add = installed.isEmpty() && prefix == "screenrecorder" && hasPracticeKit;
+            if (src.isEmpty() || installed.contains(name) || (installed.isEmpty() && !add))
+                continue;
             if (QFile::copy(src, modsDir.filePath(name))) {
                 for (const auto& old : installed)
                     QFile::remove(modsDir.filePath(old));
-                qInfo() << "PracticeKit: updated built-in mod to" << name;
+                qInfo() << "PracticeKit: installed built-in mod" << name;
             }
         }
     }

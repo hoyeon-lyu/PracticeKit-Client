@@ -15,7 +15,7 @@ Prism Launcher의 모든 기능(모든 릴리스·스냅샷·만우절 버전 �
 | 이름·아이콘 | PracticeKit Client, Claude가 LibreSprite로 그린 32×32 픽셀아트 아이콘 |
 | 데이터 폴더 | `~/Library/Application Support/PracticeKitClient` (Prism과 따로 저장) |
 | 첫 실행 | 내장된 `PracticeKit-26.2.mrpack`·`PracticeKit-26.3.mrpack`으로 26.2·26.3 Fabric 인스턴스를 자동 생성 (이전 버전 사용자는 26.3 인스턴스가 없을 때 한 번만 추가) |
-| 내장 모드 갱신 | PracticeKit이 들어 있는 인스턴스는 실행할 때 그 마인크래프트 버전용 최신 PracticeKit jar로 바꿔 줌 (26.2·26.3) |
+| 내장 모드 갱신 | PracticeKit이 들어 있는 인스턴스는 실행할 때 그 마인크래프트 버전용 최신 PracticeKit·Screen Recorder jar로 바꿔 주고, Screen Recorder가 없으면 넣어 줌 (26.2·26.3) |
 | 리소스팩 | 모든 인스턴스(1.6 이상)에 `VT_26.2.zip`, `NoHUD_by_1qmik_fixed.zip`을 넣고, options.txt가 없으면 NoHUD > VT_26.2 순서로 켬 |
 | JVM 기본 인수 | Java 8~25 모두에서 동작하는 G1 튜닝 인수 |
 | 자동 업데이트 | 꺼짐 (Prism 업데이트로 덮어쓰이지 않도록) |
@@ -27,6 +27,7 @@ Prism Launcher의 모든 기능(모든 릴리스·스냅샷·만우절 버전 �
 - 최적화: FerriteCore, ImmediatelyFast, ModernFix, Dynamic FPS, Krypton, BadOptimizations
 - CIT Resewn (Hypixel 아이템 텍스처)
 - **PracticeKit 2.4** (Claude 제작): 모든 명령어를 한 메뉴로(`/pk`, 오른쪽 Shift; 실제 스킨 머리, 스킨 추가·검색·정렬, 봇 이름·타겟, 새 대결장 마법사), F7 조준선 토글, 싱글플레이 PvP 연습 봇 `/practicebot` (레벨 0~1000·티어 이름, 키트별 영상 59편 + 디스코드 PvP 커뮤니티 클립 44편에서 잰 키트별 조작·기술, 플레이어 움직임을 보고 맞춰 가는 발놀림, Unstable SMP 주인공 `as <캐릭터>`(캐릭터별 레벨), 최대 100마리, MCPVP 기준 키트 25종(2026-11 MCPVP 키트 편집기에서 칸 그대로)과 MCPVP 모양 `/kit` 메뉴·배치 편집, 불붙은 크리퍼·2초 TNT, 석궁·디버프 포션·겉날개 비행까지 쓰는 봇, 메이스·스피어, 하이픽셀 모양 황금 머리, 사람다운 조준·반응, 위험에서 벗어난 뒤 회복, 플레이어와 같은 배고픔·내구도(경험치병 수선), 물·용암 진주 탈출, 틈 점프·사다리·기둥 쌓기 길찾기, 물·돌풍구·진주 낙법, 진주로 산·협곡 추격, 공허 회피, 갇히면 블록을 부숴 탈출, 키트별 실전 기술·정박기·학습·유튜버 스킨, /kit·/ping), **대결장 `/battlefield`**(대결마다 새 차원, 봇 또는 다른 플레이어와 1:1, 바닐라 생성기로 만든 자연 세계 맵 25종(최대 2048×2048, 시드 지정, 바다 없음, 네더 요새 포함, 안전한 출발점, 맵 이탈 방지)과 지은 맵 3종, PvP 서버식 원형 맵 3종, 봇 1~10마리, 카운트다운 설정, N판 K선승, 저장한 키트로 참가, 끝나면 원래 상태로), 봇 속성은 `/data`로 변경
+- **Screen Recorder 1.1** (Claude 제작, [screenrecorder-mod](screenrecorder-mod/README.md)): F9 화면·소리 녹화, F10 최근 30초 저장, 자동 최적 인코더·화질, 마이크
 - 26.3 모드팩: 위와 같은 모드의 26.3 버전. 26.3 버전이 없는 ModernFix와 Modrinth에 없는 WI Zoom은 빠졌습니다.
 
 ## 빌드

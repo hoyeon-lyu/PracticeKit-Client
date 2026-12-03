@@ -12,7 +12,7 @@ QString bundleDir();
 // Path of the bundled modpack for a Minecraft version ("26.2", "26.3"), or empty if missing.
 QString bundledModpack(const QString& mcVersion = QStringLiteral("26.2"));
 // Path of the bundled PracticeKit jar built for a Minecraft version, or empty if there is none.
-QString bundledModJar(const QString& mcVersion);
+QString bundledModJar(const QString& mcVersion, const QString& prefix = QStringLiteral("practicekit"));
 // Copy the bundled resource packs into the instance and, if the instance has no options.txt yet,
 // enable them in the right order for that Minecraft version.
 void applyToInstance(MinecraftInstance* instance);
