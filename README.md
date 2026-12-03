@@ -19,7 +19,7 @@ Prism Launcher의 모든 기능(모든 릴리스·스냅샷·만우절 버전 �
 | 리소스팩 | 모든 인스턴스(1.6 이상)에 `VT_26.2.zip`, `NoHUD_by_1qmik_fixed.zip`을 넣고, options.txt가 없으면 NoHUD > VT_26.2 순서로 켬 |
 | JVM 기본 인수 | Java 8~25 모두에서 동작하는 G1 튜닝 인수 |
 | 자동 업데이트 | 꺼짐 (Prism 업데이트로 덮어쓰이지 않도록) |
-| Microsoft 로그인 | 기본 Client ID 없음 — 설정 → API에 직접 등록한 Client ID를 넣어야 함 |
+| Microsoft 로그인 | 기본 Client ID 내장 (Mojang 승인 완료) |
 
 ## 26.2 / 26.3 모드팩 구성
 
