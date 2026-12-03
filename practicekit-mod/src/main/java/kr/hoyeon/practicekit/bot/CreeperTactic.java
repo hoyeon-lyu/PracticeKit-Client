@@ -48,7 +48,7 @@ final class CreeperTactic implements Tactic {
 		if (blockCooldown > 0) blockCooldown--;
 		// 2.0 a block in front (creeper guides): a creeper about to go off right by us and no time to run - a
 		// block (two high) between us takes most of the blast
-		if (s.level >= 520 && blockCooldown <= 0 && !BotBrain.wallBlock(s).isEmpty()) {
+		if (BotSettings.knows(self, s, "creeper_block", 520, false) && blockCooldown <= 0 && !BotBrain.wallBlock(s).isEmpty()) {
 			for (var c : level.getEntitiesOfClass(net.minecraft.world.entity.monster.Creeper.class, self.getBoundingBox().inflate(3.5))) {
 				if (c == launch || c.getSwelling(1F) < 0.55F) continue;
 				Vec3 dir = c.position().subtract(self.position()).multiply(1, 0, 1);
@@ -66,7 +66,7 @@ final class CreeperTactic implements Tactic {
 		}
 		// 2.0 knock the TNT at them (creeper guides): our TNT lies between us - a wind burst on our side of it throws
 		// it onto them and away from us (only with wind charges, e.g. a saved kit)
-		if (myTnt != null && !knocked && s.level >= 620 && myTnt.getFuse() > 14 && self.distanceTo(myTnt) >= 2.5 && myTnt.distanceTo(t) < 6
+		if (myTnt != null && !knocked && BotSettings.knows(self, s, "tnt_knock", 620, false) && myTnt.getFuse() > 14 && self.distanceTo(myTnt) >= 2.5 && myTnt.distanceTo(t) < 6
 			&& myTnt.distanceTo(t) < self.distanceTo(t) && BotInventory.has(s.inventory, Items.WIND_CHARGE)) {
 			Vec3 toT = t.position().subtract(myTnt.position()).multiply(1, 0, 1);
 			if (toT.lengthSqr() > 0.25) {
@@ -78,7 +78,7 @@ final class CreeperTactic implements Tactic {
 			}
 		}
 		// 1.18 "TNT, then pearl out" (creeper guides): the fuse is short and the way out is blocked - pearl clear
-		if (myTnt != null && !pearledOut && s.level >= 600 && self.distanceTo(myTnt) < 3.6 && myTnt.getFuse() < Kits.LIT_TNT_FUSE - 8
+		if (myTnt != null && !pearledOut && BotSettings.knows(self, s, "tnt_pearl_out", 600, false) && self.distanceTo(myTnt) < 3.6 && myTnt.getFuse() < Kits.LIT_TNT_FUSE - 8
 			&& (self.horizontalCollision || self.distanceTo(myTnt) < 2.5) && b.pearlAway(level, self, s, t)) {
 			pearledOut = true;
 			b.stats.inc("tnt_pearl_out");
@@ -105,7 +105,7 @@ final class CreeperTactic implements Tactic {
 		}
 		// 1.18 "TNT right before the creeper blows" (creeper guides): lit TNT on our side of our own creeper next to
 		// them - the creeper's blast throws the TNT onto them (a second blast they can't walk out of in time)
-		if (s.level >= 650 && tntCooldown <= 0 && BotInventory.count(s.inventory, Kits::isLitTnt) > 0) {
+		if (BotSettings.knows(self, s, "tnt_before_creeper", 650, false) && tntCooldown <= 0 && BotInventory.count(s.inventory, Kits::isLitTnt) > 0) {
 			for (var c : mine) {
 				if (!c.isIgnited() || c.tickCount < 18 || c.tickCount > 26 || c.distanceTo(t) > 2.6) continue;
 				Vec3 back = self.position().subtract(c.position()).multiply(1, 0, 1);
@@ -140,7 +140,7 @@ final class CreeperTactic implements Tactic {
 			}
 		}
 		// rebound: their creeper is next to us, between us and them - send it back (creeper guide), from 200
-		if (s.level >= 500 && b.ticksSinceAttack >= BotBrain.cooldownTicks(self)) {
+		if (BotSettings.knows(self, s, "creeper_rebound", 500, true) && b.ticksSinceAttack >= BotBrain.cooldownTicks(self)) {
 			for (var c : level.getEntitiesOfClass(net.minecraft.world.entity.monster.Creeper.class, self.getBoundingBox().inflate(3.0))) {
 				if (mine.contains(c) || c.entityTags().contains(PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID())) continue;
 				Vec3 toC = c.position().subtract(self.position()), toT = t.position().subtract(self.position());
@@ -167,7 +167,7 @@ final class CreeperTactic implements Tactic {
 		boolean eggs = BotInventory.has(s.inventory, Items.CREEPER_SPAWN_EGG);
 		if (!eggs || cooldown > 0 || b.actionCooldown > 0 || !self.hasLineOfSight(t)) return false;
 		// launch: a lit creeper right in front, then a sword hit sends it flying at them (from 120)
-		if (s.level >= 340 && dist > 4.5 && dist < 8 && t.onGround() && BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility)) {
+		if (BotSettings.knows(self, s, "creeper_launch", 340, true) && dist > 4.5 && dist < 8 && t.onGround() && BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility)) {
 			Vec3 toward = t.position().subtract(self.position());
 			toward = new Vec3(toward.x, 0, toward.z).normalize();
 			BlockPos spot = BlockPos.containing(self.position().add(toward.scale(1.3)));
@@ -249,7 +249,7 @@ final class CreeperTactic implements Tactic {
 	 */
 	private boolean tntCannon(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (cannonCooldown > 0) cannonCooldown--;
-		if (s.level < 700 || cannonCooldown > 0 || tntCooldown > 0 || b.actionCooldown > 0 || dist < 7 || dist > 13
+		if (!BotSettings.knows(self, s, "tnt_cannon", 700, false) || cannonCooldown > 0 || tntCooldown > 0 || b.actionCooldown > 0 || dist < 7 || dist > 13
 			|| !self.onGround() || !t.onGround() || BotBrain.wallBlock(s).isEmpty() || BotInventory.count(s.inventory, Kits::isLitTnt) < 2
 			|| !BotSettings.tech(level.getRandom(), 0.04F + 0.1F * s.utility)) return false;
 		Vec3 d = t.position().subtract(self.position()).multiply(1, 0, 1).normalize();

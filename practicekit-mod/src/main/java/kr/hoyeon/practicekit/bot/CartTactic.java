@@ -67,7 +67,7 @@ final class CartTactic implements Tactic {
 		}
 		if (boomTicks > 0) {
 			boomTicks--;
-			if (s.level >= 640 && self.onGround() && !t.onGround() && t.getDeltaMovement().y > 0.15 && dist < 7
+			if (BotSettings.knows(self, s, "cart_mace", 640, false) && self.onGround() && !t.onGround() && t.getDeltaMovement().y > 0.15 && dist < 7
 				&& BotInventory.has(s.inventory, Items.WIND_CHARGE)
 				&& (BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE) || self.getOffhandItem().is(Items.MACE))) {
 				MaceTactic.throwWindDown(b, level, self, s);
@@ -97,12 +97,12 @@ final class CartTactic implements Tactic {
 		}
 
 		// block cart (cart guide): someone else's cart is set up next to us - a block between us takes the blast
-		if (s.level >= 500 && b.actionCooldown <= 0 && blockCart(b, level, self, s)) return true;
+		if (BotSettings.knows(self, s, "block_cart", 500, true) && b.actionCooldown <= 0 && blockCart(b, level, self, s)) return true;
 
 		BlockPos spot = t.blockPosition();
 		// double cart (cart guide): a cart threw them up; the next cart goes where they come down
 		boolean landing = false;
-		if (s.level >= 660 && !t.onGround() && t.getKnownMovement().y < 0.1 && t.getY() - self.getY() > 1.5 && dist < 6) {
+		if (BotSettings.knows(self, s, "double_cart", 660, true) && !t.onGround() && t.getKnownMovement().y < 0.1 && t.getY() - self.getY() > 1.5 && dist < 6) {
 			BlockPos land = landingSpot(level, t);
 			if (land != null) {
 				spot = land;
@@ -113,13 +113,13 @@ final class CartTactic implements Tactic {
 		boolean spotOk = Nav.solid(level, spot.below()) && (level.getBlockState(spot).canBeReplaced() || level.getBlockState(spot).is(Blocks.RAIL))
 			&& level.getEntitiesOfClass(MinecartTNT.class, new AABB(spot)).isEmpty();
 		// 2.0 sponge (cart guides): water by them washes rails away - a sponge next to it soaks it up first
-		if (carts && dist <= 4.6 && b.actionCooldown <= 0 && s.level >= 500 && BotInventory.has(s.inventory, Items.SPONGE)
+		if (carts && dist <= 4.6 && b.actionCooldown <= 0 && BotSettings.knows(self, s, "cart_sponge", 500, false) && BotInventory.has(s.inventory, Items.SPONGE)
 			&& sponge(b, level, self, s, spot)) return true;
 		boolean close = dist <= 4.2 && b.actionCooldown <= 0 && s.utility >= 0.2F && hasBow && arrows && carts && spotOk;
 		boolean closeAny = dist <= 4.2 && dist >= 2.6 && b.actionCooldown <= 0 && carts && spotOk && t.onGround() && comboCooldown <= 0;
 		// 2.0 rail, cart, fire, crossbow (cart guides): a fire on our side of the cart and a crossbow bolt through
 		// it - the bolt catches fire on the way and sets the cart off (flint and steel and a loaded crossbow)
-		if (closeAny && s.level >= 600 && BotInventory.has(s.inventory, Items.FLINT_AND_STEEL) && CrossbowUse.hasLoaded(self, s)
+		if (closeAny && BotSettings.knows(self, s, "cart_fire_crossbow", 600, false) && BotInventory.has(s.inventory, Items.FLINT_AND_STEEL) && CrossbowUse.hasLoaded(self, s)
 			&& BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility)) {
 			Vec3 toSelf = self.position().subtract(Vec3.atBottomCenterOf(spot)).multiply(1, 0, 1).normalize();
 			BlockPos fire = BlockPos.containing(Vec3.atBottomCenterOf(spot).add(toSelf));
@@ -139,7 +139,7 @@ final class CartTactic implements Tactic {
 		}
 		// 2.0 arrow first (cart guides): a flame arrow up in a short arc, then rail and cart where it comes down -
 		// the cart is there before they see it coming, and the arrow arrives on it
-		if (close && s.level >= 720 && (arrowFirstDraw > 0 || comboCooldown <= 0 && BotSettings.tech(level.getRandom(), 0.25F + 0.3F * s.utility))) {
+		if (close && BotSettings.knows(self, s, "cart_arrow_first", 720, false) && (arrowFirstDraw > 0 || comboCooldown <= 0 && BotSettings.tech(level.getRandom(), 0.25F + 0.3F * s.utility))) {
 			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.BOW))) return false;
 			BotBrain.stopShield(self);
 			b.lookAt(self, s, Vec3.atCenterOf(spot), 0F, 0F);
@@ -194,7 +194,7 @@ final class CartTactic implements Tactic {
 			}
 		}
 		// 2.0 pearl cart (cart guides): from far off, pearl in next to them - the cart follows at once on landing
-		if (dist > 8 && dist < 18 && carts && hasBow && arrows && s.level >= 620 && pearlCooldown <= 0 && t.onGround() && self.onGround()
+		if (dist > 8 && dist < 18 && carts && hasBow && arrows && BotSettings.knows(self, s, "cart_pearl", 620, true) && pearlCooldown <= 0 && t.onGround() && self.onGround()
 			&& self.hasLineOfSight(t) && BotSettings.tech(level.getRandom(), 0.04F + 0.08F * s.utility)) {
 			Vec3 near = t.position().add(self.position().subtract(t.position()).multiply(1, 0, 1).normalize().scale(3.2));
 			if (b.pearl(level, self, s, near, dist)) {

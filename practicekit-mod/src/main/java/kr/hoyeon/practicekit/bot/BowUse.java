@@ -31,7 +31,7 @@ final class BowUse {
 		int need = 20 - Math.round(6 * s.utility);
 		if (drawn < need || !release) return true;
 		// 1.9 jump shot (UHC guides): jump with the bow drawn and let go at the top of the jump
-		if (s.level >= 420) {
+		if (BotSettings.knows(self, s, "jump_shot", 420, true)) {
 			if (self.onGround() && drawn == need && self.getRandom().nextFloat() < 0.25F + 0.4F * s.utility) {
 				self.setJumping(true);
 				b.stats.inc("jump_shot");

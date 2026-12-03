@@ -31,7 +31,8 @@ final class CrystalTactic implements Tactic {
 	private BlockPos anchor;
 	private boolean shielded;
 	private int waitTicks;
-	private int jumpCooldown, pearlCooldown;
+	private int jumpCooldown, pearlCooldown, lowCooldown, lowTicks;
+	private BlockPos lowSpot;
 
 	public void reset() {
 		anchor = null;
@@ -42,7 +43,7 @@ final class CrystalTactic implements Tactic {
 		// lower on the body (crystal guide), from level 240
 		if (jumpCooldown > 0) jumpCooldown--;
 		if (pearlCooldown > 0) pearlCooldown--;
-		if (s.level >= 580 && jumpCooldown <= 0 && self.onGround()) {
+		if (BotSettings.knows(self, s, "crystal_jump", 580, true) && jumpCooldown <= 0 && self.onGround()) {
 			for (EndCrystal c : level.getEntitiesOfClass(EndCrystal.class, self.getBoundingBox().inflate(2.5, 1.0, 2.5))) {
 				if (c.tickCount <= 2 && c.distanceTo(self) < c.distanceTo(t)) {
 					jumpCooldown = 30;
@@ -63,24 +64,37 @@ final class CrystalTactic implements Tactic {
 			&& anchorExplodes(level, t.blockPosition());
 		if (!crystals && !anchors && anchor == null) return false;
 		Vec3 to = t.position().subtract(self.position());
-		// 1.18 y-level (crystal guides): being lower than them is losing - a crystal at their feet is above our
-		// head's cover. Jump onto the step when they stand higher and there is a block to get up on.
-		// 2.0 pearls to move (crystal guides): far below them with no step to get up - pearl up next to them
-		if (s.level >= 600 && t.getY() > self.getY() + 2.5 && dist < 12 && self.onGround() && pearlCooldown <= 0) {
-			Vec3 near = t.position().add(self.position().subtract(t.position()).multiply(1, 0, 1).normalize().scale(2.0));
+		// 2.1 low ground (crystal guides): in crystal PvP the lower player has the edge - a crystal can't be put down
+		// under them, ours go in at their feet and the blast comes up into them. So the bot keeps to the lowest
+		// spot it can stand on a few blocks around (still in crystal range); high above them with no way down on
+		// foot, it pearls down next to them.
+		boolean lowMove = false;
+		if (BotSettings.knows(self, s, "low_ground", 400, true)) {
+			if (lowCooldown > 0) lowCooldown--;
+			if (lowSpot != null && (self.blockPosition().equals(lowSpot) || ++lowTicks > 40 || self.getBlockY() <= lowSpot.getY())) lowSpot = null;
+			if (lowSpot == null && lowCooldown <= 0 && self.onGround()) {
+				lowCooldown = 20;
+				lowSpot = lowestSpot(level, self, t);
+				lowTicks = 0;
+				if (lowSpot != null) b.stats.inc("low_ground");
+			}
+			if (lowSpot != null) {
+				Walker.steer(self, Vec3.atBottomCenterOf(lowSpot).subtract(self.position()), 1F);
+				lowMove = true;
+			}
+		}
+		if (!lowMove && BotSettings.knows(self, s, "crystal_pearl", 600, false) && self.getY() > t.getY() + 2.5 && dist < 12
+			&& self.onGround() && pearlCooldown <= 0) {
+			Vec3 near = t.position().add(self.position().subtract(t.position()).multiply(1, 0, 1).normalize().scale(2.5));
 			pearlCooldown = 60;
 			if (b.pearl(level, self, s, near, dist)) {
 				b.stats.inc("crystal_pearl");
 				return true;
 			}
 		}
-		if (s.level >= 400 && t.getY() > self.getY() + 0.9 && self.onGround() && dist < 6) {
-			self.setJumping(true);
-			Walker.steer(self, to, 1F);
-			b.stats.inc("y_level");
-		}
-		if (dist < 2.8) Walker.steer(self, to.scale(-1), 0.9F);
-		else if (dist > 4.5) Walker.steer(self, to, 1F);
+		// on the way down there is no range keeping
+		if (!lowMove && dist < 2.8) Walker.steer(self, to.scale(-1), 0.9F);
+		else if (!lowMove && dist > 4.5) Walker.steer(self, to, 1F);
 		if (self.horizontalCollision && self.onGround()) self.setJumping(true);
 		b.holdWeapon(self, s);
 		if (b.actionCooldown > 0) {
@@ -116,7 +130,7 @@ final class CrystalTactic implements Tactic {
 
 		// hit crystal (crystal guide): knock them up with the sword first, then crystal them in the air, where a
 		// crystal by their feet hurts more; from level 120
-		if (s.level >= 340 && t.onGround() && BotBrain.reachTo(self, t) <= s.reach
+		if (BotSettings.knows(self, s, "hit_crystal", 340, true) && t.onGround() && BotBrain.reachTo(self, t) <= s.reach
 			&& b.ticksSinceAttack >= BotBrain.cooldownTicks(self) && BotBrain.canSeeTarget(self, t)) {
 			b.melee(level, self, s, t, dist, false);
 			if (b.ticksSinceAttack == 0) {
@@ -177,7 +191,7 @@ final class CrystalTactic implements Tactic {
 					b.actionCooldown = Math.max(1, s.actionDelay / 2);
 					// 2.0 flat-ground crystal ("평엔", crystal guides): on flat ground the obsidian goes down at their
 					// feet level and the crystal on it in the same click rhythm, before they can step away
-					if (s.level >= 560 && p.getY() == feet.getY() && crystalSpace(level, p) && canClickTop(level, self, p)
+					if (BotSettings.knows(self, s, "flat_crystal", 560, true) && p.getY() == feet.getY() && crystalSpace(level, p) && canClickTop(level, self, p)
 						&& placeCrystal(level, self, s, p)) {
 						b.stats.inc("flat_crystal");
 						b.stats.inc("crystal_place");
@@ -188,6 +202,36 @@ final class CrystalTactic implements Tactic {
 			}
 		}
 		return anchors && startAnchor(b, level, self, s, t);
+	}
+
+	/**
+	 * The lowest spot to stand on within 3 blocks that is lower than where the bot stands now and still 2.5-5.5
+	 * blocks from the target (crystal range), the nearest of the lowest; null when there is none.
+	 */
+	private static BlockPos lowestSpot(ServerLevel level, Mannequin self, LivingEntity t) {
+		BlockPos me = self.blockPosition();
+		BlockPos best = null;
+		double bestD = 0;
+		for (int dx = -3; dx <= 3; dx++) {
+			for (int dz = -3; dz <= 3; dz++) {
+				for (int dy = 0; dy >= -4; dy--) {
+					BlockPos p = me.offset(dx, dy, dz);
+					if (!Nav.solid(level, p.below())) continue;
+					if (!level.getBlockState(p).getCollisionShape(level, p).isEmpty() || !level.getBlockState(p.above()).getCollisionShape(level, p.above()).isEmpty()) break;
+					if (!level.getFluidState(p).isEmpty()) break;
+					if (p.getY() >= me.getY()) break;
+					double toT = Vec3.atBottomCenterOf(p).distanceTo(t.position());
+					if (toT < 2.5 || toT > 5.5) break;
+					double d = Vec3.atBottomCenterOf(p).distanceTo(self.position());
+					if (best == null || p.getY() < best.getY() || (p.getY() == best.getY() && d < bestD)) {
+						best = p;
+						bestD = d;
+					}
+					break;
+				}
+			}
+		}
+		return best;
 	}
 
 	private static boolean isBase(ServerLevel level, BlockPos p) {

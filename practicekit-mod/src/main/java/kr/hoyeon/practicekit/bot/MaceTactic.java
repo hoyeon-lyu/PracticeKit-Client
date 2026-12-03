@@ -97,7 +97,7 @@ final class MaceTactic implements Tactic {
 			// 2.0 spear-mace swap (spear mace guides): falling onto them just past sword reach - the click starts with
 			// the spear (its 4.5-block reach) and swaps to the mace on it, so the smash lands from spear range
 			double r0 = BotBrain.reachTo(self, t);
-			if (spear && !smashed && descending && self.fallDistance > 1.5 && r0 > s.reach + 0.3 && r0 <= 4.4 && s.level >= 520
+			if (spear && !smashed && descending && self.fallDistance > 1.5 && r0 > s.reach + 0.3 && r0 <= 4.4 && BotSettings.knows(self, s, "spear_mace_swap", 520, false)
 				&& BotBrain.canSeeTarget(self, t) && (BotInventory.has(s.inventory, Items.NETHERITE_SPEAR) || self.getOffhandItem().is(Items.NETHERITE_SPEAR))) {
 				holdMace(self, s);
 				if (self.getMainHandItem().is(Items.MACE)) {
@@ -141,7 +141,7 @@ final class MaceTactic implements Tactic {
 			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
 			return true;
 		}
-		if (s.level >= 400 && dodgeCooldown <= 0 && !t.onGround() && t.getMainHandItem().is(Items.MACE) && t.getDeltaMovement().y < -0.3
+		if (BotSettings.knows(self, s, "mace_dodge", 400, true) && dodgeCooldown <= 0 && !t.onGround() && t.getMainHandItem().is(Items.MACE) && t.getDeltaMovement().y < -0.3
 			&& t.getY() > self.getY() + 2.5 && horiz < 4.5 && t.fallDistance > 2) {
 			Vec3 flat = new Vec3(to.x, 0, to.z);
 			Vec3 side = flat.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : new Vec3(-flat.z, 0, flat.x).normalize();
@@ -189,7 +189,7 @@ final class MaceTactic implements Tactic {
 		}
 		// 2.0 none-spear swap (lunge swap, spear mace guides): chasing from further off, a click with the hand that
 		// holds no spear swaps to the Lunge spear for that one jab - the dash - and straight back
-		if (spear && lungeCooldown <= 0 && horiz >= 7.5 && horiz < 14 && self.onGround() && s.level >= 480 && s.food >= 7
+		if (spear && lungeCooldown <= 0 && horiz >= 7.5 && horiz < 14 && self.onGround() && BotSettings.knows(self, s, "none_spear_swap", 480, true) && s.food >= 7
 			&& !self.getMainHandItem().is(Items.NETHERITE_SPEAR) && b.yawError(self, t) < 15F) {
 			ItemStack before = self.getMainHandItem();
 			if (BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR) && Kits.hasEnch(st, Enchantments.LUNGE))) {
@@ -305,7 +305,7 @@ final class MaceTactic implements Tactic {
 		if (!boosted && (catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !self.hasLineOfSight(t)
 			|| !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.COMBAT) || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 2)
 			|| Nav.solid(level, self.blockPosition().above(2)))) return false;
-		if (!boosted && s.level >= 580 && horiz < 6.5 && Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 3)
+		if (!boosted && BotSettings.knows(self, s, "high_pearl_catch", 580, true) && horiz < 6.5 && Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 3)
 			&& level.getRandom().nextFloat() < 0.5F) {
 			boolean open = true;
 			for (int dy = 3; dy <= 14; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) open = false;
@@ -456,7 +456,7 @@ final class MaceTactic implements Tactic {
 			}
 			return;
 		}
-		if (glide == 2 && !windGlide && !reglided && s.level >= 600 && rocket != null && !rocket.isRemoved() && above >= 10 && dh < 16
+		if (glide == 2 && !windGlide && !reglided && BotSettings.knows(self, s, "rocket_reglide", 600, false) && rocket != null && !rocket.isRemoved() && above >= 10 && dh < 16
 			&& BotInventory.count(s.inventory, st -> st.is(ItemTags.CHEST_ARMOR)) > 0) {
 			reglided = true;
 			((PracticeBotHolder) self).practicekit$setGliding(false);
@@ -474,7 +474,7 @@ final class MaceTactic implements Tactic {
 				boolean boosting = rocket != null && !rocket.isRemoved();
 				// climb while low, level out once high; 2.0 hover (elytra guides): up high and still far off, the
 				// pitch goes up when it sinks and down when it slows, so it holds its height without a rocket
-				if (above >= 14 && s.level >= 500) {
+				if (above >= 14 && BotSettings.knows(self, s, "elytra_hover", 500, false)) {
 					self.setXRot(self.getDeltaMovement().y < -0.05 ? -22F : 8F);
 					if (!hovered) {
 						hovered = true;

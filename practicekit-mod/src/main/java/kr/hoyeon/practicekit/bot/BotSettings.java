@@ -129,6 +129,8 @@ public final class BotSettings {
 	public int farmTimeout = 2400;    // ticks of fruitless gathering before it improvises a tracker (0 = never)
 
 	public final List<ItemStack> inventory = new ArrayList<>();
+	/** 2.1: this bot's own draw of which techniques it has picked up at its level (see {@link #knows}); saved. */
+	public int techSeed = java.util.concurrent.ThreadLocalRandom.current().nextInt();
 	/** 1.16: how many of each consumable the kit started with (Supplies: the fewer left, the more it saves them). */
 	public final java.util.Map<net.minecraft.world.item.Item, Integer> kitCounts = new java.util.HashMap<>();
 
@@ -140,6 +142,32 @@ public final class BotSettings {
 
 	public static boolean tech(net.minecraft.util.RandomSource r, float chance) {
 		return r.nextFloat() < Math.min(1F, chance * TECH_BOOST);
+	}
+
+	/**
+	 * 2.1: whether this bot knows a technique. Each technique is learned somewhere in a span of levels around
+	 * {@code center} instead of at one fixed level: every bot has its own point in that span (from its UUID and the
+	 * technique's name, so the answer never changes for that bot), the way real players pick up moves at different
+	 * skill levels. Common techniques ({@code common}) spread over a wider span and start lower.
+	 * <ul>
+	 * <li>common: from center - 300 (none below) to center + 200 (everyone)</li>
+	 * <li>other: from center - 180 to center + 140</li>
+	 * </ul>
+	 */
+	public static boolean knows(net.minecraft.world.entity.Entity self, BotSettings s, String tech, int center, boolean common) {
+		return knowsAt(s.techSeed, s.level, tech, center, common);
+	}
+
+	static boolean knowsAt(int seed, int level, String tech, int center, boolean common) {
+		int from = Math.max(0, center - (common ? 300 : 180)), full = Math.min(1000, center + (common ? 200 : 140));
+		if (level >= full) return true;
+		if (level < from) return false;
+		long h = seed * 0x9E3779B97F4A7C15L ^ tech.hashCode() * 0xC2B2AE3D27D4EB4FL;
+		h ^= h >>> 31;
+		h *= 0xBF58476D1CE4E5B9L;
+		h ^= h >>> 29;
+		double u = (h >>> 11) / (double) (1L << 53); // 0..1, this bot's point in the span
+		return level >= from + u * (full - from);
 	}
 
 	/** Kit id for weapon choice ("custom" for saved kits). */
@@ -230,13 +258,15 @@ public final class BotSettings {
 		// wind charge and cobweb techniques in Mobility unlock at 100-220, all of them by 220
 		// (1.9 later: each one 20 levels sooner again, so they show up a little more)
 		// (1.14: on the 0-1000 scale, old gate x2 + 100)
-		this.jumpReset = lv >= 160;
-		this.axeSwap = lv >= 200;
-		this.dodge = lv >= 240;
-		this.usePearls = lv >= 240;
-		this.spacing = lv >= 260;
-		this.hitSelect = lv >= 340;
-		this.blockOff = lv >= 420;
+		// (2.1: each one learned somewhere in a wide span of levels, a different point for every bot - these are
+		// the common techniques, so the span is the wide one)
+		this.jumpReset = knowsAt(techSeed, lv, "jump_reset", 160, true);
+		this.axeSwap = knowsAt(techSeed, lv, "axe_swap", 200, true);
+		this.dodge = knowsAt(techSeed, lv, "dodge", 240, true);
+		this.usePearls = knowsAt(techSeed, lv, "pearls", 240, true);
+		this.spacing = knowsAt(techSeed, lv, "spacing", 260, true);
+		this.hitSelect = knowsAt(techSeed, lv, "hit_select", 340, true);
+		this.blockOff = knowsAt(techSeed, lv, "block_off", 420, true);
 		this.eatBelow = round2(6F + 8F * t);
 		this.actionDelay = Math.max(2, Math.round(7 - 5 * t)); // 2 ticks = 10 actions/s, about the fastest humans click
 		this.utility = round2(0.25F + 0.75F * t);
@@ -267,7 +297,10 @@ public final class BotSettings {
 	public void write(ValueOutput out) {
 		ValueOutput o = out.child(TAG);
 		BotSettings p = forLevel(level, style, kit, persona);
+		p.techSeed = techSeed;
+		p.applyLevel(level);
 		o.putInt("Level", level);
+		o.putInt("TechSeed", techSeed);
 		if (persona != null) o.putString("Persona", persona);
 		o.putInt("LevelScale", MAX_LEVEL); // 1000 since 1.14
 		o.putString("Kit", kit);
@@ -333,6 +366,10 @@ public final class BotSettings {
 		String persona = i.getStringOr("Persona", "");
 		BotSettings s = forLevel(lv, Kits.exists(kit) ? Kits.styleOf(kit) : i.getStringOr("Style", "diamond").toLowerCase(Locale.ROOT),
 			kit, persona.isEmpty() ? null : persona);
+		if (i.getInt("TechSeed").isPresent()) {
+			s.techSeed = i.getIntOr("TechSeed", 0);
+			s.applyLevel(lv); // the same techniques as before the save
+		}
 		s.learn = i.getBooleanOr("Learn", true);
 		String nm = i.getStringOr("Name", "");
 		s.name = nm.isEmpty() ? null : nm;

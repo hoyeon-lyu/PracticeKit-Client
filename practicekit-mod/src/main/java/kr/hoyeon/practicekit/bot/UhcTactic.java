@@ -76,7 +76,7 @@ final class UhcTactic implements Tactic {
 		// "drain" - their escape water taken away with an empty bucket - from 200 / 240
 		BlockPos tf = t.blockPosition();
 		boolean webbed = level.getBlockState(tf).is(Blocks.COBWEB) || level.getBlockState(tf.above()).is(Blocks.COBWEB);
-		if (webbed && s.level >= 500 && webCooldown <= 40 && dist <= 4.5 && BotInventory.has(s.inventory, Items.COBWEB)) {
+		if (webbed && BotSettings.knows(self, s, "double_web", 500, true) && webCooldown <= 40 && dist <= 4.5 && BotInventory.has(s.inventory, Items.COBWEB)) {
 			BlockPos top = level.getBlockState(tf.above()).is(Blocks.COBWEB) ? tf.above(2) : tf.above();
 			if (level.getBlockState(top).isAir() && BotBrain.place(level, self, top, Blocks.COBWEB.defaultBlockState())) {
 				BotInventory.remove(s.inventory, Items.COBWEB, 1);
@@ -87,7 +87,7 @@ final class UhcTactic implements Tactic {
 		}
 		// 2.0 water push (UHC/SMP guides): a target with a wall a block or two behind it - water on our side of it
 		// washes it into the corner, where the web goes next (the water comes back into the bucket)
-		if (!webbed && water == null && s.level >= 560 && dist <= 4.2 && dist >= 2.2 && t.onGround() && trapCooldown <= 0
+		if (!webbed && water == null && BotSettings.knows(self, s, "water_push", 560, false) && dist <= 4.2 && dist >= 2.2 && t.onGround() && trapCooldown <= 0
 			&& b.actionCooldown <= 0 && BotInventory.has(s.inventory, Items.WATER_BUCKET) && BotInventory.has(s.inventory, Items.COBWEB)) {
 			Vec3 away = t.position().subtract(self.position()).multiply(1, 0, 1).normalize();
 			BlockPos behind1 = BlockPos.containing(t.position().add(away.scale(1.0))), behind2 = BlockPos.containing(t.position().add(away.scale(2.0)));
@@ -110,7 +110,7 @@ final class UhcTactic implements Tactic {
 		}
 		// 2.0 web trap (UHC/SMP guides): a webbed target in a corner gets boxed in - blocks on its open sides, so
 		// it can't walk out once the web is gone - and lava into its head block
-		if (webbed && s.level >= 540 && dist <= 4.5 && dist >= 1.8 && b.actionCooldown <= 0 && trapCooldown <= 0) {
+		if (webbed && BotSettings.knows(self, s, "web_trap", 540, false) && dist <= 4.5 && dist >= 1.8 && b.actionCooldown <= 0 && trapCooldown <= 0) {
 			int open = 0;
 			List<BlockPos> sides = new ArrayList<>();
 			for (BlockPos q : new BlockPos[]{tf.north(), tf.south(), tf.east(), tf.west()}) {
@@ -153,7 +153,7 @@ final class UhcTactic implements Tactic {
 				return true;
 			}
 		}
-		if (s.level >= 580 && dist <= 4.5 && BotInventory.has(s.inventory, Items.BUCKET)) {
+		if (BotSettings.knows(self, s, "web_drain", 580, false) && dist <= 4.5 && BotInventory.has(s.inventory, Items.BUCKET)) {
 			for (BlockPos q : new BlockPos[]{tf, tf.above(), tf.above(2), tf.north(), tf.south(), tf.east(), tf.west()}) {
 				if (!level.getFluidState(q).is(FluidTags.WATER) || !level.getFluidState(q).isSource() || q.equals(water)) continue;
 				if (self.getEyePosition().distanceTo(Vec3.atCenterOf(q)) > 4.8) continue;
