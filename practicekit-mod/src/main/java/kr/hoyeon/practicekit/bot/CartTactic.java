@@ -41,7 +41,8 @@ final class CartTactic implements Tactic {
 		if (pearlCooldown > 0) pearlCooldown--;
 		if (comboCooldown > 0) comboCooldown--;
 		if (cart != null && (cart.isRemoved() || cart.distanceTo(self) > 20 || ++phaseTicks > 160)) {
-			if (cart.isRemoved() && cart.distanceTo(t) < 4) boomTicks = 10; // it went off next to them
+			if (cart.isRemoved() && cart.distanceTo(t) < 4) { boomTicks = 10; b.stats.inc("cart_boom"); } // it went off next to them
+			else if (!cart.isRemoved()) b.stats.inc("cart_lost");
 			cart = null;
 			draw = 0;
 			waitArrow = 0;
@@ -102,7 +103,8 @@ final class CartTactic implements Tactic {
 		BlockPos spot = t.blockPosition();
 		// double cart (cart guide): a cart threw them up; the next cart goes where they come down
 		boolean landing = false;
-		if (BotSettings.knows(self, s, "double_cart", 660, true) && !t.onGround() && t.getKnownMovement().y < 0.1 && t.getY() - self.getY() > 1.5 && dist < 6) {
+		if (BotSettings.knows(self, s, "double_cart", 660, true) && !t.onGround() && t.getKnownMovement().y < 0.1 && t.getY() - self.getY() > 1.5 && dist < 6
+			&& b.clean(self, s, "double_cart", 660, true)) {
 			BlockPos land = landingSpot(level, t);
 			if (land != null) {
 				spot = land;
@@ -120,7 +122,7 @@ final class CartTactic implements Tactic {
 		// 2.0 rail, cart, fire, crossbow (cart guides): a fire on our side of the cart and a crossbow bolt through
 		// it - the bolt catches fire on the way and sets the cart off (flint and steel and a loaded crossbow)
 		if (closeAny && BotSettings.knows(self, s, "cart_fire_crossbow", 600, false) && BotInventory.has(s.inventory, Items.FLINT_AND_STEEL) && CrossbowUse.hasLoaded(self, s)
-			&& BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility)) {
+			&& BotSettings.tech(level.getRandom(), 0.3F + 0.4F * s.utility) && b.clean(self, s, "cart_fire_crossbow", 600, false)) {
 			Vec3 toSelf = self.position().subtract(Vec3.atBottomCenterOf(spot)).multiply(1, 0, 1).normalize();
 			BlockPos fire = BlockPos.containing(Vec3.atBottomCenterOf(spot).add(toSelf));
 			if (!fire.equals(spot) && !fire.equals(self.blockPosition()) && level.getBlockState(fire).isAir() && Nav.solid(level, fire.below())) {
@@ -139,7 +141,8 @@ final class CartTactic implements Tactic {
 		}
 		// 2.0 arrow first (cart guides): a flame arrow up in a short arc, then rail and cart where it comes down -
 		// the cart is there before they see it coming, and the arrow arrives on it
-		if (close && BotSettings.knows(self, s, "cart_arrow_first", 720, false) && (arrowFirstDraw > 0 || comboCooldown <= 0 && BotSettings.tech(level.getRandom(), 0.25F + 0.3F * s.utility))) {
+		if (close && BotSettings.knows(self, s, "cart_arrow_first", 720, false) && (arrowFirstDraw > 0 || comboCooldown <= 0 && BotSettings.tech(level.getRandom(), 0.25F + 0.3F * s.utility)
+			&& b.clean(self, s, "cart_arrow_first", 720, false))) {
 			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.BOW))) return false;
 			BotBrain.stopShield(self);
 			b.lookAt(self, s, Vec3.atCenterOf(spot), 0F, 0F);
@@ -170,7 +173,8 @@ final class CartTactic implements Tactic {
 			return true;
 		}
 		arrowFirstDraw = 0;
-		if (close && s.utility >= 0.7F) {
+		// 2.2: pressing all three at once is the hard part - a fumble is the slow version (cart first, shot after)
+		if (close && s.utility >= 0.7F && (draw > 0 || b.clean(self, s, "insta_cart", 520, true))) {
 			// insta-cart: pre-draw, then rail + cart + release together
 			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.BOW))) return false;
 			BotBrain.stopShield(self);
@@ -195,7 +199,7 @@ final class CartTactic implements Tactic {
 		}
 		// 2.0 pearl cart (cart guides): from far off, pearl in next to them - the cart follows at once on landing
 		if (dist > 8 && dist < 18 && carts && hasBow && arrows && BotSettings.knows(self, s, "cart_pearl", 620, true) && pearlCooldown <= 0 && t.onGround() && self.onGround()
-			&& self.hasLineOfSight(t) && BotSettings.tech(level.getRandom(), 0.04F + 0.08F * s.utility)) {
+			&& self.hasLineOfSight(t) && BotSettings.tech(level.getRandom(), 0.04F + 0.08F * s.utility) && b.clean(self, s, "cart_pearl", 620, true)) {
 			Vec3 near = t.position().add(self.position().subtract(t.position()).multiply(1, 0, 1).normalize().scale(3.2));
 			if (b.pearl(level, self, s, near, dist)) {
 				pearlCooldown = 120;
@@ -204,7 +208,10 @@ final class CartTactic implements Tactic {
 			}
 			pearlCooldown = 10;
 		}
-		if (dist > 6 && dist < 28 && hasBow && arrows && self.hasLineOfSight(t)) {
+		// 2.2: with carts left the kit's game is up close (rail, cart, flame arrow) - walk in rather than stand and
+		// shoot from range; the bow from afar is for when they are far off or the carts are gone
+		boolean closeIn = carts && dist < 13 && self.hasLineOfSight(t) && Math.abs(t.getY() - self.getY()) < 4;
+		if (dist > 6 && dist < 28 && hasBow && arrows && self.hasLineOfSight(t) && !closeIn && !BowUse.resting(b, level, draw)) {
 			Vec3 at = t.position().add(t.getDeltaMovement().scale(dist / 3.0)).add(0, t.getBbHeight() * 0.5, 0);
 			return shoot(b, level, self, s, at, true);
 		}

@@ -158,6 +158,21 @@ public final class BotSettings {
 		return knowsAt(s.techSeed, s.level, tech, center, common);
 	}
 
+	/**
+	 * 2.2: how often a technique the bot knows comes off cleanly: about 20% right where it starts being learned,
+	 * rising to 97% at {@code master} (common techniques: center + 450, others center + 380).
+	 */
+	public static float execution(BotSettings s, int center, boolean common) {
+		int from = Math.max(0, center - (common ? 300 : 180));
+		return execution(s, from, Math.min(1000, center + (common ? 450 : 380)));
+	}
+
+	/** The same with its own span: 20% at {@code easy}, 97% at {@code master}. */
+	public static float execution(BotSettings s, int easy, int master) {
+		float x = Math.max(0F, Math.min(1F, (s.level - easy) / (float) Math.max(1, master - easy)));
+		return 0.2F + 0.77F * x;
+	}
+
 	static boolean knowsAt(int seed, int level, String tech, int center, boolean common) {
 		int from = Math.max(0, center - (common ? 300 : 180)), full = Math.min(1000, center + (common ? 200 : 140));
 		if (level >= full) return true;

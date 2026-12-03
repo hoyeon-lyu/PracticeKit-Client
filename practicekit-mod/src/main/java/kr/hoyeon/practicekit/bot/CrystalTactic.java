@@ -47,7 +47,7 @@ final class CrystalTactic implements Tactic {
 			for (EndCrystal c : level.getEntitiesOfClass(EndCrystal.class, self.getBoundingBox().inflate(2.5, 1.0, 2.5))) {
 				if (c.tickCount <= 2 && c.distanceTo(self) < c.distanceTo(t)) {
 					jumpCooldown = 30;
-					if (level.getRandom().nextFloat() < 0.45F) {
+					if (level.getRandom().nextFloat() < 0.45F && b.clean(self, s, "crystal_jump", 580, true)) {
 						self.setJumping(true);
 						b.stats.inc("crystal_jump");
 					}
@@ -119,7 +119,7 @@ final class CrystalTactic implements Tactic {
 			b.stats.inc("crystal_break");
 			b.actionCooldown = s.actionDelay;
 			// D-tap: the base survives, so the next crystal goes on it at once
-			if (s.actionDelay <= 2 && crystals && isBase(level, base) && crystalSpace(level, base)) {
+			if (s.actionDelay <= 2 && crystals && isBase(level, base) && crystalSpace(level, base) && b.clean(self, s, "d_tap", 500, true)) {
 				if (placeCrystal(level, self, s, base)) b.stats.inc("d_tap");
 				b.actionCooldown = Math.max(1, s.actionDelay);
 			}
@@ -131,7 +131,7 @@ final class CrystalTactic implements Tactic {
 		// hit crystal (crystal guide): knock them up with the sword first, then crystal them in the air, where a
 		// crystal by their feet hurts more; from level 120
 		if (BotSettings.knows(self, s, "hit_crystal", 340, true) && t.onGround() && BotBrain.reachTo(self, t) <= s.reach
-			&& b.ticksSinceAttack >= BotBrain.cooldownTicks(self) && BotBrain.canSeeTarget(self, t)) {
+			&& b.ticksSinceAttack >= BotBrain.cooldownTicks(self) && BotBrain.canSeeTarget(self, t) && b.clean(self, s, "hit_crystal", 340, true)) {
 			b.melee(level, self, s, t, dist, false);
 			if (b.ticksSinceAttack == 0) {
 				b.stats.inc("hit_crystal");
@@ -192,7 +192,7 @@ final class CrystalTactic implements Tactic {
 					// 2.0 flat-ground crystal ("평엔", crystal guides): on flat ground the obsidian goes down at their
 					// feet level and the crystal on it in the same click rhythm, before they can step away
 					if (BotSettings.knows(self, s, "flat_crystal", 560, true) && p.getY() == feet.getY() && crystalSpace(level, p) && canClickTop(level, self, p)
-						&& placeCrystal(level, self, s, p)) {
+						&& b.clean(self, s, "flat_crystal", 560, true) && placeCrystal(level, self, s, p)) {
 						b.stats.inc("flat_crystal");
 						b.stats.inc("crystal_place");
 						b.actionCooldown = Math.max(1, s.actionDelay);

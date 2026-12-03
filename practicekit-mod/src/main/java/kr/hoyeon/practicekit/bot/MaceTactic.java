@@ -41,6 +41,7 @@ final class MaceTactic implements Tactic {
 	private int chargeCooldown;
 	private int lungeCooldown;
 	private boolean smashed;
+	private Boolean swapRoll; // 2.2: this fall's density swap came off (null: not tried yet)
 	private int dodgeTicks, dodgeCooldown, armorFlash;
 	private boolean reglided, hovered;
 	private Vec3 dodgeDir = Vec3.ZERO;
@@ -91,14 +92,24 @@ final class MaceTactic implements Tactic {
 
 		if (airborne) {
 			airTicks++;
-			holdMace(self, s);
+			// 2.2 density swap (sword-mace attribute swap, mace guides): the sword stays in the hand on the way
+			// down and the Density mace comes in on the very click (its smash with the sword's charge); a bot that
+			// hasn't learned it holds the mace the whole fall
+			boolean swapper = !spear && BotSettings.knows(self, s, "density_swap", 420, true)
+				&& (BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem()));
+			if (swapper && !smashed && !self.getMainHandItem().is(ItemTags.SWORDS)) {
+				BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.SWORDS));
+			} else if (!swapper) {
+				holdMace(self, s);
+			}
 			Walker.steer(self, to, 1F);
 			boolean descending = self.getDeltaMovement().y < 0;
 			// 2.0 spear-mace swap (spear mace guides): falling onto them just past sword reach - the click starts with
 			// the spear (its 4.5-block reach) and swaps to the mace on it, so the smash lands from spear range
 			double r0 = BotBrain.reachTo(self, t);
-			if (spear && !smashed && descending && self.fallDistance > 1.5 && r0 > s.reach + 0.3 && r0 <= 4.4 && BotSettings.knows(self, s, "spear_mace_swap", 520, false)
-				&& BotBrain.canSeeTarget(self, t) && (BotInventory.has(s.inventory, Items.NETHERITE_SPEAR) || self.getOffhandItem().is(Items.NETHERITE_SPEAR))) {
+			if (spear && !smashed && descending && self.fallDistance > 1.5 && r0 > s.reach - 0.2 && r0 <= 4.4 && BotSettings.knows(self, s, "spear_mace_swap", 400, true)
+				&& BotBrain.canSeeTarget(self, t) && (BotInventory.has(s.inventory, Items.NETHERITE_SPEAR) || self.getOffhandItem().is(Items.NETHERITE_SPEAR))
+				&& b.clean(self, s, "spear_mace_swap", 400, true)) {
 				holdMace(self, s);
 				if (self.getMainHandItem().is(Items.MACE)) {
 					b.lookAt(self, s, t.position().add(0, t.getBbHeight() * 0.5, 0), 0F, 0F);
@@ -111,7 +122,7 @@ final class MaceTactic implements Tactic {
 				}
 			}
 			if (descending && self.fallDistance > 1.5 && BotBrain.reachTo(self, t) <= s.reach + 0.3) {
-				if (t.isBlocking() && s.utility >= 0.5F && self.hasLineOfSight(t)
+				if (t.isBlocking() && s.utility >= 0.5F && self.hasLineOfSight(t) && b.clean(self, s, "stun_slam", 500, true)
 					&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
 					b.stats.inc("stun_slam");
 					// stun slam: the axe disables the shield, the mace lands in the same tick
@@ -120,10 +131,25 @@ final class MaceTactic implements Tactic {
 					holdMace(self, s);
 				}
 				// one charged smash per fall (the swap from the sword keeps its charge); later swings obey the cooldown
-				if (!smashed) b.ticksSinceAttack = 1000;
+				boolean swapped = false;
+				if (!smashed) {
+					// one try per fall: it comes off, or this fall's smash is lost
+					if (swapper && swapRoll == null) swapRoll = b.clean(self, s, "density_swap", 420, true);
+					if (swapper && swapRoll) {
+						holdMace(self, s);
+						swapped = true;
+					} else if (swapper) {
+						holdMace(self, s); // fumbled: the mace comes in a tick late - its own cooldown, not the sword's
+						b.ticksSinceAttack = 0;
+					}
+					if (!swapper || isDensityMace(self.getMainHandItem()) && b.ticksSinceAttack > 0) b.ticksSinceAttack = 1000;
+				}
 				int before = b.ticksSinceAttack;
 				b.melee(level, self, s, t, dist, false);
-				if (b.ticksSinceAttack == 0 && before > 0) smashed = true;
+				if (b.ticksSinceAttack == 0 && before > 0) {
+					smashed = true;
+					if (swapped) b.stats.inc("density_swap");
+				}
 			}
 			if ((self.onGround() && airTicks > 4) || airTicks > 80 || self.isInWater()) {
 				airborne = false;
@@ -142,7 +168,7 @@ final class MaceTactic implements Tactic {
 			return true;
 		}
 		if (BotSettings.knows(self, s, "mace_dodge", 400, true) && dodgeCooldown <= 0 && !t.onGround() && t.getMainHandItem().is(Items.MACE) && t.getDeltaMovement().y < -0.3
-			&& t.getY() > self.getY() + 2.5 && horiz < 4.5 && t.fallDistance > 2) {
+			&& t.getY() > self.getY() + 2.5 && horiz < 4.5 && t.fallDistance > 2 && b.clean(self, s, "mace_dodge", 400, true)) {
 			Vec3 flat = new Vec3(to.x, 0, to.z);
 			Vec3 side = flat.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : new Vec3(-flat.z, 0, flat.x).normalize();
 			if (self.getRandom().nextBoolean()) side = side.scale(-1);
@@ -189,8 +215,9 @@ final class MaceTactic implements Tactic {
 		}
 		// 2.0 none-spear swap (lunge swap, spear mace guides): chasing from further off, a click with the hand that
 		// holds no spear swaps to the Lunge spear for that one jab - the dash - and straight back
-		if (spear && lungeCooldown <= 0 && horiz >= 7.5 && horiz < 14 && self.onGround() && BotSettings.knows(self, s, "none_spear_swap", 480, true) && s.food >= 7
-			&& !self.getMainHandItem().is(Items.NETHERITE_SPEAR) && b.yawError(self, t) < 15F) {
+		// (2.2: used far more - from 4 to 16 blocks, learned earlier, a shorter wait between dashes)
+		if (spear && lungeCooldown <= 0 && horiz >= 4.0 && horiz < 16 && self.onGround() && BotSettings.knows(self, s, "none_spear_swap", 360, true) && s.food >= 7
+			&& !self.getMainHandItem().is(Items.NETHERITE_SPEAR) && b.yawError(self, t) < 15F && b.clean(self, s, "none_spear_swap", 360, true)) {
 			ItemStack before = self.getMainHandItem();
 			if (BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR) && Kits.hasEnch(st, Enchantments.LUNGE))) {
 				PiercingWeapon pw = self.getMainHandItem().get(DataComponents.PIERCING_WEAPON);
@@ -201,7 +228,7 @@ final class MaceTactic implements Tactic {
 					pw.attack(self, EquipmentSlot.MAINHAND);
 					Hunger.exhaust(s, 4F * lunge + 0.1F);
 					b.stats.inc("none_spear_swap");
-					lungeCooldown = 16 - Math.round(6 * s.utility);
+					lungeCooldown = 10 - Math.round(4 * s.utility);
 				}
 				// back to what was in the hand (the attack cooldown of the sword is not touched)
 				final ItemStack was = before;
@@ -231,7 +258,8 @@ final class MaceTactic implements Tactic {
 		// wind charge launch when close
 		boolean hasMace = BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem())
 			|| BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE);
-		boolean canLaunch = launchCooldown <= 0 && self.onGround() && horiz > 1.2 && horiz < 5.5
+		// (2.2: the spear kit launches from further out too - the spear-mace swap smashes from spear range)
+		boolean canLaunch = launchCooldown <= 0 && self.onGround() && horiz > 1.2 && horiz < (spear ? 7.0 : 5.5)
 			&& Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT) && hasMace
 			&& !Nav.solid(level, self.blockPosition().above(2)) && !Nav.solid(level, self.blockPosition().above(3));
 		if (canLaunch && BotSettings.tech(level.getRandom(), 0.3F + 0.6F * s.utility)) {
@@ -250,6 +278,7 @@ final class MaceTactic implements Tactic {
 			holdMace(self, s);
 			b.stats.inc("wind_charge_launch");
 			smashed = false;
+			swapRoll = null;
 			airborne = true;
 			airTicks = 0;
 			return true;
@@ -259,7 +288,7 @@ final class MaceTactic implements Tactic {
 		int cooldown = BotBrain.cooldownTicks(self);
 		if (!spear && s.utility >= 0.6F && t.getArmorValue() >= 15 && b.ticksSinceAttack >= cooldown
 			&& BotBrain.reachTo(self, t) <= s.reach && BotBrain.canSeeTarget(self, t) && !t.isBlocking()
-			&& Kits.isPrimaryWeapon(s.weaponKit(), self.getMainHandItem())
+			&& Kits.isPrimaryWeapon(s.weaponKit(), self.getMainHandItem()) && b.clean(self, s, "breach_swap", 460, true)
 			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isBreachMace)) {
 			b.melee(level, self, s, t, dist, true);
 			if (b.ticksSinceAttack == 0) b.stats.inc("breach_swap"); // counted only when the swing went out
@@ -283,7 +312,8 @@ final class MaceTactic implements Tactic {
 				pearl = null;
 				return false;
 			}
-			if (apex && BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) == 1) {
+			// 2.2: the burst has to come at the top - a fumbled one leaves the pearl to land on its own
+			if (apex && b.clean(self, s, "pearl_catch", 400, true) && BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) == 1) {
 				Vec3 at = pearl.position();
 				pearl.discard();
 				pearl = null;
@@ -294,6 +324,7 @@ final class MaceTactic implements Tactic {
 				holdMace(self, s);
 				b.stats.inc("pearl_catch");
 				smashed = false;
+			swapRoll = null;
 				airborne = true;
 				airTicks = 0;
 			}
@@ -306,7 +337,7 @@ final class MaceTactic implements Tactic {
 			|| !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.COMBAT) || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 2)
 			|| Nav.solid(level, self.blockPosition().above(2)))) return false;
 		if (!boosted && BotSettings.knows(self, s, "high_pearl_catch", 580, true) && horiz < 6.5 && Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 3)
-			&& level.getRandom().nextFloat() < 0.5F) {
+			&& level.getRandom().nextFloat() < 0.5F && b.clean(self, s, "high_pearl_catch", 580, true)) {
 			boolean open = true;
 			for (int dy = 3; dy <= 14; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) open = false;
 			if (open && BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) == 1) {
@@ -539,6 +570,7 @@ final class MaceTactic implements Tactic {
 		if (smash) {
 			holdMace(self, s);
 			smashed = false;
+			swapRoll = null;
 			airborne = true;
 			airTicks = 0;
 		}

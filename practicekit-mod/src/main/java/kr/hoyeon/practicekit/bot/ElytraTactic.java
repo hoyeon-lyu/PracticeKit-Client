@@ -52,7 +52,7 @@ final class ElytraTactic implements Tactic {
 		// the bow (Infinity: the one plain arrow never runs out) between crossbow shots
 		boolean bow = BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0;
 		if (bow && BotInventory.hasArrows(s.inventory) && dist > 9 && dist < 34 && BotBrain.canSeeTarget(self, t)
-			&& !CrossbowUse.hasLoaded(self, s)) {
+			&& !CrossbowUse.hasLoaded(self, s) && !BowUse.resting(b, level, draw)) {
 			Vec3 lead = t.position().add(t.getDeltaMovement().scale(dist / 2.8)).add(0, t.getBbHeight() * 0.55, 0);
 			self.zza = dist < 14 ? -0.4F : 0.3F;
 			return BowUse.tick(b, level, self, s, lead, true, () -> draw++, d -> draw = d);

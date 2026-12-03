@@ -121,6 +121,22 @@ public final class Battlefield {
 		return Wilds.isNatural(map);
 	}
 
+	/**
+	 * 2.2: this round's starting spots, one per fighter (players first, then the bots), spread evenly round a
+	 * circle at the edge of the map, everyone facing the middle. Empty before the first round.
+	 */
+	final List<Vec3> slots = new java.util.ArrayList<>();
+	final List<Float> slotYaws = new java.util.ArrayList<>();
+
+	/** Starting spot k of this round (falls back to the old two spawns). */
+	Vec3 slot(int k) {
+		return k >= 0 && k < slots.size() ? slots.get(k) : spawn(Math.min(k, 1));
+	}
+
+	float slotYaw(int k) {
+		return k >= 0 && k < slotYaws.size() ? slotYaws.get(k) : spawnYaw(Math.min(k, 1));
+	}
+
 	/** Where player i (0 = owner, 1 = opponent or bot) starts. */
 	Vec3 spawn(int i) {
 		if (!natural()) return arena().spawn(i);

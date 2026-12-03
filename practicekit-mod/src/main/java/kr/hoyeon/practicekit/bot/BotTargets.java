@@ -112,7 +112,35 @@ public final class BotTargets {
 	 * the others until the once-a-second look again in {@code recheck}).
 	 */
 	static LivingEntity choose(ServerLevel level, Mannequin self, BotSettings s, LivingEntity current, boolean recheck) {
+		LivingEntity e = chooseSpec(level, self, s, current, recheck);
+		if (e != null) return e;
+		// the fallback, too, keeps its pick between looks
+		if (self.tickCount % 10 != 0 && stillValid(self, s, current)) return current;
+		// 2.2: nobody left that fits the target spec (the one it was told to fight is gone, offline or dead): the
+		// nearest player or bot instead, until the spec's own target is back. Bots of the same battlefield are on
+		// the same side and are left alone.
+		boolean arena = self.entityTags().contains(ARENA_TAG);
+		LivingEntity best = null;
+		double bestD = Double.MAX_VALUE;
+		for (LivingEntity c : candidates(level, self, s, true, true)) {
+			if (arena && c.entityTags().contains(ARENA_TAG)) continue;
+			double d = self.distanceToSqr(c);
+			if (d < bestD) {
+				bestD = d;
+				best = c;
+			}
+		}
+		return best;
+	}
+
+	/** The tag battlefield bots carry (Battlefields.BOT_TAG). */
+	private static final String ARENA_TAG = "practicekit.battlefield_bot";
+
+	private static LivingEntity chooseSpec(ServerLevel level, Mannequin self, BotSettings s, LivingEntity current, boolean recheck) {
 		String spec = s.targetMode == null ? DEFAULT : s.targetMode;
+		// 2.2: "nearest" picks are looked at again twice a second (not every tick) while the current one still fits
+		if (spec.startsWith("nearest") && self.tickCount % 10 != 0 && stillValid(self, s, current)
+			&& (spec.equals("nearest") || (current instanceof Player) == spec.equals("nearest_player"))) return current;
 		RandomSource r = self.getRandom();
 		switch (spec) {
 			case "this" -> {

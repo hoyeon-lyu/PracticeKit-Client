@@ -54,7 +54,7 @@ final class CreeperTactic implements Tactic {
 				Vec3 dir = c.position().subtract(self.position()).multiply(1, 0, 1);
 				if (dir.lengthSqr() < 0.8) continue; // on top of us: too late
 				BlockPos front = BlockPos.containing(self.position().add(dir.normalize().scale(1.1)));
-				if (front.equals(c.blockPosition())) continue;
+				if (front.equals(c.blockPosition()) || !b.clean(self, s, "creeper_block", 520, false)) continue;
 				boolean placed = false;
 				for (BlockPos q : new BlockPos[]{front, front.above()}) placed |= BotBrain.placeWallBlock(level, self, s, q);
 				if (placed) {
@@ -95,7 +95,8 @@ final class CreeperTactic implements Tactic {
 			if (launch.isRemoved() || !launch.isAlive() || ++launchTicks > 12) {
 				launch = null;
 			} else if (launchTicks >= 2 && BotBrain.cooldownTicks(self) <= b.ticksSinceAttack) {
-				if (smack(b, level, self, s, launch, t)) b.stats.inc("creeper_launch");
+				// 2.2: hitting it the right way at the right moment takes practice; a fumble leaves it where it stands
+				if (b.clean(self, s, "creeper_launch", 340, true) && smack(b, level, self, s, launch, t)) b.stats.inc("creeper_launch");
 				launch = null;
 				return true;
 			} else {
@@ -105,9 +106,10 @@ final class CreeperTactic implements Tactic {
 		}
 		// 1.18 "TNT right before the creeper blows" (creeper guides): lit TNT on our side of our own creeper next to
 		// them - the creeper's blast throws the TNT onto them (a second blast they can't walk out of in time)
-		if (BotSettings.knows(self, s, "tnt_before_creeper", 650, false) && tntCooldown <= 0 && BotInventory.count(s.inventory, Kits::isLitTnt) > 0) {
+		if (BotSettings.knows(self, s, "tnt_before_creeper", 520, false) && tntCooldown <= 0 && BotInventory.count(s.inventory, Kits::isLitTnt) > 0) {
 			for (var c : mine) {
-				if (!c.isIgnited() || c.tickCount < 18 || c.tickCount > 26 || c.distanceTo(t) > 2.6) continue;
+				if (!c.isIgnited() || c.tickCount < 16 || c.tickCount > 26 || c.distanceTo(t) > 3.5) continue;
+				if (!b.clean(self, s, "tnt_before_creeper", 520, false)) break;
 				Vec3 back = self.position().subtract(c.position()).multiply(1, 0, 1);
 				if (back.lengthSqr() < 1e-4) continue;
 				BlockPos spot = BlockPos.containing(c.position().add(back.normalize().scale(1.1)));
@@ -145,6 +147,7 @@ final class CreeperTactic implements Tactic {
 				if (mine.contains(c) || c.entityTags().contains(PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID())) continue;
 				Vec3 toC = c.position().subtract(self.position()), toT = t.position().subtract(self.position());
 				if (toC.horizontalDistance() < 0.6 || toC.normalize().dot(toT.normalize()) < 0.5) continue;
+				if (!b.clean(self, s, "creeper_rebound", 500, true)) break;
 				if (smack(b, level, self, s, c, t)) {
 					b.stats.inc("creeper_rebound");
 					return true;
@@ -154,7 +157,7 @@ final class CreeperTactic implements Tactic {
 		if (placeTnt(b, level, self, s, t, dist)) return true;
 		if (tntCannon(b, level, self, s, t, dist)) return true;
 		// out of creeper range: the bow with the kit's Slowness IV and Harming II arrows
-		if (dist > 9 && dist < 30 && self.hasLineOfSight(t) && BotInventory.hasArrows(s.inventory)
+		if (dist > 9 && dist < 30 && self.hasLineOfSight(t) && BotInventory.hasArrows(s.inventory) && !BowUse.resting(b, level, draw)
 			&& !BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).isEmpty()) {
 			Vec3 lead = t.position().add(t.getDeltaMovement().scale(dist / 2.6)).add(0, t.getBbHeight() * 0.55, 0);
 			return BowUse.tick(b, level, self, s, lead, true, () -> draw++, d -> draw = d);
@@ -247,27 +250,33 @@ final class CreeperTactic implements Tactic {
 	 * fuse. The ones behind go off first and throw the top one in a high arc toward the target, where it lands and
 	 * goes off; the bot runs back from the charge.
 	 */
+	/** 2.2: the cannon could go now (Mobility then doesn't pearl in from cannon range). */
+	boolean cannonReady(Mannequin self, BotSettings s) {
+		return cannonCooldown <= 0 && BotSettings.knows(self, s, "tnt_cannon", 560, false)
+			&& BotInventory.count(s.inventory, Kits::isLitTnt) >= 2 && !BotBrain.wallBlock(s).isEmpty();
+	}
+
 	private boolean tntCannon(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (cannonCooldown > 0) cannonCooldown--;
-		if (!BotSettings.knows(self, s, "tnt_cannon", 700, false) || cannonCooldown > 0 || tntCooldown > 0 || b.actionCooldown > 0 || dist < 7 || dist > 13
-			|| !self.onGround() || !t.onGround() || BotBrain.wallBlock(s).isEmpty() || BotInventory.count(s.inventory, Kits::isLitTnt) < 2
-			|| !BotSettings.tech(level.getRandom(), 0.04F + 0.1F * s.utility)) return false;
-		Vec3 d = t.position().subtract(self.position()).multiply(1, 0, 1).normalize();
-		BlockPos charge = BlockPos.containing(self.position().add(d.scale(3.2)));
-		BlockPos base = BlockPos.containing(self.position().add(d.scale(4.3)));
-		BlockPos top = base.above();
-		if (charge.equals(base) || !level.getBlockState(charge).canBeReplaced() || !Nav.solid(level, charge.below())
-			|| !level.getBlockState(base).canBeReplaced() || !Nav.solid(level, base.below()) || !level.getBlockState(top).canBeReplaced()) return false;
-		if (!BotBrain.placeWallBlock(level, self, s, base)) return false;
-		cannonCooldown = 200;
-		// the shell on the block: it flies when the charge goes off, then explodes where it comes down
-		spawnTnt(level, self, s, Vec3.atBottomCenterOf(top), 40);
-		// the charge behind it (two side by side when there are enough)
-		var c1 = spawnTnt(level, self, s, Vec3.atBottomCenterOf(charge), 10);
-		Vec3 side = new Vec3(-d.z, 0, d.x);
-		BlockPos charge2 = BlockPos.containing(Vec3.atBottomCenterOf(charge).add(side));
-		if (BotInventory.count(s.inventory, Kits::isLitTnt) > 0 && level.getBlockState(charge2).canBeReplaced() && Nav.solid(level, charge2.below())) {
-			spawnTnt(level, self, s, Vec3.atBottomCenterOf(charge2), 10);
+		// 2.2: learned earlier (it was 520-840, now 380-700), from 6 to 16 blocks, whether they are on the ground or
+		// not, and no longer held back by the cooldown of the plain TNT (it has its own)
+		if (!BotSettings.knows(self, s, "tnt_cannon", 560, false) || cannonCooldown > 0 || b.actionCooldown > 0 || dist < 6 || dist > 16
+			|| !self.onGround() || BotBrain.wallBlock(s).isEmpty() || BotInventory.count(s.inventory, Kits::isLitTnt) < 2
+			|| !BotSettings.tech(level.getRandom(), 0.08F + 0.15F * s.utility)) return false;
+		// 2.2: aimed - every layout (where the block goes, which charges go where) is worked out with the game's own
+		// explosion push and TNT flight, and the one that brings the shell down closest to them is built
+		int have = BotInventory.count(s.inventory, Kits::isLitTnt);
+		CannonPlan plan = planCannon(level, self, t, have);
+		if (plan == null || plan.miss() > 3.0) return false;
+		if (!b.clean(self, s, "tnt_cannon", 560, false) || !BotBrain.placeWallBlock(level, self, s, plan.base())) return false;
+		cannonCooldown = 140;
+		BlockPos base = plan.base();
+		// the shell on the block: thrown when the charges go off, it explodes as it comes down
+		spawnTnt(level, self, s, Vec3.atBottomCenterOf(base.above()), CHARGE_FUSE + plan.flight() + 1);
+		net.minecraft.world.entity.item.PrimedTnt c1 = null;
+		for (BlockPos c : plan.charges()) {
+			var tnt = spawnTnt(level, self, s, Vec3.atBottomCenterOf(c), CHARGE_FUSE);
+			if (c1 == null) c1 = tnt;
 		}
 		myTnt = c1; // the brain runs from it at once
 		pearledOut = true; // no pearl needed for this one: it is in front, the way back is open
@@ -278,6 +287,105 @@ final class CreeperTactic implements Tactic {
 		tntCooldown = 120;
 		b.actionCooldown = Math.max(b.actionCooldown, s.actionDelay);
 		return true;
+	}
+
+	private static final int CHARGE_FUSE = 10;
+
+	/** Where the cannon's block goes, its charges, how long the shell flies and how far from the target it lands. */
+	private record CannonPlan(BlockPos base, List<BlockPos> charges, int flight, double miss, Vec3 v0, Vec3 land) {
+	}
+
+	/**
+	 * Tries the layouts - the block 4 or 5 blocks out toward the target, one to three charges behind it (straight
+	 * behind, two behind, side by side) - and works out where each one would drop the shell: the push of every
+	 * charge as vanilla gives it ((1 - distance / 8) x the share of the shell the blast can see, along the line
+	 * from the blast to the shell's feet), then the TNT's flight (gravity 0.04, drag 0.98 a tick). The plan whose
+	 * shell lands nearest to the target wins.
+	 */
+	private static CannonPlan planCannon(ServerLevel level, Mannequin self, LivingEntity t, int tnt) {
+		Vec3 d = t.position().subtract(self.position()).multiply(1, 0, 1).normalize();
+		Vec3 side = new Vec3(-d.z, 0, d.x);
+		CannonPlan best = null;
+		for (double out : new double[]{4.0, 4.6, 5.2}) {
+			BlockPos base = BlockPos.containing(self.position().add(d.scale(out)));
+			BlockPos top = base.above();
+			if (!level.getBlockState(base).canBeReplaced() || !Nav.solid(level, base.below()) || !level.getBlockState(top).canBeReplaced()) continue;
+			if (!level.getBlockState(top.above()).getCollisionShape(level, top.above()).isEmpty()) continue;
+			Vec3 bc = Vec3.atBottomCenterOf(base);
+			BlockPos b1 = BlockPos.containing(bc.subtract(d)), b2 = BlockPos.containing(bc.subtract(d.scale(2)));
+			BlockPos l1 = BlockPos.containing(bc.subtract(d).add(side)), r1 = BlockPos.containing(bc.subtract(d).subtract(side));
+			List<List<BlockPos>> layouts = new ArrayList<>();
+			layouts.add(List.of(b1));
+			layouts.add(List.of(b2));
+			layouts.add(List.of(l1));
+			layouts.add(List.of(b1, b2));
+			layouts.add(List.of(l1, r1));
+			layouts.add(List.of(b1, l1));
+			if (tnt >= 4) layouts.add(List.of(b1, l1, r1));
+			for (List<BlockPos> charges : layouts) {
+				if (charges.size() + 1 > tnt) continue;
+				boolean ok = true;
+				for (BlockPos c : charges) {
+					if (c.equals(base) || !level.getBlockState(c).canBeReplaced() || !Nav.solid(level, c.below())
+						|| Vec3.atBottomCenterOf(c).distanceTo(self.position()) < 2.6) ok = false;
+				}
+				if (!ok) continue;
+				Vec3 shellPos = Vec3.atBottomCenterOf(top);
+				Vec3 v = Vec3.ZERO;
+				for (BlockPos c : charges) {
+					Vec3 center = Vec3.atBottomCenterOf(c).add(0, 0.98 * 0.0625, 0);
+					double dist = shellPos.distanceTo(center) / 8.0;
+					if (dist > 1) continue;
+					double seen = seen(level, center, shellPos, base);
+					Vec3 dir = shellPos.subtract(center).normalize();
+					v = v.add(dir.scale((1 - dist) * seen));
+				}
+				if (v.lengthSqr() < 1e-4) continue;
+				Vec3 v0 = v;
+				// the flight, down to the target's feet level
+				Vec3 p = shellPos;
+				int ticks = 0;
+				boolean landed = false;
+				for (; ticks < 80; ticks++) {
+					v = v.add(0, -0.04, 0);
+					p = p.add(v);
+					v = v.scale(0.98);
+					if (v.y < 0 && p.y <= t.getY()) {
+						landed = true;
+						break;
+					}
+				}
+				if (!landed) continue;
+				double miss = Math.hypot(p.x - t.getX(), p.z - t.getZ());
+				if (best == null || miss < best.miss()) best = new CannonPlan(base, charges, ticks + 1, miss, v0, p);
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * The share of the shell (a 0.98 cube at {@code shell}) the blast at {@code center} can see, sampled the way
+	 * vanilla does (a 4x4x4 grid of points, a line from each to the blast); the cannon's block counts as solid.
+	 */
+	private static double seen(ServerLevel level, Vec3 center, Vec3 shell, BlockPos base) {
+		int hit = 0, all = 0;
+		for (int ix = 0; ix < 4; ix++) {
+			for (int iy = 0; iy < 4; iy++) {
+				for (int iz = 0; iz < 4; iz++) {
+					Vec3 q = new Vec3(shell.x - 0.49 + 0.98 * ix / 3, shell.y + 0.98 * iy / 3, shell.z - 0.49 + 0.98 * iz / 3);
+					all++;
+					boolean blocked = false;
+					Vec3 step = center.subtract(q);
+					int n = (int) Math.ceil(step.length() / 0.1);
+					for (int k = 1; k < n && !blocked; k++) {
+						BlockPos at = BlockPos.containing(q.add(step.scale(k / (double) n)));
+						if (at.equals(base) || Nav.solid(level, at)) blocked = true;
+					}
+					if (!blocked) hit++;
+				}
+			}
+		}
+		return all == 0 ? 0 : hit / (double) all;
 	}
 
 	private static net.minecraft.world.entity.item.PrimedTnt spawnTnt(ServerLevel level, Mannequin self, BotSettings s, Vec3 at, int fuse) {

@@ -56,7 +56,7 @@ final class CrossbowUse {
 	 */
 	boolean fire(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist, double min, double max) {
 		if (charging > 0 || dist < min || dist > max || b.actionCooldown > 0 || self.isUsingItem()) return false;
-		if (!hasLoaded(self, s) || !BotBrain.canSeeTarget(self, t)) return false;
+		if (!hasLoaded(self, s) || !BotBrain.canSeeTarget(self, t) || BowUse.resting(b, level, 0)) return false;
 		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, CrossbowUse::isLoaded)) return false;
 		BotBrain.stopShield(self);
 		ItemStack crossbow = self.getMainHandItem();
@@ -77,6 +77,7 @@ final class CrossbowUse {
 		b.lookAt(self, s, at, 0F, 0F);
 		b.actionCooldown = Math.max(b.actionCooldown, 4);
 		b.stats.inc("crossbow_shot");
+		BowUse.noteShot(b, level, s);
 		b.holdWeapon(self, s);
 		return true;
 	}

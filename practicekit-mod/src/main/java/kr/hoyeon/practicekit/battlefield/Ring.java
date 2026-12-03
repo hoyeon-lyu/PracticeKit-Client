@@ -92,8 +92,21 @@ record Ring(Kind kind, int radius, long seed) implements Layout {
 		return h;
 	}
 
-	/** Height above FLOOR_Y of the ground at this column; flat around the two spawns. */
+	private static final java.util.Map<Ring, int[]> HEIGHTS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** Height above FLOOR_Y of the ground at this column; flat around the two spawns (2.2: worked out once per map). */
 	int height(int x, int z) {
+		int r = radius + THICK, w = 2 * r + 1;
+		if (Math.abs(x) > r || Math.abs(z) > r) return heightRaw(x, z);
+		int[] h = HEIGHTS.computeIfAbsent(this, k -> {
+			int[] a = new int[w * w];
+			for (int ix = -r; ix <= r; ix++) for (int iz = -r; iz <= r; iz++) a[(ix + r) * w + iz + r] = heightRaw(ix, iz);
+			return a;
+		});
+		return h[(x + r) * w + z + r];
+	}
+
+	private int heightRaw(int x, int z) {
 		int sx = radius - 8;
 		double spawnH = raw(sx, 0);
 		double ds = Math.sqrt((double) (Math.abs(x) - sx) * (Math.abs(x) - sx) + (double) z * z);
@@ -110,6 +123,14 @@ record Ring(Kind kind, int radius, long seed) implements Layout {
 	/** The ground block at this column, depth blocks below its surface (0 = the surface itself). */
 	private BlockState ground(int x, int z, int y, int depth) {
 		if (y <= bottomY()) return s(Blocks.BEDROCK);
+		if (depth > 2 || depth > 0 && kind != Kind.DESERT) {
+			// below the top: no patches, no noise needed (2.2: most of the blocks, so this is worth it)
+			return switch (kind) {
+				case PLAIN -> depth <= 3 ? s(Blocks.DIRT) : s(Blocks.STONE);
+				case DESERT -> depth <= 6 ? s(Blocks.SANDSTONE) : s(Blocks.STONE);
+				case STONE -> s(Blocks.STONE);
+			};
+		}
 		double n = noise(x, z, 11, salt() + 31);
 		double m = hash(x, z, salt() + 3);
 		return switch (kind) {
@@ -197,7 +218,7 @@ record Ring(Kind kind, int radius, long seed) implements Layout {
 	}
 
 	/** The block this map wants at x, y, z (inside, buttress or wall columns). */
-	private BlockState want(Col c, int x, int y, int z, int surf) {
+	private BlockState want(Col c, int x, int y, int z, int surf, boolean p, boolean centre, boolean merlonCol) {
 		if (y <= bottomY()) return s(Blocks.BEDROCK);
 		if (y <= surf) {
 			if (c == Col.INSIDE) return ground(x, z, y, surf - y);
@@ -208,13 +229,12 @@ record Ring(Kind kind, int radius, long seed) implements Layout {
 		if (c == Col.INSIDE) return s(Blocks.AIR);
 		int top = wallTopY();
 		if (c == Col.BUTTRESS) return y <= top - 2 ? pillarBlock(y) : s(Blocks.AIR);
-		boolean p = pillar(x, z);
 		if (y <= top) return p ? pillarBlock(y) : wallBody(x, y, z, surf);
 		if (p) {
 			// the pillar stands 4 above the wall, a lantern on its middle block
 			if (y <= top + 4) return pillarBlock(y);
-			if (y == top + 5 && pillarCentre(x, z)) return lantern();
-		} else if (y <= top + 2 && Math.floorMod(along(x, z) / 2, 2) == 0) {
+			if (y == top + 5 && centre) return lantern();
+		} else if (y <= top + 2 && merlonCol) {
 			return merlon(); // battlements
 		}
 		if (y <= top + BARRIER) return s(Blocks.BARRIER);
@@ -251,6 +271,9 @@ record Ring(Kind kind, int radius, long seed) implements Layout {
 				Col c = col(x, z);
 				if (c == Col.NONE) continue;
 				int surf = FLOOR_Y + height(x, z);
+				// 2.2: what only depends on the column, worked out once for it rather than for every block
+				boolean pil = c != Col.INSIDE && pillar(x, z), centre = pil && pillarCentre(x, z);
+				boolean merlonCol = c == Col.WALL && Math.floorMod(along(x, z) / 2, 2) == 0;
 				int solidTop = solidTop(c, surf);
 				LevelChunk chunk = level.getChunk(x >> 4, z >> 4);
 				for (int y = bottom; y <= top; y++) {
@@ -263,7 +286,7 @@ record Ring(Kind kind, int radius, long seed) implements Layout {
 						}
 					}
 					p.set(x, y, z);
-					BlockState w = want(c, x, y, z, surf);
+					BlockState w = want(c, x, y, z, surf, pil, centre, merlonCol);
 					if (chunk.getBlockState(p) != w) {
 						level.setBlock(p, w, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
 						changed++;
@@ -283,9 +306,9 @@ record Ring(Kind kind, int radius, long seed) implements Layout {
 
 	/** Turns anything thrown or shot at the wall back towards the middle, keeping its speed. */
 	void pushProjectiles(ServerLevel level) {
-		double r = radius + 4;
-		AABB box = new AABB(-r, bottomY(), -r, r + 1, level.getMaxY() + 64, r + 1);
-		for (Projectile pr : level.getEntitiesOfClass(Projectile.class, box)) {
+		// 2.2: the map's own dimension holds little more than the fight, so every projectile in it is looked at
+		// (much cheaper than a search box the size of the whole map, every tick)
+		for (Projectile pr : level.getEntities(net.minecraft.world.level.entity.EntityTypeTest.forClass(Projectile.class), e -> true)) {
 			double dx = pr.getX() - 0.5, dz = pr.getZ() - 0.5;
 			double d = Math.sqrt(dx * dx + dz * dz);
 			if (d < radius - PUSH_ZONE || d < 1e-3) continue;

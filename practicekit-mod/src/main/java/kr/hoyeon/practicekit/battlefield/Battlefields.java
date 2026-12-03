@@ -10,6 +10,9 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.core.component.DataComponents;
@@ -453,12 +456,15 @@ public final class Battlefields {
 		}
 		PracticeKit.LOGGER.info("Battlefield {} round {}: map reset ({} blocks, {} ms)", bf.name, bf.roundNo, changed,
 			(System.nanoTime() - t0) / 1_000_000);
+		// 2.2: everyone starts on a circle round the edge of the map, evenly apart, facing the middle
+		circleSlots(bf, level, players.size() + (bf.isBotBattle() ? bf.specs().size() : 0));
+		if (bf.natural()) forceAround(bf, level, bf.slots.toArray(Vec3[]::new));
 		for (int i = 0; i < players.size(); i++) {
 			ServerPlayer p = players.get(i);
-			Vec3 at = bf.spawn(i);
+			Vec3 at = bf.slot(i);
 			p.stopUsingItem();
 			p.setGameMode(GameType.SURVIVAL);
-			p.teleportTo(level, at.x, at.y, at.z, Set.of(), bf.spawnYaw(i), 0F, true);
+			p.teleportTo(level, at.x, at.y, at.z, Set.of(), bf.slotYaw(i), 0F, true);
 			resetBody(p);
 			p.setExperienceLevels(0); // the arena kit's own XP bottles only (the player's levels come back afterwards)
 			p.experienceProgress = 0F;
@@ -470,7 +476,7 @@ public final class Battlefields {
 			List<Battlefield.BotSpec> specs = bf.specs();
 			java.util.Set<String> taken = new java.util.HashSet<>();
 			for (int i = 0; i < specs.size(); i++) {
-				Mannequin b = spawnBot(bf, level, i, specs.size(), taken);
+				Mannequin b = spawnBot(bf, level, i, players.size() + i, taken);
 				if (b != null) bf.bots.add(b);
 			}
 		}
@@ -528,14 +534,12 @@ public final class Battlefields {
 	 * Bot i of n (1.18: a bot battle may have up to 10, each with its own kit, level, character and target), side by
 	 * side on the far spawn, 1.6 blocks apart.
 	 */
-	private static Mannequin spawnBot(Battlefield bf, ServerLevel level, int i, int n, java.util.Set<String> taken) {
+	private static Mannequin spawnBot(Battlefield bf, ServerLevel level, int i, int slot, java.util.Set<String> taken) {
 		Battlefield.BotSpec spec = bf.specs().get(i);
 		Mannequin bot = EntityTypes.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
 		if (bot == null) return null;
-		Vec3 at = bf.spawn(1);
-		float yaw = bf.spawnYaw(1);
-		Vec3 side = new Vec3(Mth.cos(yaw * Mth.DEG_TO_RAD), 0, Mth.sin(yaw * Mth.DEG_TO_RAD));
-		at = at.add(side.scale((i - (n - 1) / 2.0) * 1.6));
+		Vec3 at = bf.slot(slot);
+		float yaw = bf.slotYaw(slot);
 		bot.snapTo(at.x, at.y, at.z, yaw, 0F);
 		bot.setYHeadRot(yaw);
 		bot.setYBodyRot(yaw);
@@ -569,6 +573,64 @@ public final class Battlefields {
 	}
 
 	/** Force-loads the 5x5 chunks round each point (and lets go of the ones forced before that are no longer needed). */
+	/**
+	 * 2.2: n starting spots evenly round a circle at the edge of the map (the owner where its old spawn was, at
+	 * the -x end), each on safe ground and facing the middle. Built maps: the ring's or square arena's own edge;
+	 * natural maps: the circle through the two spawns found for the map.
+	 */
+	private static void circleSlots(Battlefield bf, ServerLevel level, int n) {
+		bf.slots.clear();
+		bf.slotYaws.clear();
+		if (n <= 0) return;
+		double cx, cz, r;
+		if (bf.natural()) {
+			Vec3 a = bf.spawn(0), b = bf.spawn(1);
+			cx = (a.x + b.x) / 2;
+			cz = (a.z + b.z) / 2;
+			r = Math.max(8, a.distanceTo(b) / 2);
+		} else {
+			Layout l = bf.arena();
+			cx = 0.5;
+			cz = 0.5;
+			r = l instanceof Ring ring ? ring.radius() - 8 : ((Arena) l).half() - 4;
+		}
+		Vec3 a0 = bf.spawn(0);
+		double base = Math.atan2(a0.z - cz, a0.x - cx);
+		Wilds.Spec spec = bf.natural() ? Wilds.MAPS.get(bf.map) : null;
+		for (int k = 0; k < n; k++) {
+			double ang = base + 2 * Math.PI * k / n;
+			int x = Mth.floor(cx + r * Math.cos(ang)), z = Mth.floor(cz + r * Math.sin(ang));
+			Vec3 at;
+			if (k == 0) {
+				at = a0;
+			} else if (n == 2 && k == 1) {
+				at = bf.spawn(1); // two fighters: the map's own two spawns, as before
+			} else if (spec != null) {
+				at = Vec3.atBottomCenterOf(Wilds.safeSpot(level, spec.kind(), x, z, 8));
+			} else {
+				at = Vec3.atBottomCenterOf(standY(level, bf.arena(), x, z));
+			}
+			bf.slots.add(at);
+			bf.slotYaws.add((float) (Mth.atan2(cz - at.z, cx - at.x) * Mth.RAD_TO_DEG) - 90F);
+		}
+	}
+
+	/** The highest spot to stand on at (x, z) inside a built map (under its roof, if it has one). */
+	private static BlockPos standY(ServerLevel level, Layout l, int x, int z) {
+		int top = l instanceof Arena a ? a.roofY() - 2 : Arena.FLOOR_Y + 40;
+		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(x, top, z);
+		for (int y = top; y > level.getMinY() + 1; y--) {
+			p.setY(y);
+			BlockPos below = p.below();
+			if (level.getBlockState(p).getCollisionShape(level, p).isEmpty() && level.getBlockState(p.above()).getCollisionShape(level, p.above()).isEmpty()
+				&& level.getFluidState(p).isEmpty() && !level.getBlockState(below).getCollisionShape(level, below).isEmpty()
+				&& !level.getBlockState(below).is(net.minecraft.world.level.block.Blocks.BARRIER)) {
+				return p.immutable();
+			}
+		}
+		return new BlockPos(x, Arena.STAND_Y, z);
+	}
+
 	private static void forceAround(Battlefield bf, ServerLevel level, Vec3... points) {
 		Set<Long> want = new java.util.HashSet<>();
 		for (Vec3 at : points) {
@@ -850,7 +912,7 @@ public final class Battlefields {
 				continue;
 			}
 			Vec3 back = bf.lastInside.get(e.getUUID());
-			if (back == null) back = bf.spawn(bf.bots.contains(e) ? 1 : Math.max(0, bf.participants().indexOf(e.getUUID())));
+			if (back == null) back = bf.slot(bf.bots.contains(e) ? bf.participants().size() + bf.bots.indexOf(e) : Math.max(0, bf.participants().indexOf(e.getUUID())));
 			e.setDeltaMovement(Vec3.ZERO);
 			e.resetFallDistance();
 			if (e instanceof ServerPlayer p) {
@@ -876,7 +938,7 @@ public final class Battlefields {
 		for (int i = 0; i < ids.size(); i++) {
 			ServerPlayer p = online(ids.get(i));
 			if (p == null) continue;
-			Vec3 at = bf.spawn(i);
+			Vec3 at = bf.slot(i);
 			// stay on the spawn until the fight starts (looking around is fine)
 			if (p.position().distanceToSqr(at) > 0.09) p.teleportTo(level, at.x, at.y, at.z, Set.of(), p.getYRot(), p.getXRot(), false);
 			if (bf.timer % 20 == 0) {
@@ -918,6 +980,9 @@ public final class Battlefields {
 		if (bf == null || p.level() != level(bf)) return true;
 		if (bf.phase != Battlefield.Phase.ENDING && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY) && holdsTotem(p)) return true;
 		p.setHealth(p.getMaxHealth());
+		// 2.2: everything the fighter carried falls where it died (the player's own items come back from the
+		// snapshot when the match is over; the next round clears the arena and hands out the kit again)
+		if (bf.phase != Battlefield.Phase.ENDING) p.getInventory().dropAll();
 		if (bf.phase != Battlefield.Phase.ENDING) {
 			lose(bf, p.getUUID(), source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
 				? "battlefield.practicekit.reason.void" : "battlefield.practicekit.reason.killed", false);
@@ -927,11 +992,37 @@ public final class Battlefields {
 
 	private static void afterDeath(LivingEntity e, DamageSource source) {
 		if (!(e instanceof Mannequin m) || !m.entityTags().contains(BOT_TAG)) return;
+		dropAll(m);
 		for (Battlefield bf : ALL.values()) {
 			// 1.18: the round is won when the last bot of a bot battle goes down
 			if (bf.bots.remove(m) && bf.inMatch() && bf.bots.isEmpty() && bf.phase != Battlefield.Phase.ENDING) {
 				end(bf, bf.owner, Component.translatable("battlefield.practicekit.reason.bot_killed"), false);
 			}
+		}
+	}
+
+	/** 2.2: a battlefield bot drops everything it had - worn, held and in its backpack - where it died. */
+	private static void dropAll(Mannequin m) {
+		if (!(m.level() instanceof ServerLevel level)) return;
+		java.util.List<ItemStack> all = new java.util.ArrayList<>();
+		for (EquipmentSlot slot : EquipmentSlot.values()) {
+			ItemStack st = m.getItemBySlot(slot);
+			if (!st.isEmpty()) {
+				all.add(st.copy());
+				m.setItemSlot(slot, ItemStack.EMPTY);
+			}
+		}
+		BotSettings s = ((PracticeBotHolder) m).practicekit$getSettings();
+		if (s != null) {
+			for (ItemStack st : s.inventory) if (!st.isEmpty()) all.add(st.copy());
+			s.inventory.clear();
+		}
+		for (ItemStack st : all) {
+			net.minecraft.world.entity.item.ItemEntity item = new net.minecraft.world.entity.item.ItemEntity(level, m.getX(), m.getY() + 0.5, m.getZ(), st);
+			item.setDeltaMovement((level.getRandom().nextDouble() - 0.5) * 0.3, 0.2 + level.getRandom().nextDouble() * 0.2,
+				(level.getRandom().nextDouble() - 0.5) * 0.3);
+			item.setDefaultPickUpDelay();
+			level.addFreshEntity(item);
 		}
 	}
 

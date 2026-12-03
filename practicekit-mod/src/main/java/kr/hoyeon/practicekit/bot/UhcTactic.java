@@ -64,7 +64,8 @@ final class UhcTactic implements Tactic {
 			: s.utility >= 0.55F && BotSettings.tech(level.getRandom(), 0.04F + 0.12F * s.utility);
 		if (dist <= 3.8 && webCooldown <= 0 && t.onGround() && webNow && Supplies.spare(self, s, Items.COBWEB, Supplies.Use.COMBAT)) {
 			BlockPos spot = t.blockPosition();
-			if (!spot.closerThan(self.blockPosition(), 1.5) && BotBrain.place(level, self, spot, Blocks.COBWEB.defaultBlockState())) {
+			if (!spot.closerThan(self.blockPosition(), 1.5) && b.clean(self, s, shieldDown ? "stun_web" : "cobweb", 420, true)
+				&& BotBrain.place(level, self, spot, Blocks.COBWEB.defaultBlockState())) {
 				BotInventory.remove(s.inventory, Items.COBWEB, 1);
 				b.stats.inc(shieldDown ? "stun_web" : "cobweb");
 				webCooldown = shieldDown ? 120 : 200;
@@ -76,7 +77,7 @@ final class UhcTactic implements Tactic {
 		// "drain" - their escape water taken away with an empty bucket - from 200 / 240
 		BlockPos tf = t.blockPosition();
 		boolean webbed = level.getBlockState(tf).is(Blocks.COBWEB) || level.getBlockState(tf.above()).is(Blocks.COBWEB);
-		if (webbed && BotSettings.knows(self, s, "double_web", 500, true) && webCooldown <= 40 && dist <= 4.5 && BotInventory.has(s.inventory, Items.COBWEB)) {
+		if (webbed && BotSettings.knows(self, s, "double_web", 500, true) && webCooldown <= 40 && dist <= 4.5 && BotInventory.has(s.inventory, Items.COBWEB) && b.clean(self, s, "double_web", 500, true)) {
 			BlockPos top = level.getBlockState(tf.above()).is(Blocks.COBWEB) ? tf.above(2) : tf.above();
 			if (level.getBlockState(top).isAir() && BotBrain.place(level, self, top, Blocks.COBWEB.defaultBlockState())) {
 				BotInventory.remove(s.inventory, Items.COBWEB, 1);
@@ -94,7 +95,7 @@ final class UhcTactic implements Tactic {
 			boolean wall = Nav.solid(level, behind1) || Nav.solid(level, behind2);
 			BlockPos src = BlockPos.containing(t.position().subtract(away.scale(1.0)));
 			if (wall && !src.equals(self.blockPosition()) && level.getBlockState(src).canBeReplaced() && Nav.solid(level, src.below())
-				&& BotSettings.tech(level.getRandom(), 0.15F + 0.25F * s.utility)
+				&& BotSettings.tech(level.getRandom(), 0.15F + 0.25F * s.utility) && b.clean(self, s, "water_push", 560, false)
 				&& BotBrain.place(level, self, src, Blocks.WATER.defaultBlockState())) {
 				BotInventory.remove(s.inventory, Items.WATER_BUCKET, 1);
 				BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
@@ -120,7 +121,7 @@ final class UhcTactic implements Tactic {
 				}
 			}
 			// against a wall or in a corner (three sides or fewer open): close them; in the open it isn't worth the blocks
-			if (open > 0 && open <= 3 && !sides.isEmpty() && !BotBrain.wallBlock(s).isEmpty()) {
+			if (open > 0 && open <= 3 && !sides.isEmpty() && !BotBrain.wallBlock(s).isEmpty() && b.clean(self, s, "web_box", 540, false)) {
 				int placed = 0;
 				for (BlockPos q : sides) {
 					// the side toward us stays open: we still want to hit them
@@ -185,7 +186,7 @@ final class UhcTactic implements Tactic {
 		}
 
 		if (dist <= 8 && rod.tick(b, level, self, s, t, dist)) return true;
-		if (dist > 8 && dist < 32 && self.hasLineOfSight(t) && BotInventory.hasArrows(s.inventory)
+		if (dist > 8 && dist < 32 && self.hasLineOfSight(t) && BotInventory.hasArrows(s.inventory) && !BowUse.resting(b, level, draw)
 			&& BotBrain.findInHandsOrInv(self, s, st -> st.is(Items.BOW)).getCount() > 0) {
 			Vec3 lead = t.position().add(t.getDeltaMovement().scale(dist / 3.0)).add(0, t.getBbHeight() * 0.5, 0);
 			b.walker.tick(level, self, t.position(), 6, false, false, false, ItemStack.EMPTY, b.turner(self, s));

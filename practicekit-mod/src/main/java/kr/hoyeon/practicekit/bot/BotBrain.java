@@ -163,7 +163,7 @@ public final class BotBrain {
 		keepLoaded(level, self);
 		// elytra safety: out of a dive (finished, aborted, target lost) the chestplate always goes back on
 		if (tactic.gliding() && (target == null || !target.isAlive() || self.distanceTo(target) > s.followRange)) tactic.reset();
-		if (self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) && !tactic.gliding()) {
+		if (self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) && !tactic.gliding() && elytraClimb <= 0) {
 			((PracticeBotHolder) self).practicekit$setGliding(false);
 			// the mace kits swap the chestplate back on; the Elytra kit wears nothing else (hold finds nothing)
 			BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(ItemTags.CHEST_ARMOR));
@@ -638,7 +638,7 @@ public final class BotBrain {
 				if (BotSettings.knows(self, s, "s_hold", LV_S_HOLD, false) && sHoldCooldown <= 0 && sTap <= 0 && !ready && targetCharged && t.isSprinting()
 						&& reach > 2.4 && reach < 3.9) {
 					Vec3 closing = t.getKnownMovement().subtract(self.getDeltaMovement());
-					if (closing.dot(self.position().subtract(t.position()).normalize()) > 0.05) {
+					if (closing.dot(self.position().subtract(t.position()).normalize()) > 0.05 && clean(self, s, "s_hold", LV_S_HOLD, false)) {
 						sTap = 3;
 						sHoldCooldown = 30;
 						stats.inc("s_hold");
@@ -648,7 +648,7 @@ public final class BotBrain {
 				// back out of it (it lands on the shield, then their swing is spent)
 				if (shieldStepCooldown > 0) shieldStepCooldown--;
 				if (BotSettings.knows(self, s, "shield_backstep", 480, false) && shieldStepCooldown <= 0 && sTap <= 0 && !ready && targetCharged && reach < 3.3 && shieldCooldown <= 0
-						&& self.getOffhandItem().is(Items.SHIELD) && raiseShield(self, s)) {
+						&& self.getOffhandItem().is(Items.SHIELD) && clean(self, s, "shield_backstep", 480, false) && raiseShield(self, s)) {
 					sTap = 3;
 					shieldStepCooldown = 40;
 					stats.inc("shield_backstep");
@@ -770,7 +770,8 @@ public final class BotBrain {
 					}
 				}
 				// double crit: land from a crit and jump straight back up while they try to punish it
-				if (doubleCritArm > 0 && self.onGround() && s.jumpCrits && reach < s.reach + 0.8 && (targetAirborne || targetCharged)) {
+				if (doubleCritArm > 0 && self.onGround() && s.jumpCrits && reach < s.reach + 0.8 && (targetAirborne || targetCharged)
+					&& clean(self, s, "double_crit", LV_DOUBLE_CRIT, false)) {
 					doubleCritArm = 0;
 					self.setJumping(true);
 					self.setSprinting(false);
@@ -778,7 +779,8 @@ public final class BotBrain {
 					stats.inc("double_crit");
 				}
 				// standing crit: the sprint hit didn't send them away, so jump straight up and crit on the way down
-				if (standingCritArm > 0 && --standingCritArm == 0 && self.onGround() && reach < s.reach + 0.4) {
+				if (standingCritArm > 0 && --standingCritArm == 0 && self.onGround() && reach < s.reach + 0.4
+					&& clean(self, s, "standing_crit", LV_STANDING_CRIT, false)) {
 					self.setJumping(true);
 					self.zza = 0F;
 					self.setSprinting(false);
@@ -789,11 +791,19 @@ public final class BotBrain {
 			// jump reset: jump the moment knockback lands to cancel most of it
 			if (s.jumpReset && self.hurtTime >= 8 && self.hurtTime != lastHurtTime && self.onGround()
 				&& self.getLastHurtByMob() == t && BotSettings.tech(random, 0.45F + 0.40F * s.utility)) {
-				stats.inc("jump_reset");
-				self.setJumping(true);
-				self.zza = 1F;
-				self.setSprinting(s.sprint);
+				// 2.2: the timing is the hard part - about 30% at 300, 40% at 400, 70% at 650, nearly always at 900;
+				// a missed one jumps a few ticks late, after the knockback has already landed
+				if (random.nextFloat() < BotSettings.execution(s, 200, 900)) {
+					stats.inc("jump_reset");
+					self.setJumping(true);
+					self.zza = 1F;
+					self.setSprinting(s.sprint);
+				} else {
+					lateJump = 2 + random.nextInt(4);
+					stats.inc("jump_reset_miss");
+				}
 			}
+			if (lateJump > 0 && --lateJump == 0 && self.onGround()) self.setJumping(true);
 			lastHurtTime = self.hurtTime;
 			// jump crits timed to land as the sword finishes recharging
 			// a jump peaks after ~6 ticks, so jump ~7 ticks early to be falling when the swing is ready
@@ -804,7 +814,7 @@ public final class BotBrain {
 			}
 			sprintResetPending = false;
 			// momentum break (shield guide): their shield just broke, so jump at once for a sword crit
-			if (momentumBreak > 0 && self.onGround()) {
+			if (momentumBreak > 0 && self.onGround() && clean(self, s, "momentum_break", LV_MOMENTUM_BREAK, false)) {
 				momentumBreak = 0;
 				holdWeapon(self, s);
 				self.setJumping(true);
@@ -841,14 +851,14 @@ public final class BotBrain {
 		// so wait (a few ticks at most) until they land or jump, unless it is a crit
 		boolean selfFalling = self.fallDistance > 0 && !self.onGround();
 		if (BotSettings.knows(self, s, "kb_hold", LV_KB_HOLD, true) && !punish && targetAirborne && t.getKnownMovement().y < -0.15 && !selfFalling
-				&& kbHoldTicks < 6 && t.getHealth() > 6F) {
+				&& kbHoldTicks < 6 && t.getHealth() > 6F && (kbHoldTicks > 0 || clean(self, s, "kb_hold", LV_KB_HOLD, true))) {
 			if (kbHoldTicks++ == 0) stats.inc("kb_hold");
 			return;
 		}
 		// a target that jump-resets every hit: hold the swing two ticks so their jump comes first and the hit lands
 		// on the way up (more knockback, sword guide "delaying a sprint hit")
 		if (BotSettings.knows(self, s, "delay_hit", LV_DELAY_HIT, false) && !punish && !delayedThisSwing && targetJumpResets > 0.4F && t.onGround()
-				&& reach < s.reach - 0.2 && !selfFalling) {
+				&& reach < s.reach - 0.2 && !selfFalling && (delayLeft > 0 || clean(self, s, "delay_hit", LV_DELAY_HIT, false))) {
 			if (delayLeft == 0) {
 				delayLeft = 3; // this tick and the next one wait, the third swings
 				stats.inc("delay_hit");
@@ -861,14 +871,15 @@ public final class BotBrain {
 		if (shieldJumpCooldown > 0) shieldJumpCooldown--;
 		if (s.axeSwap && seesBlock && self.onGround() && BotSettings.knows(self, s, "shield_jump_axe", 520, false) && s.jumpCrits && reach <= s.reach + 0.3 && shieldJumpCooldown <= 0
 			&& (self.getOffhandItem().is(Items.SHIELD) || BotInventory.has(s.inventory, Items.SHIELD))
-			&& !findInHandsOrInv(self, s, st -> st.is(ItemTags.AXES)).isEmpty() && raiseShield(self, s)) {
+			&& !findInHandsOrInv(self, s, st -> st.is(ItemTags.AXES)).isEmpty() && clean(self, s, "shield_jump_axe", 520, false) && raiseShield(self, s)) {
 			self.setJumping(true);
 			shieldJumpCooldown = 50;
 			stats.inc("shield_jump_axe");
 			return;
 		}
 		// shield up? swap to an axe for this one hit (attribute swap): it disables the shield for 5 seconds
-		if (s.axeSwap && seesBlock && reach <= s.reach
+		if (s.axeSwap && seesBlock && reach <= s.reach && !findInHandsOrInv(self, s, st -> st.is(ItemTags.AXES)).isEmpty()
+			&& (self.getMainHandItem().is(ItemTags.AXES) || clean(self, s, "axe_swap", 200, true))
 			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.AXES))) {
 			stats.inc("axe_swap");
 		}
@@ -878,8 +889,9 @@ public final class BotBrain {
 		double weaponReach = piercing != null ? self.getAttackRangeWith(weapon).effectiveMaxRange(self) : s.reach;
 		// spear reach swap (spear guides): the sword's hit with the spear's 4.5-block reach, swapping on the click
 		boolean reachSwap = false;
-		if (piercing == null && BotSettings.knows(self, s, "reach_swap", 420, true) && ready && reach > s.reach && reach <= 4.4 && "spear_mace".equals(s.style)
-			&& (BotInventory.has(s.inventory, Items.NETHERITE_SPEAR) || self.getOffhandItem().is(Items.NETHERITE_SPEAR))) {
+		if (piercing == null && BotSettings.knows(self, s, "reach_swap", 340, true) && ready && reach > s.reach && reach <= 4.4 && "spear_mace".equals(s.style)
+			&& (BotInventory.has(s.inventory, Items.NETHERITE_SPEAR) || self.getOffhandItem().is(Items.NETHERITE_SPEAR))
+			&& clean(self, s, "reach_swap", 340, true)) {
 			weaponReach = 4.5;
 			reachSwap = true;
 		}
@@ -891,7 +903,9 @@ public final class BotBrain {
 			Vec3 toSelf = self.position().subtract(t.position()).multiply(1, 0, 1);
 			Vec3 km = t.getKnownMovement();
 			double closing = toSelf.lengthSqr() > 1e-4 ? (km.x * toSelf.x + km.z * toSelf.z) / toSelf.length() : 0;
-			if (closing > 0.05) desync = Math.min(0.25, closing * 2);
+			if (closing > 0.05 && reach > limit && reach <= limit + Math.min(0.25, closing * 2) && clean(self, s, "desync_hit", 600, false)) {
+				desync = Math.min(0.25, closing * 2);
+			}
 		}
 		boolean desyncHit = reach > limit && reach <= limit + desync;
 		if (reach > limit + desync) {
@@ -948,7 +962,8 @@ public final class BotBrain {
 			jrWasGround = t.onGround();
 			if (seesBlock && weapon.is(ItemTags.AXES) && BotSettings.knows(self, s, "momentum_break", LV_MOMENTUM_BREAK, false)) momentumBreak = 1;
 			// pot guide: "sprint hit A-D" - switch the strafe side with every sprint hit so their aim trails
-			if (!crit && self.isSprinting() && BotSettings.knows(self, s, "ad_flip", LV_AD_FLIP, true) && s.strafe) {
+			if (!crit && self.isSprinting() && BotSettings.knows(self, s, "ad_flip", LV_AD_FLIP, true) && s.strafe
+				&& clean(self, s, "ad_flip", LV_AD_FLIP, true)) {
 				strafeDir = -strafeDir;
 				strafeTimer = 6 + random.nextInt(6);
 				stats.inc("ad_flip");
@@ -963,7 +978,7 @@ public final class BotBrain {
 			// 2.0 crouch hitbox combo: crouch for a moment after the hit - 0.3 blocks less of us to hit back while
 			// they are still flying from it
 			if (BotSettings.knows(self, s, "crouch_combo", 560, false) && self.onGround() && !self.isFallFlying() && self.getPose() == net.minecraft.world.entity.Pose.STANDING
-				&& BotSettings.tech(random, 0.2F + 0.5F * s.utility)) {
+				&& BotSettings.tech(random, 0.2F + 0.5F * s.utility) && clean(self, s, "crouch_combo", 560, false)) {
 				self.setPose(net.minecraft.world.entity.Pose.CROUCHING);
 				crouchTicks = 4;
 				stats.inc("crouch_combo");
@@ -972,9 +987,12 @@ public final class BotBrain {
 		if (self.isSprinting()) {
 			// alternate W-tap (release sprint) and S-tap (step back) like real players
 			if (s.wTap && BotSettings.tech(random, 0.45F + 0.35F * s.utility)) {
-				sprintResetPending = true;
-				stats.inc("w_tap");
-			} else if (s.spacing) {
+				// 2.2: a W-tap is easy, but low levels still let go too late now and then
+				if (clean(self, "w_tap", BotSettings.execution(s, 0, 600))) {
+					sprintResetPending = true;
+					stats.inc("w_tap");
+				}
+			} else if (s.spacing && clean(self, "s_tap", BotSettings.execution(s, 60, 700))) {
 				sTap = 2 + random.nextInt(2);
 				stats.inc("s_tap");
 			}
@@ -1313,6 +1331,13 @@ public final class BotBrain {
 		BlockPos web = level.getBlockState(feet).is(net.minecraft.world.level.block.Blocks.COBWEB) ? feet
 			: level.getBlockState(feet.above()).is(net.minecraft.world.level.block.Blocks.COBWEB) ? feet.above() : null;
 		if (web != null) {
+			// 2.2: with an enemy about, water, a chorus fruit or a pearl first (Mobility.webEscape); cutting it with
+			// the sword takes a moment in which they hit freely
+			LivingEntity foe = target != null && target.isAlive() ? target : BotTargets.choose(level, self, s, null, true);
+			if (foe != null && mobility.webEscape(this, level, self, s, foe, self.distanceTo(foe))) {
+				webTicks = 0;
+				return true;
+			}
 			holdWeapon(self, s);
 			boolean sword = self.getMainHandItem().is(ItemTags.SWORDS);
 			Compat.swing(self, InteractionHand.MAIN_HAND);
@@ -1778,6 +1803,9 @@ public final class BotBrain {
 		double dy = t.getY() - self.getY();
 		if (towerState == 0) {
 			if (towerCooldown > 0 || dy < 1.9 || dy > 24 || !self.onGround() || self.isInWater() || self.isInLava()) return false;
+			// 2.2: blocks are the last resort - not for someone only jumping (a wind charge jump comes down again),
+			// and not while wind charges, an elytra or pearls can still do it
+			if (!t.onGround() || highTicks < 30 || canClimbWithoutBlocks(level, self, s, dy)) return false;
 			boolean noPath = walker.pathGap > 2.5 && level.getGameTime() - walker.pathGapAt < 60 || stuckTicks >= 40;
 			BlockPos end = walker.pathEnd();
 			boolean atEnd = end == null || Vec3.atBottomCenterOf(end).distanceTo(self.position()) < 1.6;
@@ -1959,6 +1987,28 @@ public final class BotBrain {
 	}
 
 	/** Getting comboed and losing: put a block between us (UHC-style "block off"). */
+	/** 2.2: techniques that just went wrong, and the game time until the bot tries them again. */
+	private final java.util.Map<String, Long> botchedUntil = new java.util.HashMap<>();
+
+	/**
+	 * 2.2: the bot knows the technique, but does it come off this time? A lower level fumbles it more often
+	 * ({@link BotSettings#execution}): a fumble does nothing (counted as "&lt;tech&gt;_miss") and the bot doesn't try
+	 * it again for a second or two. Call it last, when everything else for the technique is in place.
+	 */
+	boolean clean(Mannequin self, BotSettings s, String tech, int center, boolean common) {
+		return clean(self, tech, BotSettings.execution(s, center, common));
+	}
+
+	boolean clean(Mannequin self, String tech, float chance) {
+		long now = self.level().getGameTime();
+		Long until = botchedUntil.get(tech);
+		if (until != null && now < until) return false;
+		if (self.getRandom().nextFloat() < chance) return true;
+		botchedUntil.put(tech, now + 20 + self.getRandom().nextInt(30));
+		stats.inc(tech + "_miss");
+		return false;
+	}
+
 	/** A plain block to build with out of the backpack (cobblestone, obsidian, planks, logs), or EMPTY. */
 	static ItemStack wallBlock(BotSettings s) {
 		for (ItemStack st : s.inventory) {
@@ -2156,6 +2206,14 @@ public final class BotBrain {
 	// ------------------------------------------------------------------ climbing after the enemy (1.9)
 
 	private int climbCooldown, climbAir, climbBack, climbBacks;
+	// 2.2: how long the target has been well above us, failed climbs in a row, mid-air wind boosts left, an elytra
+	// climb in progress (ticks left) and its rocket
+	private int highTicks, climbFails, climbBoosts, elytraClimb;
+	private boolean climbJumped; // a wind or elytra climb is in the air: judged when it lands
+	// 2.2: arrows come in short volleys with a break between (BowUse) instead of a steady stream
+	int bowVolley;
+	long bowRestUntil, lastBowShot;
+	private net.minecraft.world.entity.projectile.FireworkRocketEntity climbRocket;
 	private ThrownEnderpearl climbPearl;
 	private int climbPearlAge;
 
@@ -2173,6 +2231,43 @@ public final class BotBrain {
 		if (climbCooldown > 0) climbCooldown--;
 		Vec3 to = t.position().subtract(self.position());
 		double hd = Math.sqrt(to.x * to.x + to.z * to.z);
+		highTicks = t.getY() - self.getY() >= 1.9 ? highTicks + 1 : 0;
+		if (t.getY() - self.getY() < 1 && self.onGround() && !climbJumped) climbFails = 0; // (standing on their level, not passing it mid-jump)
+		// a climb that has come down again: on their level, or short of them (3 of those and it is blocks after all)
+		if (climbJumped && elytraClimb <= 0 && (self.onGround() || self.isInWater())) {
+			climbJumped = false;
+			if (t.getY() - self.getY() > 1.9) climbFails++;
+			else climbFails = 0;
+		}
+		// 2.2: an elytra climb on a rocket, up to their ledge
+		if (elytraClimb > 0) {
+			elytraClimb--;
+			PracticeBotHolder h = (PracticeBotHolder) self;
+			double dyE = t.getY() - self.getY();
+			self.setYRot(Walker.yawTo(self.position(), t.position()));
+			if (!self.onGround() && !self.isFallFlying() && self.getDeltaMovement().y < 0.3) h.practicekit$setGliding(true);
+			if (self.isFallFlying()) {
+				self.setXRot(dyE > 2 ? -45F : hd > 3 ? 5F : 25F);
+				if (dyE > 1 && (climbRocket == null || climbRocket.isRemoved())) {
+					ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.FIREWORK_ROCKET));
+					if (!one.isEmpty()) {
+						climbRocket = new net.minecraft.world.entity.projectile.FireworkRocketEntity(level, one, self);
+						level.addFreshEntity(climbRocket);
+						Compat.swing(self, InteractionHand.OFF_HAND);
+					}
+				}
+			}
+			boolean there = dyE < 0.8 && hd < 3.5 || self.onGround() && elytraClimb < 70;
+			if (there || elytraClimb == 0) {
+				h.practicekit$setGliding(false);
+				BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(ItemTags.CHEST_ARMOR));
+				elytraClimb = 0;
+				climbRocket = null;
+				climbAir = there ? 0 : 30;
+				return false;
+			}
+			return true;
+		}
 		// a pearl catch on its way up
 		if (climbPearl != null) {
 			climbPearlAge++;
@@ -2199,6 +2294,29 @@ public final class BotBrain {
 			if (!self.onGround() && !self.isInWater()) {
 				Walker.steer(self, to, 1F);
 				self.setSprinting(true);
+				// 2.2: a second wind charge at the top of the jump when the ledge is still above (up to ~14 blocks)
+				if (climbBoosts > 0 && self.getDeltaMovement().y < 0.15 && t.getY() - self.getY() > 1.2
+					&& BotInventory.remove(s.inventory, Items.WIND_CHARGE, 1) == 1) {
+					climbBoosts--;
+					// as high as the rest of the way needs (vanilla gravity and drag: 1.0 is ~6 blocks, 1.2 ~8)
+					double rest = t.getY() - self.getY() + 0.8;
+					self.setDeltaMovement(self.getDeltaMovement().x, Mth.clamp(0.36 + 0.115 * rest, 0.8, 1.2), self.getDeltaMovement().z);
+					Compat.markVelocityChanged(self);
+					self.resetFallDistance();
+					level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);
+					stats.inc("climb_wind2");
+				}
+				// above their ledge: carry over onto it (a player keeps the forward momentum of the jump)
+				double hdNow = Math.sqrt(to.x * to.x + to.z * to.z);
+				if (self.getY() > t.getY() - 0.3 && hdNow > 0.8) {
+					Vec3 v = self.getDeltaMovement();
+					double want = Math.min(0.32, 0.12 + hdNow * 0.05);
+					Vec3 h = new Vec3(to.x, 0, to.z).normalize().scale(want);
+					if (v.x * h.x + v.z * h.z < want * want) {
+						self.setDeltaMovement(h.x, v.y, h.z);
+						Compat.markVelocityChanged(self);
+					}
+				}
 				return false; // aim and fighting go on (a hit on arrival)
 			}
 			if (self.onGround()) climbAir = 0;
@@ -2213,10 +2331,36 @@ public final class BotBrain {
 			climbCooldown = 0;
 		}
 		double dy = t.getY() - self.getY();
-		if (climbCooldown > 0 || !BotSettings.knows(self, s, "climb", 220, true) || dy < 2.5 || hd > 28 || !self.onGround() || !t.onGround()) return false;
+		// (2.2: also when they stay up in the air for 2 s - not for a jump or a knock-up, which comes down by itself)
+		if (climbCooldown > 0 || !BotSettings.knows(self, s, "climb", 220, true) || dy < 2.5 || hd > 28 || !self.onGround()
+			|| !t.onGround() && highTicks < 40) return false; // a knock-up or a jump comes down by itself
 		boolean noPath = walker.pathGap > 2.5 && level.getGameTime() - walker.pathGapAt < 60;
-		if (!noPath && stuckTicks < 40) return false;
+		if (!noPath && stuckTicks < 40 && t.onGround()) return false;
 		climbCooldown = 30;
+		// 2.2: wind charges and the elytra before anything else (blocks are the last resort: tower())
+		// a. wind: one charge for ~7 blocks, a second one at the top of the jump for ~14, with open air above
+		int winds = BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE));
+		if (climbFails < 3 && BotSettings.knows(self, s, "climb_wind", 260, true) && hd <= 9 && (dy <= 7.5 || dy <= 13 && winds >= 2)
+			&& openAbove(level, self, (int) Math.ceil(dy) + 2) && mobility.windJump(this, level, self, s)) {
+			climbBoosts = dy > 7.5 ? 1 : 0;
+			climbAir = 50;
+			climbJumped = true;
+			climbCooldown = 40;
+			return true;
+		}
+		// b. elytra and a rocket, with open sky above (no ceiling up to their height)
+		boolean elytra = self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) || BotInventory.has(s.inventory, Items.ELYTRA);
+		if (elytra && climbFails < 3 && BotSettings.knows(self, s, "climb_elytra", 400, true) && dy >= 3.5 && hd <= 40
+			&& BotInventory.has(s.inventory, Items.FIREWORK_ROCKET) && openAbove(level, self, (int) Math.ceil(dy) + 4)
+			&& BotInventory.hold(self, s.inventory, EquipmentSlot.CHEST, st -> st.is(Items.ELYTRA))) {
+			self.setJumping(true);
+			elytraClimb = 90;
+			climbRocket = null;
+			climbJumped = true;
+			climbCooldown = 100;
+			stats.inc("climb_elytra");
+			return true;
+		}
 		// 1. a pearl onto their ledge (or, failing an angle from the cliff foot, a few steps back first)
 		if (s.usePearls && pearlCooldown <= 0 && Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.CONVENIENCE)) {
 			Vec3 land = Vec3.atBottomCenterOf(t.blockPosition()).add(0, 0.1, 0);
@@ -2253,13 +2397,25 @@ public final class BotBrain {
 				return true;
 			}
 		}
-		// 3. a wind jump onto ledges up to about 7 blocks
-		if (BotSettings.knows(self, s, "climb_wind", 260, true) && dy <= 7.5 && hd <= 8 && mobility.windJump(this, level, self, s)) {
-			climbAir = 30;
-			climbCooldown = 40;
-			return true;
-		}
+		climbFails++;
 		return false;
+	}
+
+	/** No solid block in the column above the bot up to {@code h} blocks (room for a wind jump or a flight). */
+	private static boolean openAbove(ServerLevel level, Mannequin self, int h) {
+		for (int k = 2; k <= h; k++) if (Nav.solid(level, self.blockPosition().above(k))) return false;
+		return true;
+	}
+
+	/** 2.2: something better than blocks to get up with: wind charges, an elytra with rockets, or pearls. */
+	private boolean canClimbWithoutBlocks(ServerLevel level, Mannequin self, BotSettings s, double dy) {
+		if (climbFails >= 3) return false; // tried and it didn't work from here: blocks after all
+		boolean wind = BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)) >= (dy > 7.5 ? 2 : 1) && dy <= 13
+			&& openAbove(level, self, (int) Math.ceil(dy) + 2);
+		boolean elytra = (self.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA) || BotInventory.has(s.inventory, Items.ELYTRA))
+			&& BotInventory.has(s.inventory, Items.FIREWORK_ROCKET) && openAbove(level, self, (int) Math.ceil(dy) + 4);
+		boolean pearl = s.usePearls && Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.CONVENIENCE);
+		return wind || elytra || pearl;
 	}
 
 	/** A pearl catch fits: level 120+, a pearl and a wind charge, them 5+ blocks up within 12, open sky above. */
@@ -2444,18 +2600,18 @@ public final class BotBrain {
 
 	/** Throws a pearl 14 blocks away from the enemy onto standable ground (straight back, or angled off). */
 	boolean pearlAway(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t) {
-		if (!s.usePearls || pearlCooldown > 0 || !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.NEEDED)) return false;
+		if (!s.usePearls || pearlCooldown > 0 && !Mobility.inWeb(level, self) || !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.NEEDED)) return false;
 		Vec3 away = self.position().subtract(t.position());
 		away = new Vec3(away.x, 0, away.z).normalize();
-		for (double turn : new double[]{0, 0.6, -0.6, 1.1, -1.1}) {
-			Vec3 dir = away.yRot((float) turn);
-			Vec3 to = self.position().add(dir.scale(14));
+		for (double[] tr : new double[][]{{0, 14}, {0.6, 14}, {-0.6, 14}, {1.1, 14}, {-1.1, 14}, {0, 9}, {0.8, 9}, {-0.8, 9}, {0, 19}, {1.6, 10}, {-1.6, 10}}) {
+			Vec3 dir = away.yRot((float) tr[0]);
+			Vec3 to = self.position().add(dir.scale(tr[1]));
 			BlockPos land = BlockPos.containing(to);
 			for (int dy = 3; dy >= -4; dy--) {
 				BlockPos p = land.offset(0, dy, 0);
 				if (net.minecraft.world.level.block.Block.isFaceFull(level.getBlockState(p.below()).getCollisionShape(level, p.below()), net.minecraft.core.Direction.UP)
 					&& level.getBlockState(p).isAir() && level.getBlockState(p.above()).isAir()) {
-					if (pearl(level, self, s, Vec3.atBottomCenterOf(p), 14)) {
+					if (pearl(level, self, s, Vec3.atBottomCenterOf(p), tr[1])) {
 						stats.inc("pearl_escape");
 						pearlCooldown = 40;
 						return true;
@@ -2528,7 +2684,9 @@ public final class BotBrain {
 
 	/** 1.16: how much the throw is worth decides whether a pearl may go when few are left (Supplies). */
 	boolean pearl(ServerLevel level, Mannequin self, BotSettings s, Vec3 to, double dist, Supplies.Use use) {
-		if (!s.usePearls || pearlCooldown > 0 || !self.onGround() || !Supplies.spare(self, s, Items.ENDER_PEARL, use)) return false;
+		boolean webbed = Mobility.inWeb((ServerLevel) self.level(), self); // 2.2: getting out of a web can't wait
+		if (!s.usePearls || pearlCooldown > 0 && !webbed || !(self.onGround() || webbed)
+			|| !Supplies.spare(self, s, Items.ENDER_PEARL, use)) return false;
 		Vec3 from = self.getEyePosition();
 		float yaw = Walker.yawTo(self.position(), to);
 		Float pitch = solvePitch(from, to, yaw, 1.5F, 0.03, 0.99);
@@ -2811,7 +2969,7 @@ public final class BotBrain {
 
 	/** Ticks the shield stays down after an axe hit (1.18; a player's shield uses the item cooldown). */
 	private int shieldCooldown;
-	private int shieldJumpCooldown, shieldStepCooldown, crouchTicks;
+	private int shieldJumpCooldown, shieldStepCooldown, crouchTicks, lateJump;
 
 	public void disableShield(int ticks) {
 		shieldCooldown = Math.max(shieldCooldown, ticks);

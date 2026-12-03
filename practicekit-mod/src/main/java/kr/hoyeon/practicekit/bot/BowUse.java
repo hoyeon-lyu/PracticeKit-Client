@@ -66,7 +66,27 @@ final class BowUse {
 			1F / (level.getRandom().nextFloat() * 0.4F + 1.2F) + power * 0.5F);
 		b.actionCooldown = Math.max(b.actionCooldown, 4);
 		b.stats.inc("arrow");
+		noteShot(b, level, s);
 		return true;
+	}
+
+	/** 2.2: a player shoots a few and then does something else (closes in, heals, moves) - not shot after shot. */
+	static void noteShot(BotBrain b, ServerLevel level, BotSettings s) {
+		long now = level.getGameTime();
+		if (now - b.lastBowShot > 100) b.bowVolley = 0;
+		b.lastBowShot = now;
+		boolean bowKit = "bow".equals(s.style);
+		int volley = bowKit ? 2 + level.getRandom().nextInt(3) : 1 + level.getRandom().nextInt(2);
+		if (++b.bowVolley >= volley) {
+			b.bowVolley = 0;
+			b.bowRestUntil = now + (bowKit ? 25 + level.getRandom().nextInt(25) : 70 + level.getRandom().nextInt(70));
+			b.stats.inc("bow_rest");
+		}
+	}
+
+	/** Between volleys: no new draw (a draw already going is finished). */
+	static boolean resting(BotBrain b, ServerLevel level, int draw) {
+		return draw == 0 && level.getGameTime() < b.bowRestUntil;
 	}
 
 	/**

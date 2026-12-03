@@ -39,7 +39,7 @@ final class ArcherTactic implements Tactic {
 
 		if (classic) {
 			if (rod.tick(b, level, self, s, t, dist)) return true;
-			if (hasBow && arrows && dist > 12 && dist < 30 && self.hasLineOfSight(t)) {
+			if (hasBow && arrows && dist > 12 && dist < 30 && self.hasLineOfSight(t) && !BowUse.resting(b, level, draw)) {
 				return BowUse.tick(b, level, self, s, lead(t, dist), true, () -> draw++, d -> draw = d);
 			}
 			stopDraw(self);
@@ -72,9 +72,9 @@ final class ArcherTactic implements Tactic {
 		self.zza = forward;
 		self.xxa = s.strafe ? strafe : 0F;
 		if (self.horizontalCollision && self.onGround()) self.setJumping(true);
-		if (!self.hasLineOfSight(t)) {
+		if (!self.hasLineOfSight(t) || BowUse.resting(b, level, draw)) {
 			stopDraw(self);
-			return true;
+			return true; // (between volleys: keep strafing, no draw)
 		}
 		// shot bait (bow guide): hold a full draw a moment; when they dodge one way, shoot where they're going
 		int need = 20 - Math.round(6 * s.utility);

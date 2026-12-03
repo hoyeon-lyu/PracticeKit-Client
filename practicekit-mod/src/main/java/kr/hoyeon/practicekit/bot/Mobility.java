@@ -57,13 +57,14 @@ final class Mobility {
 		lastHurtTime = self.hurtTime;
 		if (hurtWindow > 0 && --hurtWindow == 0) hurtCount = 0;
 
-		if (webEscape(b, level, self, s, t, dist)) return true;
 		if (dHand(b, self, s, t, dist)) return true;
 		if (pearlAfterPop(b, level, self, s, t, dist)) return true;
 		if (windEscape(b, level, self, s, t, dist)) return true;
 		if (windKnockup(b, level, self, s, t, dist)) return true;
 		if (webCounter(b, level, self, s, t)) return true;
 		if (basicWeb(b, level, self, s, t, dist)) return true;
+		// 2.2: a creeper bot with the TNT cannon ready fires that from 6-16 blocks instead of pearling in
+		if (dist >= 6 && dist <= 16 && b.tactic() instanceof CreeperTactic c && c.cannonReady(self, s)) return false;
 		// 2.0: the cart kit pearls in its own way (to cart range, the cart right after) - CartTactic
 		if ("tnt_cart".equals(s.style) && BotInventory.has(s.inventory, Items.TNT_MINECART)) return false;
 		return pearlIn(b, level, self, s, t, dist);
@@ -241,7 +242,22 @@ final class Mobility {
 	 * 1.18 out of a cobweb (UHC/SMP guides), with the enemy close: water on the web (it washes away) and the water
 	 * back in the bucket; no water: a pearl away; no pearl: a chorus fruit.
 	 */
-	private boolean webEscape(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
+	/** In a cobweb (feet or head)? */
+	static boolean inWeb(ServerLevel level, Mannequin self) {
+		BlockPos feet = self.blockPosition();
+		return level.getBlockState(feet).is(Blocks.COBWEB) || level.getBlockState(feet.above()).is(Blocks.COBWEB);
+	}
+
+	/**
+	 * Out of a cobweb (UHC/SMP guides), with an enemy about - checked before almost anything else (2.2: before
+	 * healing too; a webbed bot takes the hits). In this order (2.2):
+	 * <ol>
+	 * <li>water on the web (it washes away) and the water back in the bucket;</li>
+	 * <li>a chorus fruit (a random hop up to 8 blocks away);</li>
+	 * <li>an ender pearl away from them - spared only when the pearls are running out (Supplies NEEDED).</li>
+	 * </ol>
+	 */
+	boolean webEscape(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (webEscapeCooldown > 0) webEscapeCooldown--;
 		if (webWater != null && ++webWaterTicks >= 4) {
 			if (level.getFluidState(webWater).isSource() && level.getBlockState(webWater).is(Blocks.WATER)
@@ -252,27 +268,27 @@ final class Mobility {
 			}
 			webWater = null;
 		}
-		if (!BotSettings.knows(self, s, "web_escape", 450, true) || t == null || dist > 6 || webEscapeCooldown > 0) return false;
+		if (!BotSettings.knows(self, s, "web_escape", 300, true) || t == null || dist > 12 || webEscapeCooldown > 0) return false;
 		BlockPos feet = self.blockPosition();
 		BlockPos web = level.getBlockState(feet).is(Blocks.COBWEB) ? feet : level.getBlockState(feet.above()).is(Blocks.COBWEB) ? feet.above() : null;
 		if (web == null) return false;
-		webEscapeCooldown = 30;
+		// 1. water
 		if (BotInventory.has(s.inventory, Items.WATER_BUCKET) && BotInventory.remove(s.inventory, Items.WATER_BUCKET, 1) == 1) {
 			BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
 			level.setBlockAndUpdate(web, Blocks.WATER.defaultBlockState());
+			// a web at the head as well as the feet: the water flows down through both
+			BlockPos other = web.equals(feet) ? feet.above() : feet;
+			if (level.getBlockState(other).is(Blocks.COBWEB)) level.destroyBlock(other, true);
 			level.playSound(null, web, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1F, 1F);
 			Compat.swing(self, InteractionHand.MAIN_HAND);
 			webWater = web;
 			webWaterTicks = 0;
+			webEscapeCooldown = 10;
 			b.stats.inc("web_water");
 			return true;
 		}
-		if (BotSettings.knows(self, s, "web_pearl", 520, false) && b.pearlAway(level, self, s, t)) {
-			b.stats.inc("web_pearl");
-			return true;
-		}
+		// 2. chorus fruit: the fruit's own teleport, a random spot up to 8 blocks away
 		if (BotInventory.has(s.inventory, Items.CHORUS_FRUIT)) {
-			// the chorus fruit's own teleport: a random spot up to 8 blocks away
 			for (int i = 0; i < 16; i++) {
 				double x = self.getX() + (self.getRandom().nextDouble() - 0.5) * 16;
 				double y = net.minecraft.util.Mth.clamp(self.getY() + (self.getRandom().nextInt(16) - 8), level.getMinY(), level.getMaxY());
@@ -281,13 +297,23 @@ final class Mobility {
 				if (Compat.randomTeleport(self, x, y, z)) {
 					BotInventory.remove(s.inventory, Items.CHORUS_FRUIT, 1);
 					level.playSound(null, from.x, from.y, from.z, SoundEvents.CHORUS_FRUIT_TELEPORT, SoundSource.PLAYERS, 1F, 1F);
+					webEscapeCooldown = 10;
 					b.stats.inc("web_chorus");
 					return true;
 				}
 			}
 		}
+		// 3. ender pearl (in the web it doesn't need to stand on the ground)
+		boolean knowsPearl = BotSettings.knows(self, s, "web_pearl", 360, true);
+		if (knowsPearl && b.pearlAway(level, self, s, t)) {
+			webEscapeCooldown = 10;
+			b.stats.inc("web_pearl");
+			return true;
+		}
+		webEscapeCooldown = 5;
 		return false;
 	}
+
 
 	/**
 	 * An enemy diving down at us from high up (mace smash, elytra dive, pearl catch): a cobweb in the block above
