@@ -248,7 +248,7 @@ public final class PracticeMenu {
 	}
 
 	/** A chest menu that is all buttons: nothing can be taken out, every click goes to the button under it. */
-	private abstract static class Page extends ChestMenu {
+	private abstract static class Page extends ChestMenu implements ServerMenu {
 		final SimpleContainer box;
 		final ServerPlayer owner;
 		final Map<Integer, Button> buttons = new HashMap<>();
@@ -920,7 +920,7 @@ public final class PracticeMenu {
 		}, cancel);
 	}
 
-	private static final class Prompt extends AnvilMenu {
+	private static final class Prompt extends AnvilMenu implements ServerMenu {
 		private final Consumer<String> done;
 		private final Runnable cancel;
 		private String text;

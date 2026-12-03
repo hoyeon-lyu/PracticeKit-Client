@@ -22,6 +22,11 @@ import java.util.Map;
 public final class BotSettings {
 	public static final String TAG = "PracticeBot";
 	public static final int MIN_LEVEL = 0, MAX_LEVEL = 1000;
+	/**
+	 * 2.3: every bot plays this many levels above the number it shows (reactions, aim, clicks, which techniques it
+	 * knows and how cleanly it pulls them off) - the bots were too easy across the board. Capped at 1000.
+	 */
+	public static final int HARDER = 150;
 	/** Where the 0-400 scale of 1.9-1.13 sits now: its 0 is 100, its 400 is 900. */
 	public static final int OLD_BOTTOM = 100, OLD_TOP = 900;
 	/**
@@ -155,7 +160,7 @@ public final class BotSettings {
 	 * </ul>
 	 */
 	public static boolean knows(net.minecraft.world.entity.Entity self, BotSettings s, String tech, int center, boolean common) {
-		return knowsAt(s.techSeed, s.level, tech, center, common);
+		return knowsAt(s.techSeed, s.power(), tech, center, common);
 	}
 
 	/**
@@ -169,7 +174,7 @@ public final class BotSettings {
 
 	/** The same with its own span: 20% at {@code easy}, 97% at {@code master}. */
 	public static float execution(BotSettings s, int easy, int master) {
-		float x = Math.max(0F, Math.min(1F, (s.level - easy) / (float) Math.max(1, master - easy)));
+		float x = Math.max(0F, Math.min(1F, (s.power() - easy) / (float) Math.max(1, master - easy)));
 		return 0.2F + 0.77F * x;
 	}
 
@@ -245,9 +250,15 @@ public final class BotSettings {
 	 * in steps twice as fine as before; below() and beyond() carry it on down to 0 and up to 1000. Continuous values
 	 * scale with t; techniques unlock by tier band; the style's video profile (KitProfile) sets the top end per kit.
 	 */
+	/** 2.3: the level the bot actually plays at (its shown level + HARDER, at most 1000). */
+	public int power() {
+		return Math.min(MAX_LEVEL, level + HARDER);
+	}
+
 	public void applyLevel(int lv) {
 		lv = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, lv));
 		this.level = lv;
+		lv = power(); // 2.3: plays harder than the level it shows
 		float t = skill(lv);
 		// 1.9: the top band (now 740-900) gets an extra push toward the tier-1 players of the 2026 video study
 		// (yaw p99 ~355 deg/s, ~20 flicks/min, ~3 direction changes/s), which Lv100 fell short of

@@ -67,7 +67,7 @@ final class KitProfile {
 	/** Called at the end of BotSettings#applyLevel: the kit's study numbers become the level's top end. */
 	static void apply(BotSettings s) {
 		P p = of(s.kit, s.style);
-		float f = BotSettings.frac(s.level);
+		float f = BotSettings.frac(s.power());
 		// hands: action delay = the players' fastest regular switch gap at 900, 4.5x slower at 0
 		float top = Math.max(1F, p.switchGapMs() / 50F);
 		s.actionDelay = Math.max(1, Math.round(top * (1F + 3.5F * (1F - f))));
@@ -85,7 +85,7 @@ final class KitProfile {
 		// big turns pulled back: the players' share at 900, 0.65 (the 1.6 study) at 0
 		s.flickBack = 0.65F + (p.flickBack() - 0.65F) * f;
 		// camera targets for AimTuner: the players' numbers at 900, 45% of them at 0
-		float m = cameraScale(s.level);
+		float m = cameraScale(s.power());
 		s.aimTargets = new float[]{p.yawP90() * m, p.dirChanges() * m, p.pitchP90() * m, p.flicksMin() * m};
 	}
 

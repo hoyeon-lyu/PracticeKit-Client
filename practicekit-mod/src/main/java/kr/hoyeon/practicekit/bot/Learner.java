@@ -66,7 +66,7 @@ public final class Learner {
 	/** Epsilon-greedy pick; lower levels explore (play randomly) more. */
 	static synchronized Stance choose(String style, int state, BotSettings s) {
 		float[] q = table(style)[state];
-		float t = BotSettings.skill(s.level);
+		float t = BotSettings.skill(s.power());
 		float eps = 0.05F + 0.3F * (1F - t);
 		ThreadLocalRandom r = ThreadLocalRandom.current();
 		if (r.nextFloat() < eps) return Stance.values()[r.nextInt(ACTIONS)];

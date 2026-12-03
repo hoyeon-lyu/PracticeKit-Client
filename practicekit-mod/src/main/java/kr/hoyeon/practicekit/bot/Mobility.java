@@ -43,8 +43,7 @@ import net.minecraft.world.phys.Vec3;
 final class Mobility {
 	private int windCooldown, webCooldown, dHandTicks, fallSaveTicks;
 	private int hurtCount, hurtWindow, lastHurtTime;
-	private BlockPos webWater;
-	private int webWaterTicks, webEscapeCooldown;
+	private int webEscapeCooldown;
 
 	/** Runs before the kit tactic. Returns true when it used the tick. */
 	boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
@@ -259,15 +258,6 @@ final class Mobility {
 	 */
 	boolean webEscape(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (webEscapeCooldown > 0) webEscapeCooldown--;
-		if (webWater != null && ++webWaterTicks >= 4) {
-			if (level.getFluidState(webWater).isSource() && level.getBlockState(webWater).is(Blocks.WATER)
-				&& BotInventory.remove(s.inventory, Items.BUCKET, 1) == 1) {
-				level.setBlockAndUpdate(webWater, Blocks.AIR.defaultBlockState());
-				BotInventory.add(s.inventory, new ItemStack(Items.WATER_BUCKET));
-				level.playSound(null, webWater, SoundEvents.BUCKET_FILL, SoundSource.BLOCKS, 1F, 1F);
-			}
-			webWater = null;
-		}
 		if (!BotSettings.knows(self, s, "web_escape", 300, true) || t == null || dist > 12 || webEscapeCooldown > 0) return false;
 		BlockPos feet = self.blockPosition();
 		BlockPos web = level.getBlockState(feet).is(Blocks.COBWEB) ? feet : level.getBlockState(feet.above()).is(Blocks.COBWEB) ? feet.above() : null;
@@ -281,8 +271,7 @@ final class Mobility {
 			if (level.getBlockState(other).is(Blocks.COBWEB)) level.destroyBlock(other, true);
 			level.playSound(null, web, SoundEvents.BUCKET_EMPTY, SoundSource.BLOCKS, 1F, 1F);
 			Compat.swing(self, InteractionHand.MAIN_HAND);
-			webWater = web;
-			webWaterTicks = 0;
+			b.liquids.later(level, web, false, 4, "web_water"); // (2.3: a moment to wash the web away, then back into the bucket)
 			webEscapeCooldown = 10;
 			b.stats.inc("web_water");
 			return true;
@@ -361,6 +350,8 @@ final class Mobility {
 	private boolean pearlIn(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		double min = BotSettings.knows(self, s, "pearl_flank", 420, true) ? 8 : 12;
 		if (dist <= min || dist > 45 || !s.usePearls || !t.onGround()) return false;
+		// 2.3 spear mace: inside 14 blocks a wind charge and an air spear dash get there (MaceTactic), no pearl
+		if ("spear_mace".equals(s.style) && dist < 14 && MaceTactic.canAirDash(self, s) && BotInventory.has(s.inventory, Items.WIND_CHARGE)) return false;
 		Vec3 to = t.position();
 		if (BotSettings.knows(self, s, "pearl_flank", 420, true) && level.getRandom().nextFloat() < 0.5F) {
 			// beside or behind: they have to turn round before they can hit

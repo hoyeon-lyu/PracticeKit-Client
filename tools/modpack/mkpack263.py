@@ -19,7 +19,7 @@ json.dump(idx,open('index263.json','w'),ensure_ascii=False,indent=1)
 out='PracticeKit-26.3.mrpack'
 with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
     z.writestr('modrinth.index.json',json.dumps(idx,ensure_ascii=False,indent=1))
-    z.write('/home/claude/modsrc/build263/build/libs/practicekit-2.3.0+26.3.jar','overrides/mods/practicekit-2.3.0+26.3.jar')
+    z.write('/home/claude/modsrc/build263/build/libs/practicekit-2.4.0+26.3.jar','overrides/mods/practicekit-2.4.0+26.3.jar')
     z.write('/home/claude/out/VT_26.2.zip','overrides/resourcepacks/VT_26.2.zip')
     z.write('/home/claude/work/NoHUD_by_1qmik_fixed.zip','overrides/resourcepacks/NoHUD_by_1qmik_fixed.zip')
     z.writestr('overrides/options.txt','resourcePacks:["vanilla","fabric","file/VT_26.2.zip","file/NoHUD_by_1qmik_fixed.zip"]\nincompatibleResourcePacks:[]\nlang:ko_kr\n')

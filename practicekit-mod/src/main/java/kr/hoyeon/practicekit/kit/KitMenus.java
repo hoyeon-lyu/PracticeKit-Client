@@ -221,7 +221,7 @@ public final class KitMenus {
 	// ------------------------------------------------------------------ menus
 
 	/** A chest menu nobody can take items out of: every click is ours to handle. */
-	private abstract static class LockedMenu extends ChestMenu {
+	private abstract static class LockedMenu extends ChestMenu implements kr.hoyeon.practicekit.ui.ServerMenu {
 		final SimpleContainer box;
 
 		LockedMenu(MenuType<?> type, int id, Inventory inv, int rows) {

@@ -44,7 +44,7 @@ final class TridentTactic implements Tactic {
 		if (throwCooldown > 0) throwCooldown--;
 		if (riptideCooldown > 0) riptideCooldown--;
 		if (pufferCooldown > 0) pufferCooldown--;
-		pickUpWater(level, s);
+		pickUpWater(b, level, s);
 
 		// a thrown trident: wait for loyalty to bring it home (for non-player owners the game removes it on return)
 		if (thrown != null) {
@@ -223,14 +223,9 @@ final class TridentTactic implements Tactic {
 		b.stats.inc("riptide");
 	}
 
-	private void pickUpWater(ServerLevel level, BotSettings s) {
+	private void pickUpWater(BotBrain b, ServerLevel level, BotSettings s) {
 		if (water != null && ++waterTicks > 12) {
-			if (level.getFluidState(water).is(FluidTags.WATER) && level.getFluidState(water).isSource()
-				&& BotInventory.remove(s.inventory, Items.BUCKET, 1) == 1) {
-				level.setBlockAndUpdate(water, Blocks.AIR.defaultBlockState());
-				level.playSound(null, water, SoundEvents.BUCKET_FILL, SoundSource.BLOCKS, 1F, 1F);
-				BotInventory.add(s.inventory, new ItemStack(Items.WATER_BUCKET));
-			}
+			b.liquids.later(level, water, false, 0, "riptide_water"); // (2.3: clicked back with the bucket, from within reach)
 			water = null;
 		}
 	}

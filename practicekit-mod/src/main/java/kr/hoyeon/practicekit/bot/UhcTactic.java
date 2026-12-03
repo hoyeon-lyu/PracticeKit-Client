@@ -39,7 +39,7 @@ final class UhcTactic implements Tactic {
 	public boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		if (webCooldown > 0) webCooldown--;
 		if (trapCooldown > 0) trapCooldown--;
-		pickUpLiquids(level, self, s);
+		pickUpLiquids(b, level, self, s);
 
 		if (water == null && BotInventory.has(s.inventory, Items.WATER_BUCKET)) {
 			boolean burning = self.isOnFire() && !self.isInWater();
@@ -200,22 +200,14 @@ final class UhcTactic implements Tactic {
 		return false;
 	}
 
-	private void pickUpLiquids(ServerLevel level, Mannequin self, BotSettings s) {
+	private void pickUpLiquids(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
 		int lavaTime = Math.round(60 - 40 * s.utility); // lava drain: set them alight, take it back before it spreads
 		if (lava != null && ++lavaTicks > lavaTime) {
-			if (level.getFluidState(lava).is(FluidTags.LAVA) && level.getFluidState(lava).isSource()) {
-				level.setBlockAndUpdate(lava, Blocks.AIR.defaultBlockState());
-				level.playSound(null, lava, SoundEvents.BUCKET_FILL_LAVA, SoundSource.BLOCKS, 1F, 1F);
-				if (BotInventory.remove(s.inventory, Items.BUCKET, 1) == 1) BotInventory.add(s.inventory, new ItemStack(Items.LAVA_BUCKET));
-			}
+			b.liquids.later(level, lava, true, 0, "lava"); // (2.3: clicked back with the bucket, from within reach)
 			lava = null;
 		}
 		if (water != null && ++waterTicks > 20) {
-			if (level.getFluidState(water).is(FluidTags.WATER) && level.getFluidState(water).isSource()) {
-				level.setBlockAndUpdate(water, Blocks.AIR.defaultBlockState());
-				level.playSound(null, water, SoundEvents.BUCKET_FILL, SoundSource.BLOCKS, 1F, 1F);
-				if (BotInventory.remove(s.inventory, Items.BUCKET, 1) == 1) BotInventory.add(s.inventory, new ItemStack(Items.WATER_BUCKET));
-			}
+			b.liquids.later(level, water, false, 0, "uhc_water");
 			water = null;
 		}
 	}

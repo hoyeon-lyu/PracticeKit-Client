@@ -127,7 +127,7 @@ public final class MoveLearner {
 		float[] qq = q(style)[state], pr = prior(style)[state];
 		float total = 0;
 		for (float v : pr) total += v;
-		float temp = 0.35F + 0.9F * (1F - BotSettings.skill(s.level));
+		float temp = 0.35F + 0.9F * (1F - BotSettings.skill(s.power()));
 		double[] w = new double[ACTIONS];
 		double sum = 0;
 		for (int a = 0; a < ACTIONS; a++) {

@@ -35,6 +35,7 @@ import static kr.hoyeon.practicekit.bot.KitTactics.*;
 final class MaceTactic implements Tactic {
 	private final boolean spear;
 	private boolean airborne;
+	private boolean airDashed; // 2.3: the one spear dash of this flight is used
 	private int airTicks;
 	private int launchCooldown;
 	private int charge;
@@ -95,14 +96,26 @@ final class MaceTactic implements Tactic {
 			// 2.2 density swap (sword-mace attribute swap, mace guides): the sword stays in the hand on the way
 			// down and the Density mace comes in on the very click (its smash with the sword's charge); a bot that
 			// hasn't learned it holds the mace the whole fall
-			boolean swapper = !spear && BotSettings.knows(self, s, "density_swap", 420, true)
-				&& (BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem()));
+			// (2.3: the spear mace kit too - it carries a sword and a Density mace; the spear-mace swap below is for
+			// just past sword reach, this one for a fall inside it)
+			boolean swapper = BotSettings.knows(self, s, "density_swap", 420, true)
+				&& (BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem()))
+				&& (self.getMainHandItem().is(ItemTags.SWORDS) || BotInventory.count(s.inventory, st -> st.is(ItemTags.SWORDS)) > 0);
 			if (swapper && !smashed && !self.getMainHandItem().is(ItemTags.SWORDS)) {
 				BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(ItemTags.SWORDS));
 			} else if (!swapper) {
 				holdMace(self, s);
 			}
 			Walker.steer(self, to, 1F);
+			// 2.3 air spear dash (spear mace guides): up on a wind charge, a Lunge jab in the air carries the bot across
+			// to them fast (on the ground, close up, it would only burn food) - once per flight, with the spear
+			// swapped in for the jab and straight out again
+			if (spear && !airDashed && !smashed && airTicks >= 3 && self.getDeltaMovement().y > -0.35 && horiz >= 3.5 && horiz < 14
+				&& lungeCooldown <= 0 && s.food >= 7 && b.yawError(self, t) < 20F && BotSettings.knows(self, s, "air_spear_dash", 380, true)
+				&& b.clean(self, s, "air_spear_dash", 380, true)) {
+				airDashed = true;
+				if (lungeJab(b, self, s, "air_spear_dash")) lungeCooldown = 14 - Math.round(4 * s.utility);
+			}
 			boolean descending = self.getDeltaMovement().y < 0;
 			// 2.0 spear-mace swap (spear mace guides): falling onto them just past sword reach - the click starts with
 			// the spear (its 4.5-block reach) and swaps to the mace on it, so the smash lands from spear range
@@ -196,7 +209,9 @@ final class MaceTactic implements Tactic {
 		}
 		// spear: Lunge jab to dash into range (the lunge impulse fires on every jab)
 		// (1.11: like a player, only with more than 6 food - the jab's dash needs it - and it costs food: see below)
-		if (spear && lungeCooldown <= 0 && horiz > 3.2 && horiz < 7.5 && self.onGround() && s.utility >= 0.4F && s.food >= 7
+		// 2.3: on the ground only to close a long gap with plenty of food; close up a jab's 4 exhaustion a time is a
+		// nerf (food to eat mid-fight) - the dash is for the air, after a wind charge (air_spear_dash above)
+		if (spear && lungeCooldown <= 0 && horiz >= 9 && horiz < 16 && self.onGround() && s.utility >= 0.4F && s.food >= 16
 			&& BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR))
 			&& Kits.hasEnch(self.getMainHandItem(), Enchantments.LUNGE)) {
 			PiercingWeapon pw = self.getMainHandItem().get(DataComponents.PIERCING_WEAPON);
@@ -216,7 +231,7 @@ final class MaceTactic implements Tactic {
 		// 2.0 none-spear swap (lunge swap, spear mace guides): chasing from further off, a click with the hand that
 		// holds no spear swaps to the Lunge spear for that one jab - the dash - and straight back
 		// (2.2: used far more - from 4 to 16 blocks, learned earlier, a shorter wait between dashes)
-		if (spear && lungeCooldown <= 0 && horiz >= 4.0 && horiz < 16 && self.onGround() && BotSettings.knows(self, s, "none_spear_swap", 360, true) && s.food >= 7
+		if (spear && lungeCooldown <= 0 && horiz >= 9 && horiz < 16 && self.onGround() && BotSettings.knows(self, s, "none_spear_swap", 360, true) && s.food >= 16
 			&& !self.getMainHandItem().is(Items.NETHERITE_SPEAR) && b.yawError(self, t) < 15F && b.clean(self, s, "none_spear_swap", 360, true)) {
 			ItemStack before = self.getMainHandItem();
 			if (BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR) && Kits.hasEnch(st, Enchantments.LUNGE))) {
@@ -237,7 +252,9 @@ final class MaceTactic implements Tactic {
 			}
 		}
 		// spear: sprinting charge from mid range
-		if (spear && chargeCooldown <= 0 && horiz > 7.5 && horiz < 16 && self.onGround() && self.hasLineOfSight(t)
+		// (2.3: not when a wind charge and an air dash will do it - up and across is the spear mace way in)
+		boolean dashWay = launchCooldown <= 0 && horiz < 12 && canAirDash(self, s) && Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT);
+		if (spear && !dashWay && chargeCooldown <= 0 && horiz > 7.5 && horiz < 16 && self.onGround() && self.hasLineOfSight(t)
 			&& s.utility >= 0.4F && BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR))) {
 			var kinetic = self.getMainHandItem().get(DataComponents.KINETIC_WEAPON);
 			if (kinetic != null) {
@@ -259,7 +276,7 @@ final class MaceTactic implements Tactic {
 		boolean hasMace = BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem())
 			|| BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE);
 		// (2.2: the spear kit launches from further out too - the spear-mace swap smashes from spear range)
-		boolean canLaunch = launchCooldown <= 0 && self.onGround() && horiz > 1.2 && horiz < (spear ? 7.0 : 5.5)
+		boolean canLaunch = launchCooldown <= 0 && self.onGround() && horiz > 1.2 && horiz < (spear ? (canAirDash(self, s) ? 12.0 : 7.0) : 5.5)
 			&& Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT) && hasMace
 			&& !Nav.solid(level, self.blockPosition().above(2)) && !Nav.solid(level, self.blockPosition().above(3));
 		if (canLaunch && BotSettings.tech(level.getRandom(), 0.3F + 0.6F * s.utility)) {
@@ -280,6 +297,7 @@ final class MaceTactic implements Tactic {
 			smashed = false;
 			swapRoll = null;
 			airborne = true;
+			airDashed = false;
 			airTicks = 0;
 			return true;
 		}
@@ -333,7 +351,8 @@ final class MaceTactic implements Tactic {
 		// higher pearl catch (mace guides): the wind jump from the last tick is still rising, throw the pearl now
 		// so it carries the jump's speed and the catch lands far higher
 		boolean boosted = highBoost > 0 && --highBoost == 0 && !self.onGround() && self.getDeltaMovement().y > 0.2;
-		if (!boosted && (catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !self.hasLineOfSight(t)
+		// (2.3: not at someone up in the air on wind charges - the smash would come down where they no longer are)
+		if (!boosted && (catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !t.onGround() || !self.hasLineOfSight(t)
 			|| !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.COMBAT) || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 2)
 			|| Nav.solid(level, self.blockPosition().above(2)))) return false;
 		if (!boosted && BotSettings.knows(self, s, "high_pearl_catch", 580, true) && horiz < 6.5 && Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 3)
@@ -579,5 +598,34 @@ final class MaceTactic implements Tactic {
 	static void holdMace(Mannequin self, BotSettings s) {
 		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, KitTactics::isDensityMace))
 			BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.MACE));
+	}
+
+	/** 2.3: a Lunge spear to dash with in the air (in the hand or the backpack), and the bot knows how. */
+	static boolean canAirDash(Mannequin self, BotSettings s) {
+		return BotSettings.knows(self, s, "air_spear_dash", 380, true) && s.food >= 7
+			&& (self.getMainHandItem().is(Items.NETHERITE_SPEAR) && Kits.hasEnch(self.getMainHandItem(), Enchantments.LUNGE)
+			|| BotInventory.count(s.inventory, st -> st.is(Items.NETHERITE_SPEAR) && Kits.hasEnch(st, Enchantments.LUNGE)) > 0);
+	}
+
+	/** One Lunge jab, toward where the bot faces, flat: the spear comes into the hand for it and goes back after. */
+	private static boolean lungeJab(BotBrain b, Mannequin self, BotSettings s, String stat) {
+		ItemStack before = self.getMainHandItem();
+		if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.NETHERITE_SPEAR) && Kits.hasEnch(st, Enchantments.LUNGE))) return false;
+		PiercingWeapon pw = self.getMainHandItem().get(DataComponents.PIERCING_WEAPON);
+		boolean done = false;
+		if (pw != null) {
+			BotBrain.stopShield(self);
+			float op = self.getXRot();
+			self.setXRot(0F);
+			int lunge = Kits.enchLevel(self.getMainHandItem(), Enchantments.LUNGE);
+			pw.attack(self, EquipmentSlot.MAINHAND);
+			self.setXRot(op);
+			Hunger.exhaust(s, 4F * lunge + 0.1F); // vanilla Lunge: 4 exhaustion a level (+0.1 the stab)
+			b.stats.inc(stat);
+			done = true;
+		}
+		final ItemStack was = before;
+		if (!was.isEmpty()) BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> ItemStack.isSameItemSameComponents(st, was));
+		return done;
 	}
 }

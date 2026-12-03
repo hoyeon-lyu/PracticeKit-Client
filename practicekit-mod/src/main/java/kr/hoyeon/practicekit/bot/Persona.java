@@ -118,7 +118,7 @@ public final class Persona {
 	static final float[] PERSONA_CAMERA_FLAME = PersonaCamera.FLAME;
 
 	private static float[] camera(BotSettings s, float[] v) {
-		float m = KitProfile.cameraScale(s.level);
+		float m = KitProfile.cameraScale(s.power());
 		return new float[]{v[0] * m, v[1] * m, v[2] * m, v[3] * m};
 	}
 

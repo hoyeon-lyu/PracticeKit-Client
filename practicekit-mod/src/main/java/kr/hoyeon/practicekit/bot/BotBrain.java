@@ -61,6 +61,7 @@ public final class BotBrain {
 	final Hunger hunger = new Hunger();
 	final Mending mending = new Mending();
 	final Mobility mobility = new Mobility(); // 1.9: pearl, wind charge and cobweb techniques for every kit
+	final LiquidPickup liquids = new LiquidPickup(); // 2.3: poured water and lava back into the bucket
 	final CrossbowUse crossbow = new CrossbowUse(); // 1.15: loaded crossbows fired and loaded again like a player's
 	final Farming farming = new Farming();
 	private LivingEntity target;
@@ -216,9 +217,12 @@ public final class BotBrain {
 			crossbow.reset();
 			episode.reset();
 		}
+		if (blasts(level, self, s)) return;
+		if (readPearl(level, self, s)) return;
 		if (dodgeCreeper(level, self, s)) return;
 		if (dodgeTnt(level, self, s)) return;
 		if (retaliate(level, self, s)) return;
+		if (liquids.tick(this, level, self, s, target)) return;
 		if (target == null) {
 			walker.stopMining(level, self);
 			self.setSprinting(false);
@@ -296,7 +300,7 @@ public final class BotBrain {
 	 */
 	void aim(Mannequin self, BotSettings s, Entity t) {
 		RandomSource r = self.getRandom();
-		float skill = BotSettings.skill(s.level);
+		float skill = BotSettings.skill(s.power());
 		if (--aimTimer <= 0) {
 			aimTimer = 6 + r.nextInt(10);
 			aimYawGoal = (r.nextFloat() * 2 - 1) * s.aimError;
@@ -417,11 +421,11 @@ public final class BotBrain {
 	/** Timing noise for the next swing and crit jump: humans don't click on the exact tick every time. */
 	private void nextSwingNoise(Mannequin self, BotSettings s, int cooldown) {
 		RandomSource r = self.getRandom();
-		float skill = BotSettings.skill(s.level);
+		float skill = BotSettings.skill(s.power());
 		float x = r.nextFloat();
 		float wide = 1F - skill;                                       // 0.75 at level 0, 0 at level 100
 		// the top band clicks on time far more often: the late +1/+2 tick swings shrink toward level 100 (1.9)
-		float late = 1F - 0.5F * BotSettings.elite(s.level);
+		float late = 1F - 0.5F * BotSettings.elite(s.power());
 		swingJitter = x < 0.12F * wide + 0.03F ? -1 : x < 1F - 0.45F * late ? 0 : x < 1F - 0.15F * late ? 1 : 2;
 		// hurt and low level: panic clicking well before the sword is charged
 		if (self.getHealth() < self.getMaxHealth() * 0.4F && r.nextFloat() < 0.25F * (1F - s.utility)) {
@@ -430,7 +434,7 @@ public final class BotBrain {
 		}
 		float y = r.nextFloat();
 		critLead = y < 0.15F * wide + 0.05F ? 10 : y < 0.25F * wide + 0.12F ? 6 : 8;
-		skipCrit = r.nextFloat() < 0.05F + 0.2F * wide - 0.03F * BotSettings.elite(s.level);
+		skipCrit = r.nextFloat() < 0.05F + 0.2F * wide - 0.03F * BotSettings.elite(s.power());
 	}
 
 	void lookAt(Mannequin self, BotSettings s, Vec3 at, float yawOff, float pitchOff) {
@@ -687,14 +691,14 @@ public final class BotBrain {
 						if (--strafeTimer <= 0) {
 							strafeDir = random.nextBoolean() ? 1F : -1F;
 							// top players change direction about 3 times a second (2026 study): shorter runs up top
-							int span = Math.max(8, Math.round(28 - 18 * BotSettings.elite(s.level)));
+							int span = Math.max(8, Math.round(28 - 18 * BotSettings.elite(s.power())));
 							// 1.14 feedback: once it has watched this player long enough, their rhythm pulls the runs
 							// (and the share of standing still) toward their own
 							float[] fb = s.learn ? MoveLearner.feedback(s.style) : new float[]{0F, 0F, 0F};
 							float meanRun = 6 + span / 2F, still = 0.12F;
 							// 1.14 community study: up top the runs and the pauses follow the clips of this kit's players
 							KitProfile.P kp = KitProfile.of(s.kit, s.style);
-							float el = BotSettings.elite(s.level);
+							float el = BotSettings.elite(s.power());
 							meanRun += (kp.strafeRun() - meanRun) * el;
 							still += (0.12F * kp.calm() / 0.5F - still) * el;
 							if (fb[0] > 0) {
@@ -911,7 +915,7 @@ public final class BotBrain {
 		if (reach > limit + desync) {
 			// misjudged the distance: swings at a target just out of reach (wastes the charge, like players do)
 			if (piercing == null && ready && reach < s.reach + 0.7
-				&& random.nextFloat() < 0.006F + 0.03F * (1F - BotSettings.skill(s.level))) {
+				&& random.nextFloat() < 0.006F + 0.03F * (1F - BotSettings.skill(s.power()))) {
 				Compat.swing(self, InteractionHand.MAIN_HAND);
 				ticksSinceAttack = 0;
 				stats.inc("whiff");
@@ -1278,11 +1282,7 @@ public final class BotBrain {
 	private boolean hazards(ServerLevel level, Mannequin self, BotSettings s) {
 		// take back a clutch water once landed
 		if (clutchWater != null && ++clutchTicks > clutchHold) {
-			if (level.getFluidState(clutchWater).is(net.minecraft.tags.FluidTags.WATER) && level.getFluidState(clutchWater).isSource()
-				&& BotInventory.remove(s.inventory, Items.BUCKET, 1) == 1) {
-				level.setBlockAndUpdate(clutchWater, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
-				BotInventory.add(s.inventory, new ItemStack(Items.WATER_BUCKET));
-			}
+			liquids.later(level, clutchWater, false, 0, "clutch_water"); // (2.3: clicked back with the bucket, from within reach)
 			clutchWater = null;
 			clutchHold = 15;
 		}
@@ -1509,6 +1509,7 @@ public final class BotBrain {
 	 * (power 4: it hurts within about 8 blocks, badly within 4) before the fuse runs out.
 	 */
 	private boolean dodgeTnt(ServerLevel level, Mannequin self, BotSettings s) {
+		if (BotSettings.knows(self, s, "blast_read", 300, true)) return false; // 2.3: blasts() reads it instead
 		net.minecraft.world.entity.item.PrimedTnt threat = null;
 		double best = 6.5;
 		for (var tnt : level.getEntitiesOfClass(net.minecraft.world.entity.item.PrimedTnt.class, self.getBoundingBox().inflate(6.5))) {
@@ -1547,6 +1548,118 @@ public final class BotBrain {
 
 	private net.minecraft.world.entity.item.PrimedTnt tntSeen;
 	private int tntReact;
+	private net.minecraft.world.entity.Entity blastSeen;
+	net.minecraft.world.entity.Entity blastIgnore; // the creeper the Creeper tactic is about to hit at them (launch)
+	private int blastReact;
+
+	/**
+	 * 2.3: lit TNT and creepers about to go off (anyone's, its own too), read from how they move (BlastSense): where
+	 * each comes down and when its fuse runs out. Then
+	 * <ul>
+	 * <li>out of the blast only as far as needed, to the spot with the least blast that keeps it near its target
+	 * (a low level just runs away from where the thing is now);</li>
+	 * <li>from level 520 or so (blast_patience) it doesn't walk into a blast that is about to go off to reach them -
+	 * it waits at the edge - and it hits them only when the knockback keeps them in it (not out of it).</li>
+	 * </ul>
+	 * How well it reads the motion and the fuse grows with the level (blast_read, from ~0 to 750).
+	 */
+	private boolean blasts(ServerLevel level, Mannequin self, BotSettings s) {
+		if (!BotSettings.knows(self, s, "blast_read", 300, true)) return false; // the old dodges (dodgeTnt, dodgeCreeper)
+		float skill = (BotSettings.execution(s, 0, 900) - 0.2F) / 0.77F;
+		List<BlastSense.Blast> all = BlastSense.read(level, self, 12, skill, self.getRandom(), PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID());
+		all.removeIf(b -> b.src() == blastIgnore);
+		if (all.isEmpty()) {
+			blastSeen = null;
+			return false;
+		}
+		// someone else's: noticed after the usual reaction time (its own it knows about at once)
+		BlastSense.Blast news = null;
+		for (BlastSense.Blast b : all) if (!b.own() && (news == null || b.ticks() < news.ticks())) news = b;
+		if (news != null && news.src() != blastSeen) {
+			blastSeen = news.src();
+			blastReact = sampleReaction(s, self.getRandom());
+			stats.inc("blast_seen");
+		}
+		if (blastReact > 0) {
+			blastReact--;
+			all.removeIf(b -> !b.own());
+			if (all.isEmpty()) return false;
+		}
+		Vec3 here = self.position();
+		int soonest = 100;
+		for (BlastSense.Blast b : all) if (b.impact(here) > 0) soonest = Math.min(soonest, b.ticks());
+		double danger = BlastSense.danger(all, here, 100);
+		// 1. in a blast: out of it - as far as it can run before it goes off, to the least harmful spot near the target
+		if (danger > 0.04) {
+			double run = Math.max(1.5, 0.27 * Math.max(4, soonest));
+			Vec3 best = null;
+			double bestScore = danger + 0.5;
+			for (int k = 0; k < 16; k++) {
+				double a = k * Math.PI / 8;
+				Vec3 dir = new Vec3(Math.cos(a), 0, Math.sin(a));
+				for (double step = 1.5; step <= Math.min(run, 9) + 0.01; step += 1.5) {
+					Vec3 p = here.add(dir.scale(step));
+					BlockPos q = BlockPos.containing(p);
+					if (Nav.solid(level, q)) q = q.above();
+					else if (!Nav.solid(level, q.below())) q = q.below();
+					if (Nav.solid(level, q) || Nav.solid(level, q.above()) || !Nav.solid(level, q.below())) break;
+					Vec3 spot = Vec3.atBottomCenterOf(q);
+					double score = BlastSense.danger(all, spot, 100) + 0.01 * step
+						+ (target != null && skill > 0.5F ? 0.015 * spot.distanceTo(target.position()) : 0);
+					if (score < bestScore) {
+						bestScore = score;
+						best = spot;
+					}
+				}
+			}
+			Vec3 away = best != null ? best.subtract(here) : here.subtract(all.get(0).at());
+			if (eating) cancelEating(self, s);
+			Walker.steer(self, new Vec3(away.x, 0, away.z), 1F);
+			self.setSprinting(true);
+			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
+			stats.inc("blast_dodge_ticks");
+			// hit them into it on the way out when they are right there
+			if (target != null) {
+				double d = self.distanceTo(target);
+				if (d < s.reach && ticksSinceAttack >= cooldownTicks(self) && canSeeTarget(self, target)
+					&& BlastSense.danger(all, target.position().add(target.position().subtract(here).multiply(1, 0, 1).normalize()), 100) > 0.2) {
+					holdWeapon(self, s);
+					melee(level, self, s, target, d, false);
+					stats.inc("blast_hit_in");
+				}
+			}
+			return true;
+		}
+		// 2. careful: they are in one that is about to go off and we are not
+		if (target == null || !BotSettings.knows(self, s, "blast_patience", 520, false)) return false;
+		double theirs = BlastSense.danger(all, target.position(), 25);
+		if (theirs < 0.25) return false;
+		double d = self.distanceTo(target);
+		Vec3 to = target.position().subtract(here).multiply(1, 0, 1);
+		aim(self, s, target);
+		holdWeapon(self, s);
+		if (d <= s.reach && canSeeTarget(self, target)) {
+			// the hit's knockback (about a block, away from us) should keep them in it, not take them out
+			Vec3 after = target.position().add(to.normalize().scale(1.2));
+			if (ticksSinceAttack >= cooldownTicks(self)) {
+				if (BlastSense.danger(all, after, 25) >= theirs * 0.8) {
+					melee(level, self, s, target, d, false);
+					stats.inc("blast_hit_in");
+				} else stats.inc("blast_hold_hit");
+			}
+			if (BlastSense.danger(all, here.add(to.normalize().scale(0.5)), 30) > 0.02) self.zza = 0F;
+			return true;
+		}
+		// not walking in to get them: wait at the edge, sideways
+		Vec3 step = here.add(to.normalize().scale(1.2));
+		if (BlastSense.danger(all, step, 30) > 0.03) {
+			self.zza = 0F;
+			self.xxa = strafeDir * 0.6F;
+			stats.inc("blast_wait_ticks");
+			return true;
+		}
+		return false;
+	}
 
 	private boolean dodgeCreeper(ServerLevel level, Mannequin self, BotSettings s) {
 		String own = PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID();
@@ -1568,6 +1681,7 @@ public final class BotBrain {
 		}
 		boolean lit = threat.isIgnited();
 		boolean blowing = lit || threat.getSwellDir() > 0;
+		if (blowing && BotSettings.knows(self, s, "blast_read", 300, true)) return false; // 2.3: blasts() reads it instead
 		if (!blowing && target != null && self.distanceTo(target) < Math.min(best, 4.0)) return false; // the player first
 		if (threat != creeperSeen) {
 			creeperSeen = threat;
@@ -1669,7 +1783,7 @@ public final class BotBrain {
 		}
 		self.xxa = strafeDir;
 		// boxed in or walled off: is there a way out by breaking a few blocks? (sooner the higher the level)
-		if (stuckTicks >= Math.round(160 - 60 * BotSettings.frac(s.level)) && target != null && breakPlan == null
+		if (stuckTicks >= Math.round(160 - 60 * BotSettings.frac(s.power())) && target != null && breakPlan == null
 			&& Farming.mayMine(level, s) && planBreakout(level, self, s, target.blockPosition())) return;
 		if (stuckTicks >= 200 && target != null && pearl(level, self, s, target.position(), self.distanceTo(target), Supplies.Use.CONVENIENCE)) {
 			stuckTicks = 100;
@@ -2333,7 +2447,7 @@ public final class BotBrain {
 		double dy = t.getY() - self.getY();
 		// (2.2: also when they stay up in the air for 2 s - not for a jump or a knock-up, which comes down by itself)
 		if (climbCooldown > 0 || !BotSettings.knows(self, s, "climb", 220, true) || dy < 2.5 || hd > 28 || !self.onGround()
-			|| !t.onGround() && highTicks < 40) return false; // a knock-up or a jump comes down by itself
+			|| !t.onGround()) return false; // (2.3: only onto something they stand on - one up in the air on wind charges comes down by itself; climbing or pearling at the sky did nothing)
 		boolean noPath = walker.pathGap > 2.5 && level.getGameTime() - walker.pathGapAt < 60;
 		if (!noPath && stuckTicks < 40 && t.onGround()) return false;
 		climbCooldown = 30;
@@ -2543,12 +2657,12 @@ public final class BotBrain {
 
 	/** How far away counts as clear to eat: 6 blocks at level 0 (beginners stop early), 10 at 400. */
 	static double safeDistance(BotSettings s) {
-		return 6.0 + 4.0 * BotSettings.frac(s.level);
+		return 6.0 + 4.0 * BotSettings.frac(s.power());
 	}
 
 	/** Ticks spent trying to get clear before fighting it out instead: 3 s at 0, 6 s at 400 (better at running). */
 	private static int disengageLimit(BotSettings s) {
-		return Math.round(60 + 60 * BotSettings.frac(s.level));
+		return Math.round(60 + 60 * BotSettings.frac(s.power()));
 	}
 
 	/**
@@ -2687,10 +2801,32 @@ public final class BotBrain {
 		boolean webbed = Mobility.inWeb((ServerLevel) self.level(), self); // 2.2: getting out of a web can't wait
 		if (!s.usePearls || pearlCooldown > 0 && !webbed || !(self.onGround() || webbed)
 			|| !Supplies.spare(self, s, Items.ENDER_PEARL, use)) return false;
-		Vec3 from = self.getEyePosition();
+		if (self.tickCount < pearlRetryAt) return false;
+		// 2.3: where the pearl really comes down. A spot by the target moves with them over the flight (read from
+		// their motion, better the higher the level); the pearl lands on a block top, so the spot is the floor
+		// under it (they may be up in the air) - none within 6 blocks below and no throw; the throw carries our
+		// own motion; and the flight is traced block by block (clearPitch), so nothing lands on a wall or in the air
+		Vec3 aim = to;
+		if (target != null && to.distanceTo(target.position()) < 4.5) {
+			float read = (BotSettings.execution(s, 250, true) - 0.2F) / 0.77F;
+			double flight = Math.min(40, Math.max(6, Math.sqrt(self.distanceToSqr(to.x, self.getY(), to.z)) / 1.25));
+			aim = aim.add(target.getKnownMovement().multiply(1, 0, 1).scale(flight * read));
+		}
+		BlockPos ground = standableUnder(level, aim, 6);
+		if (ground == null) {
+			pearlRetryAt = self.tickCount + 10;
+			stats.inc("pearl_no_ground");
+			return false;
+		}
+		aim = Vec3.atBottomCenterOf(ground).add(0, 0.05, 0);
+		Vec3 inherit = self.onGround() ? self.getDeltaMovement().multiply(1, 0, 1) : self.getDeltaMovement();
+		Float pitch = clearPitch(level, self, aim, 1.5F, inherit, false);
+		if (pitch == null) {
+			pearlRetryAt = self.tickCount + 10; // (the trace is heavy: not every tick)
+			return false;
+		}
+		to = aim;
 		float yaw = Walker.yawTo(self.position(), to);
-		Float pitch = solvePitch(from, to, yaw, 1.5F, 0.03, 0.99);
-		if (pitch == null) return false;
 		ItemStack one = BotInventory.takeOne(s.inventory, st -> st.is(Items.ENDER_PEARL));
 		if (one.isEmpty()) return false;
 		float oy = self.getYRot(), op = self.getXRot();
@@ -2706,6 +2842,76 @@ public final class BotBrain {
 		pearlCooldown = 60 + self.getRandom().nextInt(60);
 		stats.inc("pearl");
 		return true;
+	}
+
+	private int pearlRetryAt;
+	private ThrownEnderpearl theirPearl;
+	private int theirPearlReact;
+
+	/**
+	 * 2.3: their pearl in the air - where it comes down is worked out from its flight (gravity 0.03, drag 0.99,
+	 * traced through the blocks), and the bot heads there to meet them on landing; far off, a pearl of its own
+	 * after it. Noticed after the usual reaction time; how true the read is grows with the level (pearl_read).
+	 */
+	private boolean readPearl(ServerLevel level, Mannequin self, BotSettings s) {
+		if (target == null || !BotSettings.knows(self, s, "pearl_read", 360, true)) return false;
+		if (theirPearl == null || theirPearl.isRemoved()) {
+			theirPearl = null;
+			for (ThrownEnderpearl p : level.getEntitiesOfClass(ThrownEnderpearl.class, self.getBoundingBox().inflate(48), p -> p.getOwner() == target)) {
+				theirPearl = p;
+				theirPearlReact = sampleReaction(s, self.getRandom());
+				break;
+			}
+			if (theirPearl == null) return false;
+		}
+		if (theirPearlReact > 0) {
+			theirPearlReact--;
+			return false;
+		}
+		Vec3 land = pearlLanding(level, theirPearl);
+		if (land == null) return false;
+		float read = (BotSettings.execution(s, 360, true) - 0.2F) / 0.77F;
+		land = target.position().add(land.subtract(target.position()).scale(read)); // a poor read stays nearer where they were
+		if (theirPearlReact == 0) {
+			theirPearlReact = -1; // counted once a pearl
+			stats.inc("pearl_read");
+		}
+		double far = Math.sqrt(self.distanceToSqr(land.x, self.getY(), land.z));
+		if (far < 2.5) return false;
+		// a long way: a pearl after it (lands next to where they land)
+		if (far > 16 && s.usePearls && pearl(level, self, s, land, far, Supplies.Use.CONVENIENCE)) {
+			stats.inc("pearl_follow");
+			return true;
+		}
+		stats.inc("pearl_read_ticks");
+		walker.tick(level, self, land, 1.5, s.sprint, true, false, ItemStack.EMPTY, turner(self, s));
+		return true;
+	}
+
+	/** Where a pearl in flight comes down (block hits traced tick by tick), or null when it doesn't within 5 s. */
+	static Vec3 pearlLanding(ServerLevel level, ThrownEnderpearl p) {
+		Vec3 pos = p.position(), v = p.getDeltaMovement();
+		for (int i = 0; i < 100; i++) {
+			Vec3 next = pos.add(v);
+			var hit = level.clip(new net.minecraft.world.level.ClipContext(pos, next,
+				net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, p));
+			if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) return hit.getLocation();
+			pos = next;
+			v = v.scale(0.99).add(0, -0.03, 0);
+			if (pos.y < level.getMinY()) return null;
+		}
+		return null;
+	}
+
+	/** 2.3: a spot to stand on at or below {@code p} (up to {@code down} blocks; 2 up for a step), or null. */
+	static BlockPos standableUnder(ServerLevel level, Vec3 p, int down) {
+		BlockPos b = BlockPos.containing(p);
+		for (int dy = 2; dy >= -down; dy--) {
+			BlockPos q = b.offset(0, dy, 0);
+			if (Nav.solid(level, q.below()) && !Nav.solid(level, q) && !Nav.solid(level, q.above())
+				&& level.getFluidState(q).isEmpty()) return q;
+		}
+		return null;
 	}
 
 	/**

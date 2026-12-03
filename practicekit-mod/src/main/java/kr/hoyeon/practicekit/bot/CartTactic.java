@@ -30,6 +30,7 @@ final class CartTactic implements Tactic {
 	private int phaseTicks;
 	// 2.0 cart variations
 	private int waitArrow, arrowFirstDraw, pearlCooldown, comboCooldown, boomTicks, maceTicks;
+	private int blockedTicks, blockCartCooldown, cartShots; // 2.3: ticks the cart has been out of a clear shot; a wall block's wait
 	private boolean maceSmashed;
 
 	public void reset() {
@@ -94,7 +95,42 @@ final class CartTactic implements Tactic {
 				return true;
 			}
 			if (!hasBow || !arrows) return false;
-			return shoot(b, level, self, s, cartEdge(self, cart), cd >= 3.5);
+			// 2.3: only a shot that can reach the cart - nothing in the way, not their body either (the arrow would
+			// stop in them). Out of a clear line the bot sidesteps for one; after a second it gives up the cart and
+			// goes back to the sword instead of standing there drawing at a wall
+			Vec3 edge = cartEdge(self, cart);
+			if (!clearShot(level, self, t, cart, edge)) {
+				if (draw > 0) {
+					draw = 0;
+					self.stopUsingItem();
+				}
+				if (++blockedTicks > 20) {
+					cart = null;
+					blockedTicks = 0;
+					b.stats.inc("cart_given_up");
+					b.holdWeapon(self, s);
+					return false;
+				}
+				Vec3 to = cart.position().subtract(self.position());
+				Walker.steer(self, new Vec3(-to.z, 0, to.x).scale(blockedTicks < 10 ? 1 : -1), 1F);
+				return true;
+			}
+			blockedTicks = 0;
+			// a flame arrow sets a cart off at any power: a short draw is enough at this range
+			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.BOW))) return false;
+			BotBrain.stopShield(self);
+			b.lookAt(self, s, edge, 0F, 0F);
+			if (!self.isUsingItem()) self.startUsingItem(InteractionHand.MAIN_HAND);
+			int quick = cd < 6 ? 7 + Math.round(4 * (1 - s.utility)) : 20 - Math.round(6 * s.utility);
+			if (++draw < quick || cd < 2.6) return true;
+			if (BowUse.release(b, level, self, s, edge, draw, d -> draw = d) && ++cartShots >= 4) {
+				// four arrows and it is still there: leave it, back to the sword
+				cart = null;
+				cartShots = 0;
+				b.stats.inc("cart_given_up");
+				b.holdWeapon(self, s);
+			}
+			return true;
 		}
 
 		// block cart (cart guide): someone else's cart is set up next to us - a block between us takes the blast
@@ -117,8 +153,12 @@ final class CartTactic implements Tactic {
 		// 2.0 sponge (cart guides): water by them washes rails away - a sponge next to it soaks it up first
 		if (carts && dist <= 4.6 && b.actionCooldown <= 0 && BotSettings.knows(self, s, "cart_sponge", 500, false) && BotInventory.has(s.inventory, Items.SPONGE)
 			&& sponge(b, level, self, s, spot)) return true;
-		boolean close = dist <= 4.2 && b.actionCooldown <= 0 && s.utility >= 0.2F && hasBow && arrows && carts && spotOk;
-		boolean closeAny = dist <= 4.2 && dist >= 2.6 && b.actionCooldown <= 0 && carts && spotOk && t.onGround() && comboCooldown <= 0;
+		// 2.3: the sword fight comes first - a cart goes in as the follow-up to a hit (they were just hit and fly
+		// back, or they are stuck in a web or cornered), not as the opener; the bot fights with the sword otherwise
+		boolean webbedT = level.getBlockState(t.blockPosition()).is(Blocks.COBWEB);
+		boolean followUp = (t.hurtTime > 0 || b.ticksSinceAttack < 8) && b.ticksSinceAttack < 12 || webbedT || t.horizontalCollision && t.onGround();
+		boolean close = dist <= 4.2 && dist >= 2.2 && followUp && b.actionCooldown <= 0 && s.utility >= 0.2F && hasBow && arrows && carts && spotOk;
+		boolean closeAny = dist <= 4.2 && dist >= 2.6 && followUp && b.actionCooldown <= 0 && carts && spotOk && t.onGround() && comboCooldown <= 0;
 		// 2.0 rail, cart, fire, crossbow (cart guides): a fire on our side of the cart and a crossbow bolt through
 		// it - the bolt catches fire on the way and sets the cart off (flint and steel and a loaded crossbow)
 		if (closeAny && BotSettings.knows(self, s, "cart_fire_crossbow", 600, false) && BotInventory.has(s.inventory, Items.FLINT_AND_STEEL) && CrossbowUse.hasLoaded(self, s)
@@ -174,19 +214,18 @@ final class CartTactic implements Tactic {
 		}
 		arrowFirstDraw = 0;
 		// 2.2: pressing all three at once is the hard part - a fumble is the slow version (cart first, shot after)
-		if (close && s.utility >= 0.7F && (draw > 0 || b.clean(self, s, "insta_cart", 520, true))) {
-			// insta-cart: pre-draw, then rail + cart + release together
-			if (!BotInventory.hold(self, s.inventory, EquipmentSlot.MAINHAND, st -> st.is(Items.BOW))) return false;
-			BotBrain.stopShield(self);
-			b.aim(self, s, t);
-			if (!self.isUsingItem()) self.startUsingItem(InteractionHand.MAIN_HAND);
-			if (++draw < 20 - Math.round(6 * s.utility)) return true;
+		if (close && s.utility >= 0.7F && draw == 0 && b.clean(self, s, "insta_cart", 520, true)) {
+			// 2.3 hit, then cart: rail and cart under them as they fly back, the bow comes out for a short draw
+			// (the cart branch above), the sword back in hand after
 			MinecartTNT c = placeCart(b, level, self, s, spot);
-			if (c == null) return false;
-			if (landing) b.stats.inc("double_cart");
-			cart = c;
-			phaseTicks = 0;
-			return BowUse.release(b, level, self, s, cartEdge(self, c), draw, d -> draw = d);
+			if (c != null) {
+				if (landing) b.stats.inc("double_cart");
+				cart = c;
+				phaseTicks = 0;
+				cartShots = 0;
+				b.stats.inc("hit_cart");
+				return true;
+			}
 		}
 		if (close) {
 			MinecartTNT c = placeCart(b, level, self, s, spot);
@@ -324,9 +363,23 @@ final class CartTactic implements Tactic {
 
 	/** An enemy's cart within 4 blocks: a block (planks, cobweb as a last resort) on the line between us. */
 	private boolean blockCart(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
-		if (cart != null) return false;
-		for (MinecartTNT c : level.getEntitiesOfClass(MinecartTNT.class, self.getBoundingBox().inflate(4.0))) {
-			if (c == cart || c.tickCount > 30) continue;
+		if (blockCartCooldown > 0) {
+			blockCartCooldown--;
+			return false;
+		}
+		for (MinecartTNT c : level.getEntitiesOfClass(MinecartTNT.class, self.getBoundingBox().inflate(7.0))) {
+			if (c == cart) continue;
+			// 2.3: one just set down next to us, one already lit, or one rolling our way (its path over the next
+			// second passes within 2 blocks): a block between takes the blast
+			double cd = c.distanceTo(self);
+			boolean fresh = c.tickCount <= 30 && cd < 4.0;
+			boolean lit = c.isPrimed() && cd < 6.0;
+			Vec3 v = c.getDeltaMovement().multiply(1, 0, 1);
+			boolean coming = false;
+			if (v.lengthSqr() > 0.0025) {
+				for (int k = 1; k <= 20 && !coming; k++) coming = c.position().add(v.scale(k)).distanceTo(self.position()) < 2.0;
+			}
+			if (!fresh && !lit && !coming) continue;
 			Vec3 dir = c.position().subtract(self.position());
 			dir = new Vec3(dir.x, 0, dir.z);
 			if (dir.lengthSqr() < 1.2) continue; // on top of us: too late for a block
@@ -347,10 +400,24 @@ final class CartTactic implements Tactic {
 			if (placed) {
 				b.stats.inc("block_cart");
 				b.actionCooldown = Math.max(2, s.actionDelay);
+				blockCartCooldown = 20;
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/** 2.3: an arrow from the eye to the cart's edge meets no block and doesn't go through the target first. */
+	private static boolean clearShot(ServerLevel level, Mannequin self, LivingEntity t, MinecartTNT cart, Vec3 edge) {
+		Vec3 eye = self.getEyePosition();
+		var hit = level.clip(new net.minecraft.world.level.ClipContext(eye, edge,
+			net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
+		if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS && hit.getLocation().distanceTo(edge) > 0.4) return false;
+		if (t != null && t.getBoundingBox().clip(eye, edge).isPresent()) {
+			// through their body: fine only when they stand on the cart (the arrow hitting them low is above it)
+			return false;
+		}
+		return true;
 	}
 
 	private static Vec3 cartEdge(Mannequin self, MinecartTNT cart) {

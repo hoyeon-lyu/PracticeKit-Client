@@ -84,7 +84,9 @@ final class CreeperTactic implements Tactic {
 			b.stats.inc("tnt_pearl_out");
 			return true;
 		}
-		if (myTnt != null && self.distanceTo(myTnt) < 6.5) {
+		boolean reads = BotSettings.knows(self, s, "blast_read", 300, true); // 2.3: the brain's blasts() keeps it clear
+		b.blastIgnore = launch;
+		if (myTnt != null && self.distanceTo(myTnt) < 6.5 && !reads) {
 			Walker.steer(self, self.position().subtract(myTnt.position()).multiply(1, 0, 1), 1F);
 			self.setSprinting(true);
 			if (self.horizontalCollision && self.onGround()) self.setJumping(true);
@@ -132,7 +134,7 @@ final class CreeperTactic implements Tactic {
 		}
 		// stay out of our own lit creepers' blast (not the one about to be hit away)
 		for (var c : mine) {
-			if (c != launch && c.isIgnited() && self.distanceTo(c) < 4.6) {
+			if (c != launch && c.isIgnited() && self.distanceTo(c) < 4.6 && !reads) {
 				Walker.steer(self, self.position().subtract(c.position()), 1F);
 				self.setSprinting(true);
 				if (self.horizontalCollision && self.onGround()) self.setJumping(true);
@@ -177,17 +179,28 @@ final class CreeperTactic implements Tactic {
 			int before = mine.size();
 			if (spawnCreeper(b, level, self, s, spot, true) && mine.size() > before) {
 				launch = mine.get(mine.size() - 1);
+				b.blastIgnore = launch;
 				launchTicks = 0;
 				cooldown = 60 - Math.round(25 * s.utility);
 				return true;
 			}
 		}
 		if (dist > 2.2 && dist < 5.2 && t.onGround() && s.utility >= 0.3F) {
-			// behind the target, as seen from the bot
-			Vec3 away = t.position().subtract(self.position());
+			// behind the target, as seen from the bot - 2.3 (blast_lead): behind where they will be when it goes off
+			// (a creeper takes 1.5 s; a good player puts it in their way, not where they stand now)
+			Vec3 at = t.position();
+			if (BotSettings.knows(self, s, "blast_lead", 560, false)) {
+				float skill = BotSettings.execution(s, 560, false);
+				Vec3 move = t.getKnownMovement().multiply(1, 0, 1);
+				if (move.lengthSqr() > 0.0025) {
+					at = at.add(move.scale(Math.min(14, 2.2 / Math.max(0.05, move.length())) * skill));
+					b.stats.inc("blast_lead");
+				}
+			}
+			Vec3 away = at.subtract(self.position());
 			away = new Vec3(away.x, 0, away.z).normalize();
 			for (double off : new double[]{1.2, 0.8, 1.6}) {
-				BlockPos spot = BlockPos.containing(t.position().add(away.scale(off)));
+				BlockPos spot = BlockPos.containing(at.add(away.scale(off)));
 				if (spawnCreeper(b, level, self, s, spot, true)) {
 					cooldown = 70 - Math.round(30 * s.utility);
 					return true;
