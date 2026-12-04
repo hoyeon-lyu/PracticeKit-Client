@@ -75,6 +75,7 @@ public final class PracticeMenu {
 		int level;
 		String persona; // null: none
 		String target = "this";
+		String skin; // null: random (2.5)
 
 		BotDraft(int level, String persona, String target) {
 			this.level = level;
@@ -83,7 +84,9 @@ public final class PracticeMenu {
 		}
 
 		BotDraft copy() {
-			return new BotDraft(level, persona, target);
+			BotDraft c = new BotDraft(level, persona, target);
+			c.skin = skin;
+			return c;
 		}
 	}
 
@@ -113,6 +116,7 @@ public final class PracticeMenu {
 		int ping = FakeLag.pingMs, jitter = FakeLag.jitterMs;
 		SkinLibrary.Sort skinSort = SkinLibrary.Sort.ADDED, botSort = SkinLibrary.Sort.ADDED;
 		String skinSearch, botSearch;
+		String skinMark; // the skin shown as chosen in the skin list
 		Draft draft;
 		String pendingDelete;
 	}
@@ -521,10 +525,13 @@ public final class PracticeMenu {
 			page.put(31, icon(skinIcon, "스킨: " + (st.skin == null ? "무작위" : st.skin), ChatFormatting.AQUA,
 				st.persona != null ? "캐릭터를 고르면 그 캐릭터의 스킨" : "", "ℹ 클릭: 스킨 고르기 · 우클릭: 무작위"), (pl, b, s) -> {
 				if (b == 1) st.skin = null;
-				else later(() -> pickSkin(pl, 0, n -> {
-					st.skin = n;
-					openBots(pl);
-				}, () -> openBots(pl)));
+				else {
+					st.skinMark = st.skin;
+					later(() -> pickSkin(pl, 0, n -> {
+						st.skin = n;
+						openBots(pl);
+					}, () -> openBots(pl)));
+				}
 			});
 			ItemStack personaIcon = st.persona == null ? new ItemStack(Items.WITHER_SKELETON_SKULL) : personaHead(st.persona);
 			page.put(33, icon(personaIcon, "캐릭터: " + (st.persona == null ? "없음 (일반 봇)" : st.persona), ChatFormatting.AQUA,
@@ -785,7 +792,7 @@ public final class PracticeMenu {
 		List<Entry> entries = new ArrayList<>();
 		for (SkinLibrary.Entry e : SkinLibrary.list(server, st.skinSort, st.skinSearch)) {
 			boolean confirm = ("skin:" + e.name()).equals(st.pendingDelete);
-			boolean chosen = e.name().equalsIgnoreCase(st.skin);
+			boolean chosen = e.name().equalsIgnoreCase(st.skinMark);
 			List<String> lore = new ArrayList<>();
 			lore.add(e.bundled() ? "모드에 들어 있는 스킨" : "추가한 스킨");
 			if (chosen) lore.add("✔ 지금 선택됨");
@@ -1180,7 +1187,9 @@ public final class PracticeMenu {
 			} catch (RuntimeException e) {
 				lv = v.botLevel();
 			}
-			d.bots.add(new BotDraft(lv, f.length > 2 && !f[2].isEmpty() ? f[2] : null, f.length > 3 && !f[3].isEmpty() ? f[3] : "this"));
+			BotDraft bd = new BotDraft(lv, f.length > 2 && !f[2].isEmpty() ? f[2] : null, f.length > 3 && !f[3].isEmpty() ? f[3] : "this");
+			bd.skin = f.length > 4 && !f[4].isEmpty() ? f[4] : null;
+			d.bots.add(bd);
 		}
 		if (d.bots.isEmpty()) d.bots.add(new BotDraft(v.botLevel(), v.persona(), "this"));
 		return d;
@@ -1342,18 +1351,29 @@ public final class PracticeMenu {
 		for (int i = 0; i < d.bots.size() && i < GRID.length; i++) {
 			BotDraft bd = d.bots.get(i);
 			int idx = i;
-			ItemStack h = bd.persona != null ? personaHead(bd.persona) : new ItemStack(Items.PLAYER_HEAD);
+			ItemStack h = draftHead(page.owner, bd);
 			h.setCount(i + 1);
 			page.put(GRID[i], icon(h, (i + 1) + "번 봇", ChatFormatting.AQUA,
 				"레벨 " + bd.level + " (" + tierOf(bd.level) + ")",
 				"캐릭터: " + (bd.persona == null ? "없음" : bd.persona),
+				"스킨: " + skinLabel(bd),
 				"타겟: " + (bd.target.equals("this") ? "대결장 주인" : targetLabel(bd.target)), "키트: " + KitMenus.displayName(d.type) + " (모든 봇 같음)", "",
 				"ℹ 클릭: 이 봇 설정"), (pl, b, s) -> later(() -> openBotDraft(pl, d, idx)));
 		}
-		page.put(4, icon(Items.BOOK, "봇마다 레벨·캐릭터·타겟을 따로", ChatFormatting.WHITE, "머리를 눌러 설정 · 다 되면 '다음'"), NONE);
+		page.put(4, icon(Items.BOOK, "봇마다 레벨·캐릭터·스킨·타겟을 따로", ChatFormatting.WHITE, "머리를 눌러 설정 · 다 되면 '다음'"), NONE);
 	}
 
-	/** One bot of the arena: level, character (with the forced-level switch) and target. */
+	/** The head an arena bot will wear: its character's, its chosen skin, or a plain head (random). */
+	private static ItemStack draftHead(ServerPlayer p, BotDraft bd) {
+		if (bd.persona != null) return personaHead(bd.persona);
+		return bd.skin == null ? new ItemStack(Items.PLAYER_HEAD) : skinHead(p, bd.skin);
+	}
+
+	private static String skinLabel(BotDraft bd) {
+		return bd.persona != null ? bd.persona + " (캐릭터 스킨)" : bd.skin == null ? "무작위" : bd.skin;
+	}
+
+	/** One bot of the arena: level, character (with the forced-level switch), skin (2.5) and target. */
 	private static void openBotDraft(ServerPlayer p, Draft d, int i) {
 		BotDraft bd = d.bots.get(i);
 		open(p, (i + 1) + "번 봇 설정", 5, page -> {
@@ -1378,6 +1398,17 @@ public final class PracticeMenu {
 					if (pp != null && d.forceLevel) bd.level = pp.level();
 					openBotDraft(pl, d, i);
 				}, () -> openBotDraft(pl, d, i)));
+			});
+			page.put(31, icon(draftHead(p, bd), "스킨: " + skinLabel(bd), ChatFormatting.AQUA,
+				bd.persona != null ? "캐릭터를 고르면 그 캐릭터의 스킨" : "", "ℹ 클릭: 스킨 고르기 · 우클릭: 무작위"), (pl, b, s) -> {
+				if (b == 1) bd.skin = null;
+				else {
+					state(pl).skinMark = bd.skin;
+					later(() -> pickSkin(pl, 0, n -> {
+						bd.skin = n;
+						openBotDraft(pl, d, i);
+					}, () -> openBotDraft(pl, d, i)));
+				}
 			});
 			page.put(33, icon(Items.TARGET, "타겟: " + targetLabel(bd.target), ChatFormatting.AQUA, "ℹ 클릭: 고르기"),
 				(pl, b, s) -> later(() -> pickTarget(pl, (i + 1) + "번 봇의 타겟", bd.target, t -> {
@@ -1533,7 +1564,7 @@ public final class PracticeMenu {
 		if (d.bot()) {
 			for (int i = 0; i < d.bots.size(); i++) {
 				BotDraft b = d.bots.get(i);
-				l.add("  " + (i + 1) + ". Lv" + b.level + (b.persona != null ? " " + b.persona : "") + " → "
+				l.add("  " + (i + 1) + ". Lv" + b.level + (b.persona != null ? " " + b.persona : b.skin != null ? " [" + b.skin + "]" : "") + " → "
 					+ (b.target.equals("this") ? "대결장 주인" : targetLabel(b.target)));
 			}
 		}
@@ -1601,6 +1632,8 @@ public final class PracticeMenu {
 			if (o == null || o.level != b.level) runQuiet(p, base + "bot " + (i + 1) + " level " + b.level);
 			if (o == null || !java.util.Objects.equals(o.persona, b.persona)) runQuiet(p, base + "bot " + (i + 1) + " persona " + (b.persona == null ? "none" : b.persona));
 			if (o == null || !o.target.equals(b.target)) runQuiet(p, base + "bot " + (i + 1) + " target " + b.target);
+			if (o == null ? b.skin != null : !java.util.Objects.equals(o.skin, b.skin))
+				runQuiet(p, base + "bot " + (i + 1) + " skin " + (b.skin == null ? "random" : b.skin));
 		}
 	}
 

@@ -32,6 +32,7 @@ public final class Battlefield {
 		int level;
 		@Nullable String persona;
 		String target = "this";
+		@Nullable String skin; // 2.5: a chosen skin (saved, bundled or a player's name); null: random
 
 		BotSpec(@Nullable String kit, int level, @Nullable String persona, String target) {
 			this.kit = kit;
@@ -41,7 +42,9 @@ public final class Battlefield {
 		}
 
 		BotSpec copy() {
-			return new BotSpec(kit, level, persona, target);
+			BotSpec c = new BotSpec(kit, level, persona, target);
+			c.skin = skin;
+			return c;
 		}
 
 		CompoundTag save() {
@@ -50,12 +53,16 @@ public final class Battlefield {
 			t.putInt("Level", level);
 			if (persona != null) t.putString("Persona", persona);
 			t.putString("Target", target);
+			if (skin != null) t.putString("Skin", skin);
 			return t;
 		}
 
 		static BotSpec load(CompoundTag t) {
 			String k = t.getStringOr("Kit", ""), p = t.getStringOr("Persona", "");
-			return new BotSpec(k.isEmpty() ? null : k, t.getIntOr("Level", 500), p.isEmpty() ? null : p, t.getStringOr("Target", "this"));
+			BotSpec b = new BotSpec(k.isEmpty() ? null : k, t.getIntOr("Level", 500), p.isEmpty() ? null : p, t.getStringOr("Target", "this"));
+			String sk = t.getStringOr("Skin", "");
+			b.skin = sk.isEmpty() ? null : sk;
+			return b;
 		}
 	}
 

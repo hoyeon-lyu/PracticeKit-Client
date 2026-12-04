@@ -22,10 +22,10 @@ final class WavWriter implements AudioOut, AutoCloseable {
 
 	private byte[] header(long dataLen) {
 		ByteBuffer b = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
-		b.put("RIFF".getBytes()).putInt((int) (36 + dataLen)).put("WAVE".getBytes());
+		b.put("RIFF".getBytes()).putInt((int) Math.min(0xFFFFFFFFL, 36 + dataLen)).put("WAVE".getBytes());
 		b.put("fmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) channels).putInt(sampleRate)
 			.putInt(sampleRate * channels * 2).putShort((short) (channels * 2)).putShort((short) 16);
-		b.put("data".getBytes()).putInt((int) dataLen);
+		b.put("data".getBytes()).putInt((int) Math.min(0xFFFFFFFFL - 36, dataLen));
 		return b.array();
 	}
 
@@ -37,6 +37,21 @@ final class WavWriter implements AudioOut, AutoCloseable {
 		} catch (IOException e) {
 			Log.LOG.warn("Screen Recorder: sound write failed", e);
 		}
+	}
+
+	/** The file as a stream (closing it does not close the file). */
+	java.io.OutputStream stream() {
+		return new java.io.OutputStream() {
+			@Override
+			public void write(int b) {
+				audio(new byte[]{(byte) b}, 1);
+			}
+
+			@Override
+			public void write(byte[] b, int off, int len) {
+				audio(off == 0 ? b : java.util.Arrays.copyOfRange(b, off, off + len), len);
+			}
+		};
 	}
 
 	long bytes() {

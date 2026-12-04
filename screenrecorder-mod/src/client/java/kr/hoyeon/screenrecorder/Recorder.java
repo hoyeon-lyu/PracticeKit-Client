@@ -19,7 +19,8 @@ import java.time.format.DateTimeFormatter;
 public final class Recorder {
 	private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH.mm.ss");
 	private static volatile Pipeline pipe;
-	private static volatile boolean starting, wantRecord, restart, micWarned;
+	private static volatile boolean starting, wantRecord, restart, micWarned, failed;
+	private static long lastDiskCheck;
 	private static volatile RecConfig config;
 	private static FrameGrabber closing;
 	private static int closingFrames;
@@ -35,8 +36,32 @@ public final class Recorder {
 
 	/** Settings changed (/rec set): the next session uses them (an idle one is restarted). */
 	static void configChanged() {
+		configChanged(true);
+	}
+
+	/**
+	 * Settings changed. {@code restartSession}: they change what a session records (size, sound, replay length), so an
+	 * idle session is started again with them - once the settings screen is closed, not on every click.
+	 */
+	static void configChanged(boolean restartSession) {
 		config = RecConfig.load();
-		restart = true;
+		if (restartSession) restart = true;
+	}
+
+	/** Seconds the running replay buffer can save (0: none). */
+	static int replayCapacity() {
+		Pipeline p = pipe;
+		return p == null || !p.replay ? 0 : Pipeline.replayCapacity(config(), p.plan);
+	}
+
+	static Plan plan() {
+		Pipeline p = pipe;
+		return p == null ? null : p.plan;
+	}
+
+	static float micLevel() {
+		Pipeline p = pipe;
+		return p == null || p.mic == null ? -1 : p.mic.muted ? 0 : p.mic.level;
 	}
 
 	public static boolean recording() {
@@ -78,7 +103,23 @@ public final class Recorder {
 			micWarned = true;
 			msg(Component.translatable(Probe.OS == Probe.Os.MAC ? "screenrecorder.mic_silent_mac" : "screenrecorder.mic_silent").withStyle(ChatFormatting.GOLD));
 		}
+		if (failed && !p.busy()) {
+			failed = false;
+			end();
+			return;
+		}
+		// running out of disk: stop the recording (it is kept) before the disk is full
+		long now = System.nanoTime();
+		if (p.recording() && now - lastDiskCheck > 5_000_000_000L) {
+			lastDiskCheck = now;
+			long free = p.freeBytes();
+			if (free >= 0 && free < config().minFreeMb * 1024L * 1024L) {
+				msg(Component.translatable("screenrecorder.disk_full", free / (1024 * 1024)).withStyle(ChatFormatting.RED));
+				stop();
+			}
+		}
 		if (p.busy()) return;
+		if (restart && mc.gui.screen() instanceof RecorderScreen) return; // after the settings screen closes
 		if (restart || !replay && !wantRecord || replay != p.replay) {
 			restart = false;
 			end();
@@ -143,21 +184,71 @@ public final class Recorder {
 		Minecraft.getInstance().updateTitle();
 	}
 
-	/** Every rendered frame, just before it is shown (render thread). */
+	/** Every rendered frame, just before it is shown (render thread): world, HUD and menus are all drawn. */
 	public static void onFrame(RenderTarget main) {
+		Overlay.poll();
 		if (closing != null && (closing.idle() || ++closingFrames > 120)) {
 			closing.close();
 			closing = null;
 		}
 		Pipeline p = pipe;
-		if (p == null) return;
+		if (p == null || failed) return;
 		Throwable f = p.failure();
 		if (f != null) {
 			msg(Component.translatable("screenrecorder.failed", String.valueOf(f.getMessage())).withStyle(ChatFormatting.RED));
-			end();
+			failed = true;
+			// what was recorded until now is still saved; the session closes when that is done
+			if (p.recording()) stop();
 			return;
 		}
+		RecConfig c = config();
+		if (!c.recordHud) return; // taken before the HUD instead (onWorldFrame)
+		if (!c.recordMenus && menuOpen()) return; // the video holds the last picture
 		p.onFrame(main);
+	}
+
+	/** The world is drawn, the HUD and menus not yet (render thread). */
+	public static void onWorldFrame(RenderTarget main) {
+		Preview.update(main);
+		Pipeline p = pipe;
+		if (p == null || failed || config().recordHud) return;
+		p.onFrame(main);
+	}
+
+	/** A menu, the inventory or another screen is open (chat doesn't count: it is part of the HUD). */
+	private static boolean menuOpen() {
+		var s = Minecraft.getInstance().gui.screen();
+		return s != null && !(s instanceof net.minecraft.client.gui.screens.ChatScreen);
+	}
+
+	/** The game is closing: a recording still going is finished and saved first (up to 2 minutes). */
+	static void shutdown() {
+		Pipeline p = pipe;
+		if (p == null) return;
+		if (p.recording()) {
+			java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+			p.stopRecording(r -> {
+				Log.LOG.info("Screen Recorder: saved on exit: {}{}", r.file(), r.problem() == null ? "" : " (" + r.problem() + ")");
+				done.countDown();
+			});
+			try {
+				done.await(2, java.util.concurrent.TimeUnit.MINUTES);
+			} catch (InterruptedException ignored) {
+			}
+		}
+		pipe = null;
+		p.close();
+	}
+
+	/** A recording cut off last time was put together. */
+	static void recovered(Path out, String problem) {
+		if (problem == null && Files.exists(out)) {
+			MutableComponent file = Component.literal(out.getFileName().toString()).withStyle(ChatFormatting.UNDERLINE)
+				.withStyle(st -> st.withClickEvent(new ClickEvent.OpenFile(out.toAbsolutePath().toString())));
+			msg(Component.translatable("screenrecorder.recovered", file).withStyle(ChatFormatting.GOLD));
+		} else {
+			msg(Component.translatable("screenrecorder.recovered_problem", String.valueOf(problem)).withStyle(ChatFormatting.GOLD));
+		}
 	}
 
 	// ------------------------------------------------------------------ keys and commands
@@ -201,8 +292,8 @@ public final class Recorder {
 			msg(Component.translatable("screenrecorder.replay_off").withStyle(ChatFormatting.GRAY));
 			return;
 		}
-		int s = Math.max(5, Math.min(60, seconds));
-		msg(Component.translatable("screenrecorder.replay_saving", s).withStyle(ChatFormatting.GRAY));
+		int s = Math.max(5, Math.min(Pipeline.replayCapacity(config(), p.plan), seconds));
+		msg(Component.translatable("screenrecorder.replay_saving", s >= 60 ? (s / 60) + "분" + (s % 60 > 0 ? " " + s % 60 + "초" : "") : s + "초").withStyle(ChatFormatting.GRAY));
 		p.saveReplay(s, "Replay_" + LocalDateTime.now().format(NAME), r -> announce("screenrecorder.replay_saved", "screenrecorder.saved_with_problem", r));
 	}
 

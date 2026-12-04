@@ -117,7 +117,17 @@ public final class BattlefieldCommands {
 							.then(Commands.literal("target")
 								.then(Commands.argument("value", StringArgumentType.word())
 									.suggests((c, b) -> SharedSuggestionProvider.suggest(BotTargets.suggestions(c.getSource().getServer()), b))
-									.executes(ctx -> modify(ctx, "bot.target", StringArgumentType.getString(ctx, "value")))))))))
+									.executes(ctx -> modify(ctx, "bot.target", StringArgumentType.getString(ctx, "value")))))
+							// 2.5: the bot's skin (a saved or bundled skin, a player's name, or random)
+							.then(Commands.literal("skin")
+								.then(Commands.argument("value", StringArgumentType.word())
+									.suggests((c, b) -> {
+										List<String> n = new ArrayList<>();
+										n.add("random");
+										for (kr.hoyeon.practicekit.bot.SkinLibrary.Entry e : kr.hoyeon.practicekit.bot.SkinLibrary.all(c.getSource().getServer())) n.add(e.name());
+										return SharedSuggestionProvider.suggest(n, b);
+									})
+									.executes(ctx -> modify(ctx, "bot.skin", StringArgumentType.getString(ctx, "value")))))))))
 			.then(Commands.literal("join")
 				// gone from the command list (and refused) while the player has already joined an arena
 				.requires(src -> !(src.getEntity() instanceof ServerPlayer p) || !Battlefields.isJoined(p))
@@ -410,6 +420,18 @@ public final class BattlefieldCommands {
 				}
 			}
 			case "bot.target" -> b.target = BotTargets.normalize(value);
+			case "bot.skin" -> {
+				if (value.equalsIgnoreCase("random") || value.equalsIgnoreCase("none")) {
+					b.skin = null;
+				} else if (kr.hoyeon.practicekit.bot.Skins.bundledName(value) == null && kr.hoyeon.practicekit.bot.SkinLibrary.saved(src.getServer(), value) == null
+					&& !net.minecraft.util.StringUtil.isValidPlayerName(value)) {
+					src.sendFailure(Component.translatable("command.practicekit.skin.invalid", value));
+					return false;
+				} else {
+					b.skin = value;
+				}
+				bf.botSkins.remove(i); // the next round wears the new choice
+			}
 			default -> {
 				return false;
 			}
@@ -457,7 +479,7 @@ public final class BattlefieldCommands {
 				for (Battlefield.BotSpec b : bf.specs()) b.level = lv; // every bot
 			}
 			case "countdown" -> bf.countdown = IntegerArgumentType.getInteger(ctx, "seconds");
-			case "bots", "target", "kit", "bot.kit", "bot.level", "bot.persona", "bot.target" -> {
+			case "bots", "target", "kit", "bot.kit", "bot.level", "bot.persona", "bot.target", "bot.skin" -> {
 				if (!bf.isBotBattle()) {
 					src.sendFailure(Component.translatable("battlefield.practicekit.not_bot"));
 					return 0;

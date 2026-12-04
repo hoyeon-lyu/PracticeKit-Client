@@ -82,6 +82,23 @@ final class Probe {
 		return new Result(null, "mjpeg", false);
 	}
 
+	private static final java.util.Map<String, String> FILTERS = new java.util.concurrent.ConcurrentHashMap<>();
+
+	/** Does this FFmpeg have the audio filter {@code name} (arnndn, afftdn)? Asked once per FFmpeg. */
+	static boolean hasFilter(String ffmpeg, String name) {
+		String list = FILTERS.computeIfAbsent(ffmpeg, ff -> {
+			try {
+				Process p = new ProcessBuilder(ff, "-hide_banner", "-filters").redirectErrorStream(true).start();
+				String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+				p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS);
+				return out;
+			} catch (Exception e) {
+				return "";
+			}
+		});
+		return list.contains(" " + name + " ");
+	}
+
 	static boolean isHardware(String e) {
 		return e.contains("videotoolbox") || e.contains("nvenc") || e.contains("qsv") || e.contains("amf") || e.contains("vaapi");
 	}

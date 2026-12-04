@@ -8,7 +8,13 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
@@ -27,15 +33,17 @@ import java.util.Locale;
 /**
  * Screen Recorder: F9 starts and stops a recording of what the game window shows, with the microphone, like OBS.
  * /rec does the same and shows or changes the settings (config/screenrecorder.json). While recording the window title
- * reads "● REC m:ss" - nothing is drawn in the game, so nothing extra ends up in the video.
+ * reads "● REC m:ss". The Esc menu's "Recorder" button (or /rec menu) opens the recorder's own settings screen with a
+ * live preview; overlays (recording time, keys, CPS, ...) are drawn only when switched on there.
  */
 public final class ScreenRecorderMod implements ClientModInitializer {
 
 	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("screenrecorder", "main"));
-	private static KeyMapping toggle, mute, replay, replay60;
+	private static KeyMapping toggle, mute, replay, replay60, menu;
 	private static long lastTitleSecond = -1;
 	private static final List<String> KEYS = List.of("fps", "maxHeight", "bitrateKbps", "encoder", "ffmpeg", "microphone",
-		"microphoneDevice", "microphoneVolume", "gameAudio", "gameVolume", "replayBuffer", "replaySeconds", "folder");
+		"microphoneDevice", "microphoneVolume", "microphoneVoice", "gameAudio", "gameVolume", "replayBuffer", "replaySeconds", "folder",
+		"quality", "recordHud", "recordMenus", "minFreeMb", "watermark");
 
 	@Override
 	public void onInitializeClient() {
@@ -43,6 +51,22 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 		replay = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.screenrecorder.replay", InputConstants.KEY_F10, CATEGORY));
 		replay60 = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.screenrecorder.replay60", InputConstants.UNKNOWN.getValue(), CATEGORY));
 		mute = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.screenrecorder.mic", InputConstants.UNKNOWN.getValue(), CATEGORY));
+		menu = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.screenrecorder.menu", InputConstants.UNKNOWN.getValue(), CATEGORY));
+
+		// overlays the player switched on (recording time, keys, CPS, ...), drawn over the rest of the HUD
+		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("screenrecorder", "overlay"), (g, delta) -> Overlay.hud(g));
+
+		// the Esc menu gets a "Recorder" button (bottom left corner) that opens the recorder's own menu
+		ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
+			if (screen instanceof PauseScreen ps && ps.showsPauseMenu()) {
+				Button b = Button.builder(Component.translatable("screenrecorder.ui.pause_button"), x -> client.gui.setScreen(new RecorderScreen(screen)))
+					.bounds(4, h - 24, 90, 20).tooltip(Tooltip.create(Component.translatable("screenrecorder.ui.pause_button.tip"))).build();
+				Screens.getWidgets(screen).add(b);
+			}
+		});
+
+		// quitting the game while recording: the recording is finished and saved first
+		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> Recorder.shutdown());
 
 		// find FFmpeg and the best encoder now, so pressing F9 starts at once
 		Thread probe = new Thread(() -> Probe.get(RecConfig.load()), "Screen Recorder probe");
@@ -53,6 +77,7 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 			while (toggle.consumeClick()) Recorder.toggle();
 			while (replay.consumeClick()) Recorder.saveReplay(Recorder.config().replaySeconds);
 			while (replay60.consumeClick()) Recorder.saveReplay(60);
+			while (menu.consumeClick()) mc.gui.setScreen(new RecorderScreen(mc.gui.screen()));
 			Recorder.tick(mc);
 			while (mute.consumeClick()) {
 				if (Recorder.toggleMute() && mc.player != null) {
@@ -90,6 +115,10 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 				return 1;
 			}))
 			.then(ClientCommands.literal("status").executes(ScreenRecorderMod::status))
+			.then(ClientCommands.literal("menu").executes(c -> {
+				RecorderScreen.openSoon();
+				return 1;
+			}))
 			.then(ClientCommands.literal("mute").executes(c -> {
 				if (Recorder.toggleMute()) say(c, Component.translatable(Recorder.muted() ? "screenrecorder.mic_muted" : "screenrecorder.mic_on"));
 				return 1;
@@ -107,7 +136,7 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 					Recorder.saveReplay(Recorder.config().replaySeconds);
 					return 1;
 				})
-				.then(ClientCommands.argument("seconds", IntegerArgumentType.integer(5, 60)).executes(c -> {
+				.then(ClientCommands.argument("seconds", IntegerArgumentType.integer(5, 600)).executes(c -> {
 					Recorder.saveReplay(IntegerArgumentType.getInteger(c, "seconds"));
 					return 1;
 				})))
@@ -214,6 +243,12 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 				case "gameVolume" -> cfg.gameVolume = Double.parseDouble(v);
 				case "replayBuffer" -> cfg.replayBuffer = v;
 				case "replaySeconds" -> cfg.replaySeconds = Integer.parseInt(v);
+				case "microphoneVoice" -> cfg.microphoneVoice = v.equalsIgnoreCase("true") || v.equalsIgnoreCase("on") || v.equals("1");
+				case "quality" -> cfg.quality = v.toLowerCase(Locale.ROOT);
+				case "recordHud" -> cfg.recordHud = v.equalsIgnoreCase("true") || v.equalsIgnoreCase("on") || v.equals("1");
+				case "recordMenus" -> cfg.recordMenus = v.equalsIgnoreCase("true") || v.equalsIgnoreCase("on") || v.equals("1");
+				case "minFreeMb" -> cfg.minFreeMb = Integer.parseInt(v);
+				case "watermark" -> cfg.watermark = v;
 				default -> {
 					say(c, Component.translatable("screenrecorder.bad_key", key, String.join(", ", KEYS)).withStyle(ChatFormatting.RED));
 					return 0;

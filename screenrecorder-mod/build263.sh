@@ -6,6 +6,7 @@ mkdir -p $B
 rm -rf $B/src && cp -r $R/src $B/src
 cp $R/versions/26.3/FrameGrabber.java $B/src/client/java/kr/hoyeon/screenrecorder/FrameGrabber.java
 cp $R/versions/26.3/MinecraftMixin.java $B/src/client/java/kr/hoyeon/screenrecorder/mixin/MinecraftMixin.java
+cp $R/versions/26.3/PreviewTexture.java $B/src/client/java/kr/hoyeon/screenrecorder/PreviewTexture.java
 cp -r $R/build.gradle $R/settings.gradle $R/gradle $R/gradlew $B/
 V=$(grep '^version=' $R/gradle.properties | cut -d= -f2)
 sed -e 's/^minecraft_version=.*/minecraft_version=26.3/' -e 's/^fabric_api_version=.*/fabric_api_version=0.167.0+26.3/' \

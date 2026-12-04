@@ -55,7 +55,7 @@ final class MicCapture {
 				try {
 					TargetDataLine l = mi == null ? (TargetDataLine) AudioSystem.getLine(info) : (TargetDataLine) AudioSystem.getMixer(mi).getLine(info);
 					try {
-						l.open(f, (int) (f.getFrameRate() * f.getFrameSize() / 10)); // 100 ms buffer
+						l.open(f, (int) (f.getFrameRate() * f.getFrameSize() / 10)); // 100 ms buffer: room for a hiccup, little delay
 					} catch (Exception e) {
 						l.open(f); // the device's own buffer size
 					}
@@ -136,24 +136,27 @@ final class MicCapture {
 		return names;
 	}
 
-	/** Starts putting the microphone on the timeline (mono to both channels, resampled to 48 kHz if needed). */
-	void start(AudioTimeline timeline, float gain) {
-		thread = new Thread(() -> run(new TimelineWriter(timeline), gain), "Screen Recorder microphone");
+	/** Starts putting the microphone on the timeline (mono to both channels, resampled to 48 kHz, through the voice filter). */
+	void start(TimelineWriter writer, float gain, boolean gate, boolean compress) {
+		thread = new Thread(() -> run(writer, gain, gate, compress), "Screen Recorder microphone");
 		thread.setDaemon(true);
 		thread.setPriority(Thread.MAX_PRIORITY);
 		line.start();
 		thread.start();
 	}
 
-	private void run(TimelineWriter out, float gain) {
+	private void run(TimelineWriter out, float gain, boolean gate, boolean compress) {
 		int frameBytes = format.getFrameSize();
-		int inFrames = sampleRate / 50; // 20 ms
+		int inFrames = sampleRate / 100; // 10 ms: small steady chunks keep the timing smooth
 		byte[] in = new byte[inFrames * frameBytes];
 		float[] mono = new float[inFrames];
-		short[] stereo = new short[(AudioTimeline.RATE / 50 + 8) * 2];
+		float[] at48 = new float[AudioTimeline.RATE / 100 + 16];
+		short[] stereo = new short[at48.length * 2], raw = new short[at48.length * 2];
+		VoiceFilter filter = new VoiceFilter(sampleRate, gate, compress);
 		double step = sampleRate / (double) AudioTimeline.RATE; // input samples per output sample
 		double phase = 0;
-		float prev = 0;
+		float h0 = 0, h1 = 0, h2 = 0; // the last three input samples (for the cubic)
+		boolean first = true;
 		try {
 			while (running) {
 				int n = line.read(in, 0, in.length);
@@ -176,32 +179,48 @@ final class MicCapture {
 				else if (zeroSince == 0) zeroSince = System.nanoTime();
 				int outN = 0;
 				if (sampleRate == AudioTimeline.RATE) {
-					for (int i = 0; i < samples; i++) {
-						short v = (short) mono[i];
-						stereo[outN * 2] = v;
-						stereo[outN * 2 + 1] = v;
-						outN++;
-					}
+					System.arraycopy(mono, 0, at48, 0, samples);
+					outN = samples;
 				} else {
-					// to 48 kHz by linear interpolation
-					while (phase < samples && outN * 2 + 1 < stereo.length) {
+					if (first) {
+						h0 = h1 = h2 = mono[0];
+						first = false;
+					}
+					// to 48 kHz with a Catmull-Rom cubic (smoother than straight lines between samples);
+					// the voice filter's low-pass then takes off what is left above the microphone's own range
+					while (phase < samples && outN < at48.length) {
 						int i = (int) phase;
-						float a = i == 0 ? prev : mono[i - 1], b = mono[i];
-						float frac = (float) (phase - i);
-						short v = (short) (a + (b - a) * frac);
-						stereo[outN * 2] = v;
-						stereo[outN * 2 + 1] = v;
-						outN++;
+						float t = (float) (phase - i);
+						float p0 = sample(mono, i - 2, h0, h1, h2), p1 = sample(mono, i - 1, h0, h1, h2), p2 = mono[i], p3 = i + 1 < samples ? mono[i + 1] : p2;
+						at48[outN++] = 0.5F * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
 						phase += step;
 					}
 					phase -= samples;
-					prev = mono[samples - 1];
+					h0 = samples >= 3 ? mono[samples - 3] : h1;
+					h1 = samples >= 2 ? mono[samples - 2] : h2;
+					h2 = mono[samples - 1];
 				}
-				out.write(stereo, outN, muted ? 0F : gain);
+				for (int i = 0; i < outN; i++) {
+					short v = (short) Math.max(-32768, Math.min(32767, Math.round(at48[i])));
+					raw[i * 2] = v; // the microphone as it came (for its own track)
+					raw[i * 2 + 1] = v;
+				}
+				filter.process(at48, outN);
+				for (int i = 0; i < outN; i++) {
+					short v = (short) Math.max(-32768, Math.min(32767, Math.round(at48[i])));
+					stereo[i * 2] = v;
+					stereo[i * 2 + 1] = v;
+				}
+				out.write(stereo, raw, outN, muted ? 0F : gain);
 			}
 		} catch (Throwable t) {
 			Log.LOG.warn("Screen Recorder: microphone stopped", t);
 		}
+	}
+
+	/** Input sample {@code i} of this chunk; negative i reaches back into the previous chunk's last three. */
+	private static float sample(float[] mono, int i, float h0, float h1, float h2) {
+		return i >= 0 ? mono[i] : i == -1 ? h2 : i == -2 ? h1 : h0;
 	}
 
 	void stop() {

@@ -141,7 +141,7 @@ public final class Battlefields {
 			List<String> lines = new java.util.ArrayList<>();
 			if (bf.isBotBattle()) {
 				for (Battlefield.BotSpec b : bf.specs()) {
-					lines.add((b.kit != null ? b.kit : bf.type) + "|" + b.level + "|" + (b.persona != null ? b.persona : "") + "|" + b.target);
+					lines.add((b.kit != null ? b.kit : bf.type) + "|" + b.level + "|" + (b.persona != null ? b.persona : "") + "|" + b.target + "|" + (b.skin != null ? b.skin : ""));
 				}
 			}
 			out.add(new View(bf.name, bf.type, bf.owner, bf.ownerName, bf.opponent, bf.opponentLabel(), bf.botLevel, bf.persona, bf.rounds,
@@ -562,6 +562,10 @@ public final class Battlefields {
 		level.addFreshEntity(bot);
 		if (persona != null) {
 			Skins.set(bot, Skins.bundled(persona.name())); // the character's own skin, shipped with the mod
+		} else if (spec.skin != null) {
+			// 2.5: the skin picked for this bot (a saved skin is used as is; a player's name is fetched each time)
+			MinecraftServer s0 = level.getServer();
+			Skins.apply(s0, s0.createCommandSourceStack().withSuppressedOutput(), List.of(bot), spec.skin);
 		} else if (bf.botSkins.containsKey(i)) {
 			Skins.set(bot, bf.botSkins.get(i)); // 1.9: the same face for every round of the series
 		} else {

@@ -8,6 +8,10 @@ final class Encoders {
 	private Encoders() {
 	}
 
+	static boolean isHardware(String e) {
+		return Probe.isHardware(e);
+	}
+
 	static List<String> videoArgs(String enc, int w, int h, int fps, int kbps) {
 		List<String> a = new ArrayList<>(List.of("-c:v", enc));
 		String br = kbps + "k", max = (kbps * 3 / 2) + "k", buf = (kbps * 2) + "k";
