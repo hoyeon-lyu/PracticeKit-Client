@@ -15,7 +15,7 @@ Prism Launcher의 모든 기능(모든 릴리스·스냅샷·만우절 버전 �
 | 이름·아이콘 | PracticeKit Client, Claude가 LibreSprite로 그린 32×32 픽셀아트 아이콘 |
 | 데이터 폴더 | `~/Library/Application Support/PracticeKitClient` (Prism과 따로 저장) |
 | 첫 실행 | 내장된 `PracticeKit-26.2.mrpack`·`PracticeKit-26.3.mrpack`으로 26.2·26.3 Fabric 인스턴스를 자동 생성 (이전 버전 사용자는 26.3 인스턴스가 없을 때 한 번만 추가) |
-| 내장 모드 갱신 | PracticeKit이 들어 있는 인스턴스는 실행할 때 그 마인크래프트 버전용 최신 PracticeKit·Screen Recorder jar로 바꿔 주고, Screen Recorder가 없으면 넣어 줌 (26.2·26.3) |
+| 내장 모드 갱신 | PracticeKit이 들어 있는 인스턴스는 실행할 때, 앱에 든 PracticeKit·Screen Recorder jar가 더 새 버전이면 그것으로 바꿔 주고 Screen Recorder가 없으면 넣어 줌 (26.2·26.3). 직접 넣은 더 새 버전 jar는 그대로 둠 |
 | 리소스팩 | 모든 인스턴스(1.6 이상)에 `VT_26.2.zip`, `NoHUD_by_1qmik_fixed.zip`을 넣고, options.txt가 없으면 NoHUD > VT_26.2 순서로 켬 |
 | JVM 기본 인수 | Java 8~25 모두에서 동작하는 G1 튜닝 인수 |
 | 자동 업데이트 | 꺼짐 (Prism 업데이트로 덮어쓰이지 않도록) |

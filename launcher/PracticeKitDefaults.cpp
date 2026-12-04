@@ -1,6 +1,8 @@
 // PracticeKit Client defaults — made by Claude (Anthropic) for hoyeon-lyu.
 #include "PracticeKitDefaults.h"
 
+#include <QVersionNumber>
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
@@ -77,12 +79,22 @@ void applyToInstance(MinecraftInstance* instance)
     auto mc = profile ? profile->getComponent("net.minecraft") : nullptr;
     QDateTime released = mc ? mc->getReleaseDateTime() : QDateTime();
     // Keep the built-in mods current: an instance that already has PracticeKit gets the bundled jars built for its
-    // Minecraft version in place of older ones (only replaces practicekit-*.jar / screenrecorder-*.jar, nothing else).
+    // Minecraft version when they are NEWER than what it has (only practicekit-*.jar / screenrecorder-*.jar are
+    // touched). A newer jar the player put in themselves is left alone - never replaced by an older bundled one.
     // Screen Recorder is added to PracticeKit instances that don't have it yet.
     if (mc) {
         QDir modsDir(instance->modsRoot());
         const auto installedOf = [&](const QString& prefix) {
             return modsDir.exists() ? modsDir.entryList({ prefix + "-*.jar" }, QDir::Files) : QStringList();
+        };
+        // "practicekit-2.5.0+26.3.jar" -> 2.5.0
+        const auto versionOf = [](const QString& prefix, const QString& file) {
+            QString v = file.mid(prefix.size() + 1);
+            v.chop(4);  // ".jar"
+            const int plus = v.indexOf('+');
+            if (plus >= 0)
+                v.truncate(plus);
+            return QVersionNumber::fromString(v);
         };
         const bool hasPracticeKit = !installedOf("practicekit").isEmpty();
         for (const QString& prefix : { QStringLiteral("practicekit"), QStringLiteral("screenrecorder") }) {
@@ -92,6 +104,14 @@ void applyToInstance(MinecraftInstance* instance)
             const bool add = installed.isEmpty() && prefix == "screenrecorder" && hasPracticeKit;
             if (src.isEmpty() || installed.contains(name) || (installed.isEmpty() && !add))
                 continue;
+            const QVersionNumber bundled = versionOf(prefix, name);
+            QVersionNumber newest;
+            for (const auto& f : installed)
+                newest = qMax(newest, versionOf(prefix, f));
+            if (!installed.isEmpty() && QVersionNumber::compare(newest, bundled) > 0) {
+                qInfo() << "PracticeKit: keeping" << installed << "(newer than the bundled" << name << ")";
+                continue;
+            }
             if (QFile::copy(src, modsDir.filePath(name))) {
                 for (const auto& old : installed)
                     QFile::remove(modsDir.filePath(old));
