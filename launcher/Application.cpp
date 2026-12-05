@@ -754,6 +754,10 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("LastHostname", "");
         m_settings->registerSetting("PinnedJavaPaths", "{}");
         m_settings->registerSetting("JvmArgs", PracticeKitDefaults::defaultJvmArgs());
+        // PracticeKit Client before 2.5.1 saved server flags with -XX:+AlwaysPreTouch (the whole heap taken at launch):
+        // swap that exact old default for the new one; anything the player wrote themselves is left alone.
+        if (m_settings->get("JvmArgs").toString() == PracticeKitDefaults::oldJvmArgs())
+            m_settings->set("JvmArgs", PracticeKitDefaults::defaultJvmArgs());
         m_settings->registerSetting("PracticeKitFirstRunDone", false);
         m_settings->registerSetting("PracticeKit263Added", false);
         m_settings->registerSetting("IgnoreJavaCompatibility", false);

@@ -87,11 +87,16 @@ QString useQTForArch()
 
 int defaultMaxJvmMem()
 {
-    // If totalRAM < 6GB, use (totalRAM / 1.5), else 4GB
-    if (const uint64_t totalRAM = HardwareInfo::totalRamMiB(); totalRAM < (4096 * 1.5))
+    // PracticeKit Client: 26.x with Sodium and the bundled packs runs well in 2.5-3 GB; more only makes garbage
+    // collection rarer and the game look heavier. Small machines keep a third of their memory for everything else.
+    const uint64_t totalRAM = HardwareInfo::totalRamMiB();
+    if (totalRAM < 4096 * 1.5)
         return totalRAM / 1.5;
-    else
-        return 4096;
+    if (totalRAM <= 8192)
+        return 2560;
+    if (totalRAM <= 16384)
+        return 3072;
+    return 4096;
 }
 
 QString getSupportedJavaArchitecture()

@@ -18,4 +18,6 @@ QString bundledModJar(const QString& mcVersion, const QString& prefix = QStringL
 void applyToInstance(MinecraftInstance* instance);
 // Default JVM arguments: G1 tuning that every Java version from 8 to 25 accepts.
 QString defaultJvmArgs();
+/** The JVM flags older versions used as default (to replace them when still unchanged). */
+QString oldJvmArgs();
 }  // namespace PracticeKitDefaults

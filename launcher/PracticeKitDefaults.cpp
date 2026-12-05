@@ -61,6 +61,20 @@ QString bundledModJar(const QString& mcVersion, const QString& prefix)
 
 QString defaultJvmArgs()
 {
+    // Tuned for a game client, not a server. The old server flags let the heap grow to -Xmx and never give anything
+    // back (explicit GC off, no periodic GC, every expansion pre-touched), so the game soon sat at ~4.8 GB. Now G1
+    // runs a light collection every 30 s when idle and returns unused heap to the system, keeping at most 30 % free
+    // (Java 12+; older Java skips the flags it doesn't know thanks to IgnoreUnrecognizedVMOptions).
+    return QStringLiteral(
+        "-XX:+IgnoreUnrecognizedVMOptions -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=100 "
+        "-XX:+UnlockExperimentalVMOptions "
+        "-XX:+DisableExplicitGC -XX:G1NewSizePercent=20 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M "
+        "-XX:G1ReservePercent=15 -XX:InitiatingHeapOccupancyPercent=35 -XX:G1PeriodicGCInterval=30000 "
+        "-XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:+UseStringDeduplication -XX:+PerfDisableSharedMem");
+}
+
+QString oldJvmArgs()
+{
     return QStringLiteral(
         "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions "
         "-XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 "
