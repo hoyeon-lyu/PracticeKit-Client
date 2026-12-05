@@ -4,13 +4,20 @@
   "version": "${version}",
   "name": "Screen Recorder",
   "description": "Records the game window and the microphone like OBS (F9). Settings are picked for this computer automatically.",
-  "authors": ["hoyeon-lyu"],
+  "authors": [
+    "hoyeon-lyu"
+  ],
   "license": "MIT",
+  "icon": "assets/screenrecorder/icon.png",
   "environment": "client",
   "entrypoints": {
-    "client": ["kr.hoyeon.screenrecorder.ScreenRecorderMod"]
+    "client": [
+      "kr.hoyeon.screenrecorder.ScreenRecorderMod"
+    ]
   },
-  "mixins": ["screenrecorder.mixins.json"],
+  "mixins": [
+    "screenrecorder.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.19.3",
     "minecraft": "~26.2",

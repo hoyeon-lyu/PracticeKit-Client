@@ -46,6 +46,10 @@ OBS처럼 화면에 보이는 그대로 녹화하는 클라이언트 모드입�
 
 MIT. AI 잡음 제거 모델(`assets/screenrecorder/rnnoise/lq.rnnn`, leavened-quisling)은 [GregorR/rnnoise-models](https://github.com/GregorR/rnnoise-models)에서 가져왔으며, 그 저장소는 모델이 저작권 대상이 아니라고 밝힙니다.
 
+## 1.2.1 변경
+
+- 모드 아이콘: hoyeon-lyu의 프로필 사진에 녹화 버튼 마크를 붙인 아이콘을 넣었습니다.
+
 ## 1.2 변경
 
 - Esc 메뉴 버튼과 녹화 설정 화면(실시간 미리보기, 화면 표시 항목, HUD·메뉴 녹화 선택)
