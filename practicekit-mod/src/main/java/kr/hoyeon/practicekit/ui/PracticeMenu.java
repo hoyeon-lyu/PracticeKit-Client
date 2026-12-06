@@ -98,9 +98,13 @@ public final class PracticeMenu {
 		boolean custom = true, forceLevel;
 		final List<BotDraft> bots = new ArrayList<>(List.of(new BotDraft(500, null, "this")));
 		String pendingDelete;
+		/** 2.6: who may join: "all", "allow" (only the list) or "deny" (all but the list); uuid -> name. */
+		String access = "all";
+		final java.util.LinkedHashMap<String, String> accessList = new java.util.LinkedHashMap<>();
 
+		/** Bots in the arena (opponent "none": the players fight each other). */
 		boolean bot() {
-			return opponent.equals("bot");
+			return !opponent.equals("none");
 		}
 	}
 
@@ -1092,41 +1096,51 @@ public final class PracticeMenu {
 			for (Battlefields.View v : views) {
 				if (i >= 36) break;
 				boolean mine = v.owner().equals(me);
-				boolean part = v.isParticipant(me);
+				boolean may = v.canJoin(me);
+				boolean here = v.name().equals(joined);
+				boolean waiting = v.phase().equals("WAITING");
 				List<String> lore = new ArrayList<>();
 				lore.add("키트: " + KitMenus.displayName(v.type()) + " (" + v.type() + ")");
-				lore.add(v.ownerName() + " vs " + v.opponentLabel());
-				lore.add("전적 " + v.ownerWins() + " : " + v.opponentWins() + " · " + v.rounds() + "판 " + v.wins() + "선승");
-				lore.add("맵: " + v.map() + " · 커스텀 키트 " + (v.customKits() ? "허용" : "금지") + " · 카운트다운 " + v.countdown() + "초");
-				lore.add("상태: " + phase(v.phase()) + " · 참가 " + v.joined() + "명");
+				lore.add("주인장: " + v.ownerName());
+				lore.add("상대: " + (v.withBots() ? v.opponentLabel() : "봇 없음 (들어온 플레이어끼리)"));
+				lore.add("참가: " + accessLabel(v.access(), v.accessEntries()));
+				lore.add(v.rounds() + "판 " + v.wins() + "선승 · 맵: " + v.map() + " · 카운트다운 " + v.countdown() + "초");
+				if (!v.record().isEmpty()) lore.add("전적: " + v.record());
+				lore.add("상태: " + phase(v.phase()) + (v.joined() > 0 ? " · 대기 " + v.joined() + "명: " + String.join(", ", v.joinedNames()) : ""));
 				lore.add("");
-				if (part && joined == null) {
-					lore.add("ℹ 좌클릭: 참가");
+				if (here) {
+					lore.add("✔ 여기서 기다리는 중");
+					lore.add("ℹ 좌클릭: 대기실 (즉시 플레이·나가기)");
+				} else if (!may) {
+					lore.add("✖ 참가할 수 없음 (주인장이 제한함)");
+				} else if (!waiting) {
+					lore.add("지금 대결 중");
+				} else if (joined != null) {
+					lore.add("다른 대결장에서 기다리는 중 (" + joined + ")");
+				} else {
+					lore.add("ℹ 좌클릭: 참가 (대기실로)");
 					if (v.customKits()) lore.add("ℹ 우클릭: 저장한 키트로 참가");
-				} else if (v.name().equals(joined)) {
-					lore.add("참가 중 (아래 '나가기')");
-				} else if (!part) {
-					lore.add("참가자가 아님");
 				}
 				if (mine) lore.add("ℹ Shift+클릭: 설정·삭제");
-				page.put(9 + i++, icon(KitMenus.kitItem(v.type()), v.name(), part ? ChatFormatting.AQUA : ChatFormatting.GRAY, lore), (pl, b, s) -> {
+				ItemStack it = glow(icon(KitMenus.kitItem(v.type()), v.name(), here ? ChatFormatting.GREEN : may ? ChatFormatting.AQUA : ChatFormatting.GRAY, lore), here);
+				page.put(9 + i++, it, (pl, b, s) -> {
 					if (s && mine) {
 						later(() -> {
 							state(pl).draft = draftOf(v);
 							wizard(pl);
 						});
-					} else if (part && joined == null) {
+					} else if (here) {
+						later(() -> openLobby(pl));
+					} else if (may && waiting && joined == null) {
 						if (b == 1 && v.customKits()) {
 							later(() -> pick(pl, "참가할 키트", PlayerKits.list(server(pl)), n -> new ItemStack(Items.WRITABLE_BOOK), k -> {
-								pl.closeContainer();
 								run(pl, "battlefield join " + v.name() + " " + k);
+								later(() -> openLobby(pl));
 							}, () -> openArenas(pl)));
 						} else {
 							page.locked = true;
-							later(() -> {
-								pl.closeContainer();
-								run(pl, "battlefield join " + v.name());
-							});
+							run(pl, "battlefield join " + v.name());
+							later(() -> openLobby(pl));
 						}
 					}
 				});
@@ -1151,6 +1165,74 @@ public final class PracticeMenu {
 		});
 	}
 
+	/** "모두", "허용한 플레이어만: A, B", "모두 (A, B 제외)". */
+	private static String accessLabel(String access, List<String> entries) {
+		List<String> names = new ArrayList<>();
+		for (String e : entries) names.add(e.substring(e.indexOf('|') + 1));
+		String list = names.isEmpty() ? "없음" : String.join(", ", names);
+		return switch (access) {
+			case "allow" -> "허용한 플레이어만 (" + list + ")";
+			case "deny" -> "모두 (" + list + " 제외)";
+			default -> "모두";
+		};
+	}
+
+	/**
+	 * 2.6: the waiting room of the arena the player joined: who is waiting, "play now" (everybody waiting and the
+	 * bots start at once) and leaving. Until someone presses play, other players can still join.
+	 */
+	static void openLobby(ServerPlayer p) {
+		String name = Battlefields.joinedName(p.getUUID());
+		Battlefields.View v = name == null ? null : Battlefields.views().stream().filter(x -> x.name().equals(name)).findFirst().orElse(null);
+		if (v == null) {
+			openArenas(p);
+			return;
+		}
+		if (!v.phase().equals("WAITING")) {
+			p.closeContainer();
+			return;
+		}
+		open(p, "대기실: " + v.name(), 6, page -> {
+			page.put(4, icon(KitMenus.kitItem(v.type()), v.name(), ChatFormatting.AQUA,
+				"키트: " + KitMenus.displayName(v.type()),
+				"상대: " + (v.withBots() ? v.opponentLabel() : "봇 없음 (플레이어끼리)"),
+				v.rounds() + "판 " + v.wins() + "선승 · 맵: " + v.map(),
+				"참가: " + accessLabel(v.access(), v.accessEntries())), NONE);
+			int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
+			MinecraftServer server = server(p);
+			for (int i = 0; i < v.joinedIds().size() && i < slots.length; i++) {
+				UUID id = v.joinedIds().get(i);
+				ServerPlayer o = server.getPlayerList().getPlayer(id);
+				String n = v.joinedNames().get(i);
+				ItemStack h = head(o != null ? ResolvableProfile.createResolved(o.getGameProfile()) : ResolvableProfile.createUnresolved(n));
+				page.put(slots[i], icon(h, n, id.equals(p.getUUID()) ? ChatFormatting.GREEN : ChatFormatting.WHITE,
+					id.equals(v.owner()) ? "주인장" : "참가자", "대기 중"), NONE);
+			}
+			boolean ready = v.withBots() || v.joined() >= 2;
+			List<String> lore = new ArrayList<>();
+			lore.add("기다리는 " + v.joined() + "명" + (v.withBots() ? "과 " + v.opponentLabel() : "") + "이(가) 바로 시작합니다");
+			lore.add("플레이어끼리도 싸우고, 마지막까지 남은 쪽이 라운드 승리");
+			if (!ready) lore.add("✖ 봇이 없는 대결장은 2명 이상 필요");
+			lore.add("");
+			lore.add("ℹ 클릭: 시작");
+			page.put(40, glow(icon(new ItemStack(item(ready ? "lime_concrete" : "gray_concrete")), "즉시 플레이", ready ? ChatFormatting.GREEN : ChatFormatting.GRAY, lore), ready),
+				(pl, b, s) -> {
+					if (!ready) return;
+					page.locked = true;
+					pl.closeContainer();
+					run(pl, "battlefield play");
+				});
+			page.put(38, icon(Items.CLOCK, "새로고침", ChatFormatting.WHITE, "들어온 사람 다시 보기"), (pl, b, s) -> later(() -> openLobby(pl)));
+			page.put(42, icon(Items.OAK_DOOR, "나가기", ChatFormatting.RED, "/battlefield leave", "대기를 그만둠"), (pl, b, s) -> {
+				page.locked = true;
+				run(pl, "battlefield leave");
+				later(() -> openArenas(pl));
+			});
+			page.back(() -> openArenas(p));
+			page.close();
+		});
+	}
+
 	private static String phase(String phase) {
 		return switch (phase) {
 			case "WAITING" -> "대기";
@@ -1171,7 +1253,12 @@ public final class PracticeMenu {
 		Draft d = new Draft();
 		d.edit = v;
 		d.type = v.type();
-		d.opponent = v.botBattle() ? "bot" : v.opponentLabel();
+		d.opponent = v.withBots() ? "bot" : "none";
+		d.access = v.access();
+		for (String e : v.accessEntries()) {
+			int bar = e.indexOf('|');
+			d.accessList.put(e.substring(0, bar), e.substring(bar + 1));
+		}
 		d.name = v.name();
 		d.map = v.map();
 		d.rounds = v.rounds();
@@ -1197,19 +1284,17 @@ public final class PracticeMenu {
 
 	// ---- the wizard: one choice a page, previous/next arrows (1.18)
 
-	private enum Step { KIT, OPPONENT, BOT_COUNT, BOTS, TARGET, MAP, NAME, SEED, RULES, CUSTOM, COUNTDOWN, DONE }
+	private enum Step { KIT, BOT_COUNT, BOTS, TARGET, ACCESS, MAP, NAME, SEED, RULES, CUSTOM, COUNTDOWN, DONE }
 
 	private static List<Step> steps(Draft d) {
 		List<Step> s = new ArrayList<>();
-		if (d.edit == null) {
-			s.add(Step.KIT);
-			s.add(Step.OPPONENT);
-		}
+		if (d.edit == null) s.add(Step.KIT);
+		s.add(Step.BOT_COUNT);
 		if (d.bot()) {
-			s.add(Step.BOT_COUNT);
 			s.add(Step.BOTS);
 			s.add(Step.TARGET);
 		}
+		s.add(Step.ACCESS);
 		s.add(Step.MAP);
 		if (d.edit == null) s.add(Step.NAME);
 		s.add(Step.SEED);
@@ -1223,8 +1308,8 @@ public final class PracticeMenu {
 	private static String stepTitle(Step s) {
 		return switch (s) {
 			case KIT -> "키트";
-			case OPPONENT -> "상대";
 			case BOT_COUNT -> "봇 수";
+			case ACCESS -> "참가 허용";
 			case BOTS -> "봇별 설정";
 			case TARGET -> "봇의 타겟";
 			case MAP -> "맵";
@@ -1255,8 +1340,8 @@ public final class PracticeMenu {
 		open(p, head + " (" + (d.step + 1) + "/" + steps.size() + ") " + stepTitle(step), 6, page -> {
 			switch (step) {
 				case KIT -> stepKit(page, d, pageNo);
-				case OPPONENT -> stepOpponent(page, d);
 				case BOT_COUNT -> stepBotCount(page, d);
+				case ACCESS -> stepAccess(page, d);
 				case BOTS -> stepBots(page, d);
 				case TARGET -> stepTarget(page, d, pageNo);
 				case MAP -> stepMap(page, d, pageNo);
@@ -1310,36 +1395,22 @@ public final class PracticeMenu {
 		grid(page, entries, pageNo, pg -> later(() -> wizard(page.owner, pg)));
 	}
 
-	private static void stepOpponent(Page page, Draft d) {
-		ServerPlayer p = page.owner;
-		List<Entry> entries = new ArrayList<>();
-		entries.add(new Entry(glow(icon(Items.ARMOR_STAND, "봇", d.bot() ? ChatFormatting.YELLOW : ChatFormatting.AQUA, "연습 봇과 싸움 (1~10마리)",
-			d.bot() ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), d.bot()), (pl, b, s) -> {
-			d.opponent = "bot";
-			next(pl, d);
-		}));
-		for (ServerPlayer o : server(p).getPlayerList().getPlayers()) {
-			if (o == p) continue;
-			String n = o.getName().getString();
-			boolean on = n.equals(d.opponent);
-			entries.add(new Entry(glow(icon(head(ResolvableProfile.createResolved(o.getGameProfile())), n, on ? ChatFormatting.YELLOW : ChatFormatting.AQUA,
-				"접속 중인 플레이어", on ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), on), (pl, b, s) -> {
-				d.opponent = n;
-				next(pl, d);
-			}));
-		}
-		grid(page, entries, 0, pg -> {
-		});
-	}
-
 	private static void stepBotCount(Page page, Draft d) {
+		// 2.6: no bots - the players who join fight each other
+		boolean none = !d.bot();
+		page.put(22, glow(icon(Items.IRON_SWORD, "봇 없음 (PvP)", none ? ChatFormatting.YELLOW : ChatFormatting.AQUA, "들어온 플레이어끼리 싸움 (2명 이상)",
+			none ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), none), (pl, b, sh) -> {
+			d.opponent = "none";
+			next(pl, d);
+		});
 		int[] slots = {11, 12, 13, 14, 15, 29, 30, 31, 32, 33};
 		for (int i = 0; i < 10; i++) {
 			int n = i + 1;
-			boolean on = d.bots.size() == n;
+			boolean on = d.bot() && d.bots.size() == n;
 			ItemStack s = glow(icon(Items.ARMOR_STAND, "봇 " + n + "마리", on ? ChatFormatting.YELLOW : ChatFormatting.AQUA, on ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), on);
 			s.setCount(n);
 			page.put(slots[i], s, (pl, b, sh) -> {
+				d.opponent = "bot";
 				while (d.bots.size() < n) d.bots.add(d.bots.get(d.bots.size() - 1).copy());
 				while (d.bots.size() > n) d.bots.remove(d.bots.size() - 1);
 				next(pl, d);
@@ -1469,6 +1540,59 @@ public final class PracticeMenu {
 		return "자연 지형";
 	}
 
+	/**
+	 * 2.6: who may join the arena. Everybody sees every arena; here the owner picks: everybody, only the players
+	 * on the list, or everybody but them - and clicks players (online now, or already on the list) in or out.
+	 */
+	private static void stepAccess(Page page, Draft d) {
+		ServerPlayer p = page.owner;
+		String[][] modes = {{"all", "모두 허용", "누구나 참가할 수 있음"}, {"allow", "허용한 플레이어만", "아래에서 고른 플레이어만 참가"},
+			{"deny", "거절할 플레이어 지정", "아래에서 고른 플레이어는 참가 못 함"}};
+		int[] at = {11, 13, 15};
+		String[] items = {"lime_wool", "white_wool", "red_wool"};
+		for (int i = 0; i < 3; i++) {
+			String m = modes[i][0];
+			boolean on = d.access.equals(m);
+			page.put(at[i], glow(icon(item(items[i]), modes[i][1], on ? ChatFormatting.YELLOW : ChatFormatting.AQUA, modes[i][2], on ? "✔ 선택됨" : "", "ℹ 클릭: 고르기"), on),
+				(pl, b, s) -> {
+					d.access = m;
+					later(() -> wizard(pl));
+				});
+		}
+		// players to pick: everybody online but the owner, and whoever is on the list already
+		java.util.LinkedHashMap<String, String> cand = new java.util.LinkedHashMap<>();
+		for (ServerPlayer o : server(p).getPlayerList().getPlayers()) {
+			if (o != p) cand.put(o.getUUID().toString(), o.getName().getString());
+		}
+		cand.putAll(d.accessList);
+		boolean listUsed = !d.access.equals("all");
+		int[] slots = {28, 29, 30, 31, 32, 33, 34, 37, 38, 39, 40, 41, 42, 43};
+		int k = 0;
+		for (java.util.Map.Entry<String, String> e : cand.entrySet()) {
+			if (k >= slots.length) break;
+			String id = e.getKey(), n = e.getValue();
+			boolean listed = d.accessList.containsKey(id);
+			ServerPlayer o;
+			try {
+				o = server(p).getPlayerList().getPlayer(UUID.fromString(id));
+			} catch (IllegalArgumentException ex) {
+				o = null;
+			}
+			ItemStack h = head(o != null ? ResolvableProfile.createResolved(o.getGameProfile()) : ResolvableProfile.createUnresolved(n));
+			String mark = !listed ? "목록에 없음" : d.access.equals("deny") ? "✖ 거절" : "✔ 허용";
+			page.put(slots[k++], glow(icon(h, n, listed ? (d.access.equals("deny") ? ChatFormatting.RED : ChatFormatting.GREEN) : ChatFormatting.WHITE,
+				mark + (o == null ? " · 접속 안 함" : ""), listUsed ? "" : "(지금은 '모두 허용'이라 목록을 쓰지 않음)", "ℹ 클릭: 목록에 넣기/빼기"), listed && listUsed),
+				(pl, b, s) -> {
+					if (d.accessList.remove(id) == null) d.accessList.put(id, n);
+					later(() -> wizard(pl));
+				});
+		}
+		if (cand.isEmpty()) page.put(31, icon(Items.PAPER, "고를 플레이어 없음", ChatFormatting.GRAY, "접속 중인 다른 플레이어가 여기 나옵니다",
+			"(/battlefield modify <이름> access add <플레이어>로 접속 안 한 사람도 추가)"), NONE);
+		page.put(4, icon(Items.BOOK, "누가 참가할 수 있나", ChatFormatting.WHITE, "모든 플레이어에게 대결장이 보입니다",
+			"주인장은 항상 참가할 수 있음"), NONE);
+	}
+
 	private static void stepMap(Page page, Draft d, int pageNo) {
 		List<String> maps = new ArrayList<>(Battlefields.mapNames());
 		// the round PvP-server maps first
@@ -1560,7 +1684,10 @@ public final class PracticeMenu {
 	private static List<String> summary(Draft d) {
 		List<String> l = new ArrayList<>();
 		l.add("키트: " + KitMenus.displayName(d.type) + " (" + d.type + ")");
-		l.add("상대: " + (d.bot() ? "봇 " + d.bots.size() + "마리" : d.opponent));
+		l.add("상대: " + (d.bot() ? "봇 " + d.bots.size() + "마리" : "봇 없음 (들어온 플레이어끼리)"));
+		List<String> acc = new ArrayList<>();
+		for (java.util.Map.Entry<String, String> e : d.accessList.entrySet()) acc.add(e.getKey() + "|" + e.getValue());
+		l.add("참가: " + accessLabel(d.access, acc));
 		if (d.bot()) {
 			for (int i = 0; i < d.bots.size(); i++) {
 				BotDraft b = d.bots.get(i);
@@ -1612,15 +1739,30 @@ public final class PracticeMenu {
 	/** /battlefield new for the draft, then (quietly) the bots' own settings. */
 	private static void create(ServerPlayer p, Draft d) {
 		BotDraft first = d.bots.get(0);
-		StringBuilder c = new StringBuilder("battlefield new " + d.type + " " + d.opponent);
+		StringBuilder c = new StringBuilder("battlefield new " + d.type + " " + (d.bot() ? "bot" : "none"));
 		if (d.bot() && first.persona != null) c.append(" as ").append(first.persona);
 		c.append(' ').append(d.name).append(' ').append(d.rounds).append(' ').append(Math.min(d.wins, d.rounds))
 			.append(' ').append(d.custom).append(' ').append(d.bot() ? Integer.toString(first.level) : "-")
 			.append(' ').append(d.seed == null ? "random" : d.seed).append(' ').append(d.countdown);
 		if (d.map != null) c.append(' ').append(d.map);
 		run(p, c.toString());
-		if (!d.bot() || Battlefields.views().stream().noneMatch(v -> v.name().equals(d.name))) return;
-		botCommands(p, d, null);
+		if (Battlefields.views().stream().noneMatch(v -> v.name().equals(d.name))) return;
+		if (d.bot()) botCommands(p, d, null);
+		accessCommands(p, d, null);
+	}
+
+	/** 2.6: the access settings as modify commands (only what differs from {@code was}, or everything). */
+	private static void accessCommands(ServerPlayer p, Draft d, Draft was) {
+		String base = "battlefield modify " + d.name + " access ";
+		if (was == null ? !d.access.equals("all") : !was.access.equals(d.access)) runQuiet(p, base + d.access);
+		if (was != null) {
+			for (java.util.Map.Entry<String, String> e : was.accessList.entrySet()) {
+				if (!d.accessList.containsKey(e.getKey())) runQuiet(p, base + "remove " + e.getValue());
+			}
+		}
+		for (java.util.Map.Entry<String, String> e : d.accessList.entrySet()) {
+			if (was == null || !was.accessList.containsKey(e.getKey())) runQuiet(p, base + "add " + e.getValue());
+		}
 	}
 
 	/** The bots' settings as modify commands (only what differs from {@code was}, or everything). */
@@ -1649,7 +1791,9 @@ public final class PracticeMenu {
 		if (d.rounds != was.rounds || d.wins != was.wins) runQuiet(p, base + d.rounds + " " + Math.min(d.wins, d.rounds));
 		if (d.custom != was.custom) runQuiet(p, base + "customkit " + d.custom);
 		if (d.countdown != was.countdown) runQuiet(p, base + "countdown " + d.countdown);
-		if (d.bot()) botCommands(p, d, was);
+		if (d.bot()) botCommands(p, d, was.bot() ? was : null);
+		else if (was.bot()) runQuiet(p, base + "bots 0");
+		accessCommands(p, d, was);
 		if (d.map != null && !d.map.equals(was.map)) runQuiet(p, base + "map " + d.map);
 		if (d.seed != null) runQuiet(p, base + "seed " + d.seed);
 		p.sendSystemMessage(Component.literal("[PracticeKit] 대결장 '" + d.name + "' 설정을 적용했습니다.").withStyle(ChatFormatting.GREEN));

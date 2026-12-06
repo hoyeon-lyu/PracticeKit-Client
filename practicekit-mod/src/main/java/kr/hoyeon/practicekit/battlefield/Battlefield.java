@@ -72,6 +72,16 @@ public final class Battlefield {
 	/** 1.18: seconds of countdown before a round starts (default 5). */
 	int countdown = 5;
 
+	// ---- 2.6: who may join, and fighting together
+	/** "all": anybody; "allow": only the players in {@link #accessList}; "deny": anybody but them. The owner always may. */
+	String access = "all";
+	final Map<UUID, String> accessList = new java.util.LinkedHashMap<>();
+	/** The arena has bots (off: the players who join fight each other). */
+	boolean withBots = true;
+	/** Series won, by player name (and by the bots), kept with the arena. */
+	final Map<String, Integer> records = new java.util.LinkedHashMap<>();
+	int botRecord;
+
 	final String name;
 	final String type;            // a built-in kit id: decides the arena size and the kit everyone gets
 	final UUID owner;
@@ -107,6 +117,15 @@ public final class Battlefield {
 	final List<Mannequin> bots = new java.util.ArrayList<>();
 	@Nullable String result;      // shown when the match ends
 	int roundNo, ownerRounds, opponentRounds; // the series in progress
+	/** 2.6: who plays the running match (the players waiting when "play" was pressed), in spawn order. */
+	final List<UUID> roster = new java.util.ArrayList<>();
+	/** 2.6: players down in this round (watching as spectators until it ends). */
+	final Set<UUID> out = new java.util.HashSet<>();
+	/** 2.6: round wins in this series, per player; the bots' under {@link #BOTS}. */
+	final Map<UUID, Integer> roundWins = new HashMap<>();
+	static final UUID BOTS = new UUID(0, 0);
+	/** 2.6: player names of this match (for messages after somebody has gone). */
+	final Map<UUID, String> names = new HashMap<>();
 	final Map<Integer, ResolvableProfile> botSkins = new HashMap<>(); // kept for every round of a series
 	boolean seriesOver;           // the round that just ended also ended the series
 	Set<Long> forced = new java.util.HashSet<>(), spawnChunks = new java.util.HashSet<>(); // natural maps: chunks kept loaded
@@ -170,15 +189,15 @@ public final class Battlefield {
 		return rounds == 1 ? "1" : rounds + "/" + winsNeeded;
 	}
 
-	/** "Bot Lv50", "Bot x3 Lv500" or the opponent's player name. */
+	/** "Bot Lv50", "Bot x3 Lv500", or "players" when the arena has no bots. */
 	String opponentLabel() {
-		if (opponent == null) {
+		if (!withBots) return "PvP";
+		{
 			List<BotSpec> sp = specs();
 			if (sp.size() > 1) return "Bot x" + sp.size() + " Lv" + sp.get(0).level;
 			kr.hoyeon.practicekit.bot.Persona.P p = kr.hoyeon.practicekit.bot.Persona.find(sp.get(0).persona);
 			return (p != null ? p.name() + " " : "Bot ") + "Lv" + sp.get(0).level;
 		}
-		return opponentName;
 	}
 
 	/** The bots of a bot battle (an arena from before 1.18 has one, from botLevel and persona). */
@@ -197,16 +216,53 @@ public final class Battlefield {
 	}
 
 	boolean isBotBattle() {
-		return opponent == null;
+		return withBots;
 	}
 
-	/** Everybody who has to join before the match starts: the owner, plus the opponent in a player battle. */
+	/** 2.6: the players of the match while one runs; before that, the ones waiting. */
 	List<UUID> participants() {
-		return opponent == null ? List.of(owner) : List.of(owner, opponent);
+		return inMatch() ? roster : List.copyOf(joined);
 	}
 
+	/** Waiting for, or playing, this arena. */
 	boolean isParticipant(UUID id) {
-		return owner.equals(id) || id.equals(opponent);
+		return joined.contains(id) || roster.contains(id);
+	}
+
+	/** 2.6: may this player join (the owner always; others by the arena's access list)? */
+	boolean canJoin(UUID id) {
+		if (owner.equals(id)) return true;
+		return switch (access) {
+			case "allow" -> accessList.containsKey(id);
+			case "deny" -> !accessList.containsKey(id);
+			default -> true;
+		};
+	}
+
+	String nameOf(UUID id) {
+		if (id.equals(BOTS)) return opponentLabel();
+		String n = names.get(id);
+		if (n != null) return n;
+		return id.equals(owner) ? ownerName : accessList.getOrDefault(id, "?");
+	}
+
+	/** "Steve 2 · Alex 1 · Bot 0": this series' round wins. */
+	String standings() {
+		List<String> parts = new java.util.ArrayList<>();
+		for (UUID id : roster) parts.add(nameOf(id) + " " + roundWins.getOrDefault(id, 0));
+		for (Map.Entry<UUID, Integer> e : roundWins.entrySet()) {
+			if (!e.getKey().equals(BOTS) && !roster.contains(e.getKey())) parts.add(nameOf(e.getKey()) + " " + e.getValue());
+		}
+		if (withBots) parts.add(opponentLabel() + " " + roundWins.getOrDefault(BOTS, 0));
+		return String.join(" · ", parts);
+	}
+
+	/** "Steve 3 · Bot 2": the arena's series wins so far (empty: none yet). */
+	String recordText() {
+		List<String> parts = new java.util.ArrayList<>();
+		records.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(4).forEach(e -> parts.add(e.getKey() + " " + e.getValue()));
+		if (withBots && botRecord > 0) parts.add("Bot " + botRecord);
+		return String.join(" · ", parts);
 	}
 
 	boolean inMatch() {
@@ -244,6 +300,20 @@ public final class Battlefield {
 		for (BotSpec b : botSpecs) list.add(b.save());
 		t.put("Bots", list);
 		t.putInt("Countdown", countdown);
+		t.putString("Access", access);
+		net.minecraft.nbt.ListTag acc = new net.minecraft.nbt.ListTag();
+		for (Map.Entry<UUID, String> e : accessList.entrySet()) {
+			CompoundTag a = new CompoundTag();
+			a.putString("Id", e.getKey().toString());
+			a.putString("Name", e.getValue());
+			acc.add(a);
+		}
+		t.put("AccessList", acc);
+		t.putBoolean("WithBots", withBots);
+		CompoundTag rec = new CompoundTag();
+		for (Map.Entry<String, Integer> e : records.entrySet()) rec.putInt(e.getKey(), e.getValue());
+		t.put("Records", rec);
+		t.putInt("BotRecord", botRecord);
 		return t;
 	}
 
@@ -269,6 +339,35 @@ public final class Battlefield {
 			bf.countdown = Math.max(0, Math.min(60, t.getIntOr("Countdown", 5)));
 			for (net.minecraft.nbt.Tag e : t.getListOrEmpty("Bots")) {
 				if (e instanceof CompoundTag c && bf.botSpecs.size() < MAX_BOTS) bf.botSpecs.add(BotSpec.load(c));
+			}
+			if (t.contains("Access")) {
+				String a = t.getStringOr("Access", "all");
+				bf.access = a.equals("allow") || a.equals("deny") ? a : "all";
+				for (net.minecraft.nbt.Tag e : t.getListOrEmpty("AccessList")) {
+					if (e instanceof CompoundTag c) {
+						try {
+							bf.accessList.put(UUID.fromString(c.getStringOr("Id", "")), c.getStringOr("Name", "?"));
+						} catch (IllegalArgumentException ignored) {
+						}
+					}
+				}
+				bf.withBots = t.getBooleanOr("WithBots", true);
+				CompoundTag rec = t.getCompoundOrEmpty("Records");
+				for (String k : rec.keySet()) bf.records.put(k, rec.getIntOr(k, 0));
+				bf.botRecord = t.getIntOr("BotRecord", 0);
+			} else {
+				// before 2.6: a player battle was the owner against one named player - now an arena without bots
+				// that only that player may join; the old record carries over
+				if (bf.opponent != null) {
+					bf.withBots = false;
+					bf.access = "allow";
+					bf.accessList.put(bf.opponent, bf.opponentName);
+					if (bf.ownerWins > 0) bf.records.put(bf.ownerName, bf.ownerWins);
+					if (bf.opponentWins > 0) bf.records.put(bf.opponentName, bf.opponentWins);
+				} else {
+					if (bf.ownerWins > 0) bf.records.put(bf.ownerName, bf.ownerWins);
+					bf.botRecord = bf.opponentWins;
+				}
 			}
 			String map = t.getStringOr("Map", "");
 			bf.seed = t.getLongOr("Seed", bf.seed);

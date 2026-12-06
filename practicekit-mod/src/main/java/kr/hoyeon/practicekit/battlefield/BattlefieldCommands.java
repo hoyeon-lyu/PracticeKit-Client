@@ -46,7 +46,7 @@ public final class BattlefieldCommands {
 					.suggests((c, b) -> SharedSuggestionProvider.suggest(Kits.DESCRIPTIONS.keySet(), b))
 					.then(Commands.argument("opponent", StringArgumentType.word())
 						.suggests((c, b) -> {
-							List<String> names = new ArrayList<>(List.of("bot"));
+							List<String> names = new ArrayList<>(List.of("bot", "none"));
 							for (ServerPlayer p : c.getSource().getServer().getPlayerList().getPlayers()) {
 								if (p != c.getSource().getEntity()) names.add(p.getName().getString());
 							}
@@ -86,8 +86,29 @@ public final class BattlefieldCommands {
 							.executes(ctx -> modify(ctx, "countdown", null))))
 					// 1.18: several bots, each with its own kit, level, character and target
 					.then(Commands.literal("bots")
-						.then(Commands.argument("count", IntegerArgumentType.integer(1, Battlefield.MAX_BOTS))
+						.then(Commands.argument("count", IntegerArgumentType.integer(0, Battlefield.MAX_BOTS))
 							.executes(ctx -> modify(ctx, "bots", null))))
+					// 2.6: who may join: everybody, only the listed players, or everybody but them
+					.then(Commands.literal("access")
+						.then(Commands.literal("all").executes(ctx -> modify(ctx, "access.mode", "all")))
+						.then(Commands.literal("allow").executes(ctx -> modify(ctx, "access.mode", "allow")))
+						.then(Commands.literal("deny").executes(ctx -> modify(ctx, "access.mode", "deny")))
+						.then(Commands.literal("add")
+							.then(Commands.argument("player", StringArgumentType.word())
+								.suggests((c, b) -> {
+									List<String> names = new ArrayList<>();
+									for (ServerPlayer p : c.getSource().getServer().getPlayerList().getPlayers()) names.add(p.getName().getString());
+									return SharedSuggestionProvider.suggest(names, b);
+								})
+								.executes(ctx -> modify(ctx, "access.add", StringArgumentType.getString(ctx, "player")))))
+						.then(Commands.literal("remove")
+							.then(Commands.argument("player", StringArgumentType.word())
+								.suggests((c, b) -> {
+									Battlefield bf = Battlefields.get(StringArgumentType.getString(c, "name").toLowerCase(Locale.ROOT));
+									return SharedSuggestionProvider.suggest(bf == null ? List.of() : new ArrayList<>(bf.accessList.values()), b);
+								})
+								.executes(ctx -> modify(ctx, "access.remove", StringArgumentType.getString(ctx, "player")))))
+						.then(Commands.literal("clear").executes(ctx -> modify(ctx, "access.clear", null))))
 					.then(Commands.literal("target")
 						.then(Commands.argument("spec", StringArgumentType.word())
 							.suggests((c, b) -> SharedSuggestionProvider.suggest(BotTargets.suggestions(c.getSource().getServer()), b))
@@ -135,7 +156,7 @@ public final class BattlefieldCommands {
 					.suggests((c, b) -> {
 						List<String> names = new ArrayList<>();
 						if (c.getSource().getEntity() instanceof ServerPlayer p) {
-							for (Battlefield bf : Battlefields.all()) if (bf.isParticipant(p.getUUID())) names.add(bf.name);
+							for (Battlefield bf : Battlefields.all()) if (bf.canJoin(p.getUUID()) && !bf.inMatch()) names.add(bf.name);
 						}
 						return SharedSuggestionProvider.suggest(names, b);
 					})
@@ -145,6 +166,10 @@ public final class BattlefieldCommands {
 						.suggests(BattlefieldCommands::suggestKits)
 						.executes(ctx -> join(ctx, StringArgumentType.getString(ctx, "kit"))))))
 			.then(Commands.literal("leave").executes(BattlefieldCommands::leave))
+			// 2.6: start the match with everybody waiting in the arena (and its bots)
+			.then(Commands.literal("play")
+				.requires(src -> !(src.getEntity() instanceof ServerPlayer p) || Battlefields.isJoined(p))
+				.executes(BattlefieldCommands::play))
 			.then(Commands.literal("del")
 				.then(Commands.argument("name", StringArgumentType.word())
 					.suggests(BattlefieldCommands::suggestOwned)
@@ -312,7 +337,8 @@ public final class BattlefieldCommands {
 			}
 		}
 		ServerPlayer opponent = null;
-		if (!opp.equalsIgnoreCase("bot")) {
+		boolean noBots = opp.equalsIgnoreCase("none");
+		if (!opp.equalsIgnoreCase("bot") && !noBots) {
 			opponent = src.getServer().getPlayerList().getPlayerByName(opp);
 			if (opponent == null) {
 				src.sendFailure(Component.translatable("battlefield.practicekit.no_player", opp));
@@ -335,6 +361,10 @@ public final class BattlefieldCommands {
 		}
 		Battlefield bf = Battlefields.create(name, type, owner, opponent, botLevel, rounds, wins, customKits, persona != null ? persona.id() : null,
 			seedText != null ? parseSeed(seedText) : null, map, countdownArg(ctx));
+		if (noBots) {
+			bf.withBots = false; // 2.6: the players who join fight each other
+			Battlefields.save();
+		}
 		src.sendSuccess(() -> Component.translatable("battlefield.practicekit.created", bf.name, type, bf.opponentLabel(),
 			rules(bf), mapLabel(bf), bf.name), false);
 		if (opponent != null) {
@@ -479,7 +509,45 @@ public final class BattlefieldCommands {
 				for (Battlefield.BotSpec b : bf.specs()) b.level = lv; // every bot
 			}
 			case "countdown" -> bf.countdown = IntegerArgumentType.getInteger(ctx, "seconds");
-			case "bots", "target", "kit", "bot.kit", "bot.level", "bot.persona", "bot.target", "bot.skin" -> {
+			case "bots" -> {
+				int n = IntegerArgumentType.getInteger(ctx, "count");
+				bf.withBots = n > 0; // 2.6: 0 = no bots, the players fight each other
+				if (n > 0) bf.setBotCount(n);
+			}
+			case "access.mode" -> bf.access = value;
+			case "access.clear" -> bf.accessList.clear();
+			case "access.add" -> {
+				ServerPlayer target = src.getServer().getPlayerList().getPlayerByName(value);
+				UUID id;
+				String pn;
+				if (target != null) {
+					id = target.getUUID();
+					pn = target.getName().getString();
+				} else {
+					var known = src.getServer().services().nameToIdCache().get(value);
+					if (known.isEmpty()) {
+						src.sendFailure(Component.translatable("battlefield.practicekit.no_player", value));
+						return 0;
+					}
+					id = known.get().id();
+					pn = known.get().name();
+				}
+				if (id.equals(bf.owner)) {
+					src.sendFailure(Component.translatable("battlefield.practicekit.self"));
+					return 0;
+				}
+				bf.accessList.put(id, pn);
+			}
+			case "access.remove" -> {
+				UUID found = null;
+				for (java.util.Map.Entry<UUID, String> e : bf.accessList.entrySet()) if (e.getValue().equalsIgnoreCase(value)) found = e.getKey();
+				if (found == null) {
+					src.sendFailure(Component.translatable("battlefield.practicekit.not_listed", value));
+					return 0;
+				}
+				bf.accessList.remove(found);
+			}
+			case "target", "kit", "bot.kit", "bot.level", "bot.persona", "bot.target", "bot.skin" -> {
 				if (!bf.isBotBattle()) {
 					src.sendFailure(Component.translatable("battlefield.practicekit.not_bot"));
 					return 0;
@@ -506,11 +574,12 @@ public final class BattlefieldCommands {
 			}
 		}
 		Battlefields.save();
+		if (what.startsWith("access.")) Battlefields.dropDisallowed(bf);
 		Component msg = Component.translatable("battlefield.practicekit.modified", bf.name, rules(bf), bf.opponentLabel(), mapLabel(bf));
 		src.sendSuccess(() -> msg, false);
-		// the other player should know the rules changed
-		if (!bf.isBotBattle()) {
-			ServerPlayer other = src.getServer().getPlayerList().getPlayer(owner ? bf.opponent : bf.owner);
+		// the players waiting in the arena should know the rules changed
+		for (UUID id : new ArrayList<>(bf.joined)) {
+			ServerPlayer other = src.getServer().getPlayerList().getPlayer(id);
 			if (other != null && other != src.getEntity()) other.sendSystemMessage(msg);
 		}
 		return 1;
@@ -529,8 +598,8 @@ public final class BattlefieldCommands {
 			src.sendFailure(Component.translatable("battlefield.practicekit.already_joined"));
 			return 0;
 		}
-		if (!bf.isParticipant(p.getUUID())) {
-			src.sendFailure(Component.translatable("battlefield.practicekit.not_participant", bf.ownerName, bf.opponentName));
+		if (!bf.canJoin(p.getUUID())) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.not_allowed", bf.name, bf.ownerName));
 			return 0;
 		}
 		if (bf.inMatch()) {
@@ -551,6 +620,20 @@ public final class BattlefieldCommands {
 		}
 		Battlefields.join(bf, p, kit);
 		return 1;
+	}
+
+	private static int play(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+		ServerPlayer p = ctx.getSource().getPlayerOrException();
+		Battlefield bf = Battlefields.joinedBy(p.getUUID());
+		if (bf == null) {
+			ctx.getSource().sendFailure(Component.translatable("battlefield.practicekit.not_joined"));
+			return 0;
+		}
+		if (bf.inMatch()) {
+			ctx.getSource().sendFailure(Component.translatable("battlefield.practicekit.busy"));
+			return 0;
+		}
+		return Battlefields.play(bf, p) ? 1 : 0;
 	}
 
 	private static int leave(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
@@ -582,14 +665,25 @@ public final class BattlefieldCommands {
 		return 1;
 	}
 
+	/** "everybody", "only Steve, Alex", "everybody but Bob". */
+	static Component accessText(Battlefield bf) {
+		String names = String.join(", ", bf.accessList.values());
+		return switch (bf.access) {
+			case "allow" -> Component.translatable("battlefield.practicekit.access.allow", names.isEmpty() ? "-" : names);
+			case "deny" -> Component.translatable("battlefield.practicekit.access.deny", names.isEmpty() ? "-" : names);
+			default -> Component.translatable("battlefield.practicekit.access.all");
+		};
+	}
+
 	private static int list(CommandContext<CommandSourceStack> ctx) {
 		MutableComponent msg = Component.translatable("battlefield.practicekit.list_header", Battlefields.all().size());
 		for (Battlefield bf : Battlefields.all()) {
 			String vs = bf.opponentLabel();
 			msg.append(Component.literal("\n - "));
-			msg.append(Component.translatable("battlefield.practicekit.list_entry", bf.name, bf.type, bf.ownerName, vs,
+			String rec = bf.recordText();
+			msg.append(Component.translatable("battlefield.practicekit.list_entry2", bf.name, bf.type, bf.ownerName, vs,
 				Component.translatable(bf.inMatch() ? "battlefield.practicekit.state.match" : "battlefield.practicekit.state.waiting"),
-				bf.ownerWins, bf.opponentWins, rules(bf), mapLabel(bf)));
+				bf.joined.size(), accessText(bf), rec.isEmpty() ? "-" : rec, rules(bf), mapLabel(bf)));
 		}
 		ctx.getSource().sendSuccess(() -> msg, false);
 		return Battlefields.all().size();
