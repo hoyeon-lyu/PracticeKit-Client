@@ -1223,6 +1223,26 @@ public final class PracticeMenu {
 					run(pl, "battlefield play");
 				});
 			page.put(38, icon(Items.CLOCK, "새로고침", ChatFormatting.WHITE, "들어온 사람 다시 보기"), (pl, b, s) -> later(() -> openLobby(pl)));
+			// 2.6: the kit can still be changed while waiting
+			int me = v.joinedIds().indexOf(p.getUUID());
+			String myKit = me >= 0 ? v.joinedKits().get(me) : "";
+			page.put(30, icon(Items.ANVIL, "키트 배치 편집", ChatFormatting.AQUA, KitMenus.displayName(v.type()) + " 키트의 아이템 자리를 옮김",
+				"(Edit Layout: 핫바·인벤토리 배치, 경기마다 그대로 적용)", myKit.isEmpty() ? "" : "지금은 저장한 키트 '" + myKit + "'를 가져가는 중",
+				"", "ℹ 클릭: 편집 ('뒤로'를 누르면 대기실로)"), (pl, b, s) ->
+				later(() -> KitMenus.openEditor(pl, v.type(), () -> openLobby(pl))));
+			if (v.customKits()) {
+				page.put(32, icon(Items.WRITABLE_BOOK, "가져갈 키트", ChatFormatting.AQUA,
+					"지금: " + (myKit.isEmpty() ? "기본 키트 (" + KitMenus.displayName(v.type()) + ")" : "저장한 키트 '" + myKit + "'"),
+					"/kit save로 저장한 키트를 고르거나 기본 키트로", "", "ℹ 클릭: 고르기"), (pl, b, s) -> later(() -> {
+					List<String> choices = new ArrayList<>();
+					choices.add("default");
+					choices.addAll(PlayerKits.list(server(pl)));
+					pick(pl, "가져갈 키트", choices, n -> n.equals("default") ? KitMenus.kitItem(v.type()) : new ItemStack(Items.WRITABLE_BOOK), k -> {
+						run(pl, "battlefield kit " + k);
+						later(() -> openLobby(pl));
+					}, () -> openLobby(pl));
+				}));
+			}
 			page.put(42, icon(Items.OAK_DOOR, "나가기", ChatFormatting.RED, "/battlefield leave", "대기를 그만둠"), (pl, b, s) -> {
 				page.locked = true;
 				run(pl, "battlefield leave");

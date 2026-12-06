@@ -166,6 +166,16 @@ public final class BattlefieldCommands {
 						.suggests(BattlefieldCommands::suggestKits)
 						.executes(ctx -> join(ctx, StringArgumentType.getString(ctx, "kit"))))))
 			.then(Commands.literal("leave").executes(BattlefieldCommands::leave))
+			// 2.6: change the kit you bring while waiting (a kit saved with /kit save, or "default")
+			.then(Commands.literal("kit")
+				.requires(src -> !(src.getEntity() instanceof ServerPlayer p) || Battlefields.isJoined(p))
+				.then(Commands.argument("kit", StringArgumentType.word())
+					.suggests((c, b) -> {
+						List<String> n = new ArrayList<>(List.of("default"));
+						n.addAll(kr.hoyeon.practicekit.kit.PlayerKits.list(c.getSource().getServer()));
+						return SharedSuggestionProvider.suggest(n, b);
+					})
+					.executes(BattlefieldCommands::kit)))
 			// 2.6: start the match with everybody waiting in the arena (and its bots)
 			.then(Commands.literal("play")
 				.requires(src -> !(src.getEntity() instanceof ServerPlayer p) || Battlefields.isJoined(p))
@@ -619,6 +629,37 @@ public final class BattlefieldCommands {
 			p.sendSystemMessage(Component.translatable("battlefield.practicekit.kit_chosen", kit));
 		}
 		Battlefields.join(bf, p, kit);
+		return 1;
+	}
+
+	private static int kit(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+		CommandSourceStack src = ctx.getSource();
+		ServerPlayer p = src.getPlayerOrException();
+		Battlefield bf = Battlefields.joinedBy(p.getUUID());
+		if (bf == null) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.not_joined"));
+			return 0;
+		}
+		if (bf.inMatch()) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.busy"));
+			return 0;
+		}
+		String kit = StringArgumentType.getString(ctx, "kit").toLowerCase(Locale.ROOT);
+		if (kit.equals("default")) {
+			Battlefields.setKit(bf, p, null);
+			p.sendSystemMessage(Component.translatable("battlefield.practicekit.kit_default", bf.type));
+			return 1;
+		}
+		if (!bf.customKits) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.custom_disabled", bf.name, bf.type));
+			return 0;
+		}
+		if (!kr.hoyeon.practicekit.kit.PlayerKits.exists(src.getServer(), kit)) {
+			src.sendFailure(Component.translatable("battlefield.practicekit.kit_missing", kit));
+			return 0;
+		}
+		Battlefields.setKit(bf, p, kit);
+		p.sendSystemMessage(Component.translatable("battlefield.practicekit.kit_chosen", kit));
 		return 1;
 	}
 

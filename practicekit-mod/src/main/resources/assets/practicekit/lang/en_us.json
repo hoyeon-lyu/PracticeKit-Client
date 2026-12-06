@@ -122,5 +122,7 @@
   "battlefield.practicekit.list_entry2": "%s — %s, owner %s, against %s, %s (%s waiting), who may join: %s, record %s, %s, map %s",
   "battlefield.practicekit.access.all": "everybody",
   "battlefield.practicekit.access.allow": "only %s",
-  "battlefield.practicekit.access.deny": "everybody but %s"
+  "battlefield.practicekit.access.deny": "everybody but %s",
+  "battlefield.practicekit.kit_default": "You'll use the built-in kit (%s).",
+  "battlefield.practicekit.rescued": "You were left in an arena world with nothing saved to restore, so you were moved to the world spawn."
 }

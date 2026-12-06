@@ -107,8 +107,17 @@ public final class KitMenus {
 	}
 
 	public static void openEditor(ServerPlayer player, String kit, int backPage) {
+		openEditor(player, kit, backPage, null);
+	}
+
+	/** 2.6: the editor opened from elsewhere (the arena waiting room): "back" runs {@code back} instead. */
+	public static void openEditor(ServerPlayer player, String kit, Runnable back) {
+		openEditor(player, kit, 0, back);
+	}
+
+	private static void openEditor(ServerPlayer player, String kit, int backPage, Runnable back) {
 		String k = Kits.canonical(kit);
-		player.openMenu(new SimpleMenuProvider((id, inv, pl) -> new EditMenu(id, inv, (ServerPlayer) pl, k, backPage),
+		player.openMenu(new SimpleMenuProvider((id, inv, pl) -> new EditMenu(id, inv, (ServerPlayer) pl, k, backPage, back),
 			title("🛠 Edit Layout (" + displayName(k) + ")")));
 	}
 
@@ -372,14 +381,16 @@ public final class KitMenus {
 		private final ServerPlayer owner;
 		private final String kit;
 		private final int backPage;
+		private final Runnable back;
 		private Kits.Layout layout;
 		private boolean saved;
 
-		EditMenu(int id, Inventory inv, ServerPlayer owner, String kit, int backPage) {
+		EditMenu(int id, Inventory inv, ServerPlayer owner, String kit, int backPage, Runnable back) {
 			super(MenuType.GENERIC_9x6, id, inv, 6);
 			this.owner = owner;
 			this.kit = kit;
 			this.backPage = backPage;
+			this.back = back;
 			fill(true);
 		}
 
@@ -449,7 +460,7 @@ public final class KitMenus {
 					click(player);
 					putBackCarried();
 					save();
-					later(() -> openSelect(player, backPage));
+					later(back != null ? back : () -> openSelect(player, backPage));
 					return;
 				}
 				case GIVE -> {

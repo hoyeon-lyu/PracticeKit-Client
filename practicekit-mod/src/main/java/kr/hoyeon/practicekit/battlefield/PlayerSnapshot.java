@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Everything a player had before entering an arena: where they stood, game mode, the whole inventory (hotbar,
@@ -49,6 +50,18 @@ final class PlayerSnapshot {
 
 	static Path file(MinecraftServer server, UUID id) {
 		return dir(server).resolve(id + ".dat");
+	}
+
+	/** 2.6.1: the snapshot saved for this player name under another UUID, or null. */
+	static @Nullable UUID findByName(MinecraftServer server, String name) {
+		for (UUID id : saved(server)) {
+			try {
+				CompoundTag t = NbtIo.readCompressed(file(server, id), NbtAccounter.unlimitedHeap());
+				if (name.equalsIgnoreCase(t.getStringOr("Name", ""))) return id;
+			} catch (IOException ignored) {
+			}
+		}
+		return null;
 	}
 
 	/** Everyone with a snapshot on disk. */
@@ -75,6 +88,9 @@ final class PlayerSnapshot {
 		if (Files.isRegularFile(f)) return;
 		RegistryOps<Tag> ops = server.registryAccess().createSerializationContext(NbtOps.INSTANCE);
 		CompoundTag t = new CompoundTag();
+		// 2.6.1: the name too, so the snapshot is found when the same player comes back with another UUID
+		// (a world played on an offline-mode server, opened later in singleplayer)
+		t.putString("Name", p.getName().getString());
 		t.putString("Dim", p.level().dimension().identifier().toString());
 		t.putDouble("X", p.getX());
 		t.putDouble("Y", p.getY());
@@ -111,8 +127,13 @@ final class PlayerSnapshot {
 	 * A position in a dimension that no longer exists (a deleted arena) becomes the world spawn.
 	 */
 	static boolean restore(ServerPlayer p) {
+		return restore(p, p.getUUID());
+	}
+
+	/** The snapshot saved under {@code id} (normally the player's own UUID) put back on this player. */
+	static boolean restore(ServerPlayer p, UUID id) {
 		MinecraftServer server = p.level().getServer();
-		Path f = file(server, p.getUUID());
+		Path f = file(server, id);
 		if (!Files.isRegularFile(f)) return false;
 		CompoundTag t;
 		try {

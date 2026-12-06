@@ -104,7 +104,10 @@ public final class Battlefields {
 			}
 		});
 		ServerLivingEntityEvents.AFTER_DEATH.register((e, source) -> guarded("after death", () -> afterDeath(e, source)));
-		ServerPlayConnectionEvents.DISCONNECT.register((handler, s) -> guarded("logout", () -> onLogout(handler.getPlayer())));
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, s) -> guarded("logout", () -> {
+			CHECKED.remove(handler.getPlayer().getUUID());
+			onLogout(handler.getPlayer());
+		}));
 	}
 
 	// ------------------------------------------------------------------ lookup
@@ -126,7 +129,7 @@ public final class Battlefields {
 	public record View(String name, String type, UUID owner, String ownerName, @Nullable UUID opponent, String opponentLabel, int botLevel,
 		@Nullable String persona, int rounds, int wins, boolean customKits, String map, String phase, int joined, int ownerWins, int opponentWins,
 		int bots, int countdown, List<String> botLines, boolean withBots, String access, List<String> accessEntries, List<UUID> joinedIds,
-		List<String> joinedNames, String record) {
+		List<String> joinedNames, String record, List<String> joinedKits) {
 		public boolean botBattle() {
 			return withBots;
 		}
@@ -159,14 +162,15 @@ public final class Battlefields {
 			List<String> acc = new java.util.ArrayList<>();
 			for (java.util.Map.Entry<UUID, String> e : bf.accessList.entrySet()) acc.add(e.getKey() + "|" + e.getValue());
 			List<UUID> ids = new java.util.ArrayList<>(bf.joined);
-			List<String> names = new java.util.ArrayList<>();
+			List<String> names = new java.util.ArrayList<>(), kits = new java.util.ArrayList<>();
 			for (UUID id : ids) {
 				ServerPlayer p = online(id);
 				names.add(p != null ? p.getName().getString() : bf.nameOf(id));
+				kits.add(bf.kits.getOrDefault(id, ""));
 			}
 			out.add(new View(bf.name, bf.type, bf.owner, bf.ownerName, bf.opponent, bf.opponentLabel(), bf.botLevel, bf.persona, bf.rounds,
 				bf.winsNeeded, bf.customKits, bf.map, bf.phase.name(), bf.joined.size(), bf.ownerWins, bf.opponentWins,
-				bf.isBotBattle() ? bf.specs().size() : 0, bf.countdown, lines, bf.withBots, bf.access, acc, ids, names, bf.recordText()));
+				bf.isBotBattle() ? bf.specs().size() : 0, bf.countdown, lines, bf.withBots, bf.access, acc, ids, names, bf.recordText(), kits));
 		}
 		return out;
 	}
@@ -224,6 +228,7 @@ public final class Battlefields {
 		ALL.clear();
 		LEVELS.clear();
 		PENDING.clear();
+		CHECKED.clear();
 		PENDING.addAll(PlayerSnapshot.saved(s));
 		Path f = file(s);
 		if (!Files.isRegularFile(f)) return;
@@ -388,6 +393,12 @@ public final class Battlefields {
 			if (q != null && q != p) q.sendSystemMessage(Component.translatable("battlefield.practicekit.lobby_joined", p.getName(), bf.name, bf.joined.size()));
 		}
 		p.sendSystemMessage(lobbyMessage(bf));
+	}
+
+	/** 2.6: a waiting player changes the kit they bring (null: the arena's built-in kit). */
+	static void setKit(Battlefield bf, ServerPlayer p, @Nullable String kit) {
+		if (kit != null) bf.kits.put(p.getUUID(), kit);
+		else bf.kits.remove(p.getUUID());
 	}
 
 	/** "[arena] waiting 2: Steve, Alex  [play] [leave]" with buttons. */
@@ -978,8 +989,56 @@ public final class Battlefields {
 	}
 
 	private static void stopAll() {
-		for (Battlefield bf : ALL.values()) abort(bf);
+		PracticeKit.LOGGER.info("Battlefield: server stopping, ending {} match(es)", ALL.values().stream().filter(Battlefield::inMatch).count());
+		// 2.6.1: one arena failing to stop must not leave the players of the others inside
+		for (Battlefield bf : ALL.values()) {
+			try {
+				abort(bf);
+			} catch (RuntimeException e) {
+				PracticeKit.LOGGER.error("Battlefield {}: stopping it at shutdown failed", bf.name, e);
+			}
+		}
+		// and nobody stays in an arena world when the server goes down: whoever is still in one is put back now
+		if (server != null) {
+			for (ServerPlayer p : List.copyOf(server.getPlayerList().getPlayers())) {
+				try {
+					if (inArenaWorld(p)) rescue(p);
+				} catch (RuntimeException e) {
+					PracticeKit.LOGGER.error("Battlefield: moving {} out at shutdown failed", p.getName().getString(), e);
+				}
+			}
+		}
 		save();
+	}
+
+	/** In one of the arenas' own dimensions. */
+	private static boolean inArenaWorld(ServerPlayer p) {
+		return isArenaDimension(p.level().dimension().identifier());
+	}
+
+	/** 2.6.1: players already looked at since they logged in (the name lookup reads the snapshot files). */
+	private static final Set<UUID> CHECKED = new java.util.HashSet<>();
+
+	/**
+	 * 2.6.1: a player who is in an arena world (or has a snapshot) but is not in a match there - the server stopped or
+	 * crashed mid-match, or the world was opened somewhere else (singleplayer after a server: maybe another UUID).
+	 * Put back from their snapshot (by UUID, else by name); with none, sent to the world spawn. Never left inside.
+	 */
+	private static void rescue(ServerPlayer p) {
+		UUID id = p.getUUID();
+		if (Files.isRegularFile(PlayerSnapshot.file(server, id)) && restore(p)) return;
+		UUID other = PlayerSnapshot.findByName(server, p.getName().getString());
+		if (other != null && PlayerSnapshot.restore(p, other)) {
+			PENDING.remove(other);
+			p.sendSystemMessage(Component.translatable("battlefield.practicekit.restored"));
+			PracticeKit.LOGGER.info("Battlefield: restored {} from the snapshot of {}", p.getName().getString(), other);
+			return;
+		}
+		if (inArenaWorld(p)) {
+			sendHome(p);
+			p.sendSystemMessage(Component.translatable("battlefield.practicekit.rescued"));
+			PracticeKit.LOGGER.info("Battlefield: {} was left in an arena world with no snapshot; sent to spawn", p.getName().getString());
+		}
 	}
 
 	private static void tick() {
@@ -987,6 +1046,21 @@ public final class Battlefields {
 		// back from a disconnect or a crash mid-match: give the things back once the player has been in the world for a
 		// few ticks. Not at the login event itself: some mods (Carpet's fake players) load the saved player data after
 		// it, which would write the arena kit back over the restored inventory.
+		// 2.6.1: anyone in an arena world, or back with a snapshot under another UUID, who is not in a match there
+		if (server.getTickCount() % 10 == 0) {
+			for (ServerPlayer p : List.copyOf(server.getPlayerList().getPlayers())) {
+				// creative players may go and look round an arena on purpose (nobody is left in a match in creative)
+				if (p.tickCount < 5 || isJoined(p) || PENDING.contains(p.getUUID()) || p.isCreative()) continue;
+				boolean first = CHECKED.add(p.getUUID());
+				if (inArenaWorld(p) || first && PlayerSnapshot.findByName(server, p.getName().getString()) != null) {
+					try {
+						rescue(p);
+					} catch (RuntimeException e) {
+						PracticeKit.LOGGER.error("Battlefield: moving {} out of the arena failed", p.getName().getString(), e);
+					}
+				}
+			}
+		}
 		if (!PENDING.isEmpty()) {
 			for (UUID id : List.copyOf(PENDING)) {
 				ServerPlayer p = online(id);
@@ -1210,6 +1284,13 @@ public final class Battlefields {
 	private static void onLogout(ServerPlayer p) {
 		Battlefield bf = joinedBy(p.getUUID());
 		if (bf == null) return;
+		// 2.6.1: while the server shuts down the logout can come from the network thread: never touch the world from
+		// there. The snapshot stays on disk and the player is put back at the next login (by UUID or by name).
+		MinecraftServer srv = p.level().getServer();
+		if (!srv.isSameThread() || !srv.isRunning()) {
+			PracticeKit.LOGGER.info("Battlefield: {} left during shutdown; restored at the next login", p.getName().getString());
+			return;
+		}
 		if (!bf.inMatch()) {
 			bf.joined.remove(p.getUUID());
 			bf.kits.remove(p.getUUID());
