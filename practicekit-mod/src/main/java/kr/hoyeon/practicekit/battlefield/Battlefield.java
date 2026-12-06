@@ -111,6 +111,7 @@ public final class Battlefield {
 
 	// ---- runtime only
 	final Set<UUID> joined = new LinkedHashSet<>(); // players who ran /battlefield join and are waiting or fighting
+	final Set<UUID> ready = new LinkedHashSet<>();  // 2.6.2: waiting players who pressed "ready" (with 2+ waiting)
 	Phase phase = Phase.WAITING;
 	int timer;                    // countdown / ending ticks left
 	/** 1.18: the bots of the running round (a bot battle may have several). */

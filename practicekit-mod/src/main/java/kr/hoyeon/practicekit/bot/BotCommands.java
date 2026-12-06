@@ -52,7 +52,7 @@ public final class BotCommands {
 
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		var node = dispatcher.register(Commands.literal("practicebot")
-			.requires(src -> src.getServer() != null && src.getServer().isSingleplayer())
+			.requires(src -> kr.hoyeon.practicekit.Perms.allowed(src, kr.hoyeon.practicekit.Perms.Feature.BOT)) // 2.6.2: ops and players given it (/pkperm)
 			.then(Commands.literal("spawn")
 				.executes(ctx -> spawn(ctx, 1, "normal", "diamond"))
 				.then(as(0))
@@ -142,7 +142,7 @@ public final class BotCommands {
 						})))));
 		// /bot: the same command, shorter
 		dispatcher.register(Commands.literal("bot")
-			.requires(src -> src.getServer() != null && src.getServer().isSingleplayer())
+			.requires(src -> kr.hoyeon.practicekit.Perms.allowed(src, kr.hoyeon.practicekit.Perms.Feature.BOT)) // 2.6.2: ops and players given it (/pkperm)
 			.redirect(node));
 	}
 

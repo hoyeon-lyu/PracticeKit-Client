@@ -41,15 +41,16 @@ public final class PracticeKit implements ModInitializer {
 			kr.hoyeon.practicekit.ui.PracticeMenu.register(dispatcher);
 			kr.hoyeon.practicekit.kit.KitCommands.register(dispatcher);
 			kr.hoyeon.practicekit.battlefield.BattlefieldCommands.register(dispatcher);
+			Perms.register(dispatcher); // 2.6.2: who may use bots, kits and ping
 		});
 		kr.hoyeon.practicekit.battlefield.Battlefields.init();
+		Perms.init();
 		// learned stances live in the world folder
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED.register(kr.hoyeon.practicekit.bot.Learner::load);
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server -> kr.hoyeon.practicekit.bot.Learner.save());
 		// /ping belongs to one world: the next world (or server) starts without the simulated lag
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
-			kr.hoyeon.practicekit.net.FakeLag.pingMs = 0;
-			kr.hoyeon.practicekit.net.FakeLag.jitterMs = 0;
+			kr.hoyeon.practicekit.net.FakeLag.clear();
 		});
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
 			if (server.getTickCount() % 1200 == 0) {

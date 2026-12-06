@@ -129,7 +129,7 @@ public final class Battlefields {
 	public record View(String name, String type, UUID owner, String ownerName, @Nullable UUID opponent, String opponentLabel, int botLevel,
 		@Nullable String persona, int rounds, int wins, boolean customKits, String map, String phase, int joined, int ownerWins, int opponentWins,
 		int bots, int countdown, List<String> botLines, boolean withBots, String access, List<String> accessEntries, List<UUID> joinedIds,
-		List<String> joinedNames, String record, List<String> joinedKits) {
+		List<String> joinedNames, String record, List<String> joinedKits, List<UUID> readyIds) {
 		public boolean botBattle() {
 			return withBots;
 		}
@@ -147,6 +147,15 @@ public final class Battlefields {
 
 		public boolean isParticipant(UUID id) {
 			return joinedIds.contains(id);
+		}
+
+		/** 2.6.2: with 2+ players waiting, "play now" becomes "ready": the match starts when all are ready. */
+		public boolean needsReady() {
+			return joinedIds.size() >= 2;
+		}
+
+		public boolean isReady(UUID id) {
+			return readyIds.contains(id);
 		}
 	}
 
@@ -170,7 +179,8 @@ public final class Battlefields {
 			}
 			out.add(new View(bf.name, bf.type, bf.owner, bf.ownerName, bf.opponent, bf.opponentLabel(), bf.botLevel, bf.persona, bf.rounds,
 				bf.winsNeeded, bf.customKits, bf.map, bf.phase.name(), bf.joined.size(), bf.ownerWins, bf.opponentWins,
-				bf.isBotBattle() ? bf.specs().size() : 0, bf.countdown, lines, bf.withBots, bf.access, acc, ids, names, bf.recordText(), kits));
+				bf.isBotBattle() ? bf.specs().size() : 0, bf.countdown, lines, bf.withBots, bf.access, acc, ids, names, bf.recordText(), kits,
+				bf.ready.stream().filter(bf.joined::contains).toList()));
 		}
 		return out;
 	}
@@ -390,9 +400,13 @@ public final class Battlefields {
 		refreshCommands(p);
 		for (UUID id : bf.joined) {
 			ServerPlayer q = online(id);
-			if (q != null && q != p) q.sendSystemMessage(Component.translatable("battlefield.practicekit.lobby_joined", p.getName(), bf.name, bf.joined.size()));
+			if (q != null && q != p) {
+				q.sendSystemMessage(Component.translatable("battlefield.practicekit.lobby_joined", p.getName(), bf.name, bf.joined.size()));
+				if (bf.joined.size() == 2) q.sendSystemMessage(lobbyMessage(bf, id)); // play now -> ready
+			}
 		}
-		p.sendSystemMessage(lobbyMessage(bf));
+		p.sendSystemMessage(lobbyMessage(bf, p.getUUID()));
+		refreshLobbies(bf);
 	}
 
 	/** 2.6: a waiting player changes the kit they bring (null: the arena's built-in kit). */
@@ -401,8 +415,8 @@ public final class Battlefields {
 		else bf.kits.remove(p.getUUID());
 	}
 
-	/** "[arena] waiting 2: Steve, Alex  [play] [leave]" with buttons. */
-	static Component lobbyMessage(Battlefield bf) {
+	/** "[arena] waiting 2: Steve, Alex  [play] [leave]" with buttons ([ready] once others are waiting). */
+	static Component lobbyMessage(Battlefield bf, UUID viewer) {
 		List<String> names = new ArrayList<>();
 		for (UUID id : bf.joined) {
 			ServerPlayer q = online(id);
@@ -411,13 +425,58 @@ public final class Battlefields {
 		net.minecraft.network.chat.MutableComponent m = Component.translatable("battlefield.practicekit.lobby", bf.name, bf.joined.size(),
 			String.join(", ", names), bf.withBots ? bf.opponentLabel() : Component.translatable("battlefield.practicekit.no_bots").getString());
 		m.append(" ");
-		m.append(Component.translatable("battlefield.practicekit.play_button").withStyle(st -> st.withColor(net.minecraft.ChatFormatting.GREEN)
-			.withBold(true).withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand("/battlefield play"))
-			.withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.translatable("battlefield.practicekit.play_hover")))));
+		if (bf.joined.size() >= 2) {
+			bf.ready.retainAll(bf.joined);
+			m.append(Component.translatable("battlefield.practicekit.ready_count", bf.ready.size(), bf.joined.size()));
+			m.append(" ");
+			m.append(readyButton(bf.ready.contains(viewer)));
+		} else {
+			m.append(Component.translatable("battlefield.practicekit.play_button").withStyle(st -> st.withColor(net.minecraft.ChatFormatting.GREEN)
+				.withBold(true).withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand("/battlefield play"))
+				.withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.translatable("battlefield.practicekit.play_hover")))));
+		}
 		m.append(" ");
 		m.append(Component.translatable("battlefield.practicekit.leave_button").withStyle(st -> st.withColor(net.minecraft.ChatFormatting.RED)
 			.withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand("/battlefield leave"))));
 		return m;
+	}
+
+	/** 2.6.2: the chat button: [ready], or [cancel ready] for a player already ready. */
+	private static Component readyButton(boolean isReady) {
+		return Component.translatable(isReady ? "battlefield.practicekit.unready_button" : "battlefield.practicekit.ready_button")
+			.withStyle(st -> st.withColor(isReady ? net.minecraft.ChatFormatting.GOLD : net.minecraft.ChatFormatting.GREEN).withBold(true)
+				.withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand("/battlefield ready"))
+				.withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.translatable("battlefield.practicekit.ready_hover"))));
+	}
+
+	/** 2.6.2: the waiting-room menus open for this arena show the new state (who joined, who is ready). */
+	private static void refreshLobbies(Battlefield bf) {
+		for (UUID id : bf.joined) {
+			ServerPlayer q = online(id);
+			if (q != null) kr.hoyeon.practicekit.ui.PracticeMenu.refreshLobby(q);
+		}
+	}
+
+	/** 2.6.2: someone left the lobby: the others may all be ready now (then the match starts), else their menus update. */
+	private static void lobbyChanged(Battlefield bf) {
+		bf.ready.retainAll(bf.joined);
+		if (!startIfAllReady(bf)) refreshLobbies(bf);
+	}
+
+	/** 2.6.2: 2+ players waiting and every one of them ready: the match starts. */
+	private static boolean startIfAllReady(Battlefield bf) {
+		if (bf.inMatch() || bf.joined.size() < 2 || !bf.ready.containsAll(bf.joined)) return false;
+		Component who = Component.translatable("battlefield.practicekit.all_ready", bf.name, bf.joined.size(),
+			bf.withBots ? bf.opponentLabel() : Component.translatable("battlefield.practicekit.no_bots").getString());
+		for (UUID id : bf.joined) {
+			ServerPlayer q = online(id);
+			if (q != null) {
+				q.closeContainer(); // the waiting room menu, if open
+				q.sendSystemMessage(who);
+			}
+		}
+		start(bf);
+		return true;
 	}
 
 	/** 2.6: after the access list changed, players waiting who may no longer join are sent out of the lobby. */
@@ -433,12 +492,33 @@ public final class Battlefields {
 				q.sendSystemMessage(Component.translatable("battlefield.practicekit.not_allowed", bf.name, bf.ownerName));
 			}
 		}
+		lobbyChanged(bf);
 	}
 
-	/** 2.6: "play" pressed by a waiting player: the match starts with everybody waiting (and the bots). */
+	/**
+	 * 2.6: "play" pressed by a waiting player. Alone: the match starts at once (with the bots). 2.6.2: with others
+	 * waiting it is "ready" instead (pressed again: not ready); the match starts once everybody waiting is ready.
+	 */
 	static boolean play(Battlefield bf, ServerPlayer p) {
 		if (bf.inMatch() || !bf.joined.contains(p.getUUID())) return false;
 		bf.joined.removeIf(id -> online(id) == null); // logged out while waiting
+		bf.ready.retainAll(bf.joined);
+		if (bf.joined.size() >= 2) {
+			boolean on = bf.ready.add(p.getUUID());
+			if (!on) bf.ready.remove(p.getUUID());
+			Component msg = Component.translatable(on ? "battlefield.practicekit.ready_on" : "battlefield.practicekit.ready_off",
+				p.getName(), bf.ready.size(), bf.joined.size());
+			boolean starts = bf.ready.containsAll(bf.joined);
+			for (UUID id : bf.joined) {
+				ServerPlayer q = online(id);
+				if (q == null) continue;
+				net.minecraft.network.chat.MutableComponent m = msg.copy();
+				if (!starts && !bf.ready.contains(id)) m.append(" ").append(readyButton(false));
+				q.sendSystemMessage(m);
+			}
+			if (!startIfAllReady(bf)) refreshLobbies(bf);
+			return true;
+		}
 		if (!bf.withBots && bf.joined.size() < 2) {
 			p.sendSystemMessage(Component.translatable("battlefield.practicekit.need_players", bf.joined.size()));
 			return false;
@@ -467,6 +547,7 @@ public final class Battlefields {
 				ServerPlayer q = online(id);
 				if (q != null) q.sendSystemMessage(Component.translatable("battlefield.practicekit.lobby_left", p.getName(), bf.name, bf.joined.size()));
 			}
+			lobbyChanged(bf);
 		} else {
 			withdraw(bf, p.getUUID(), "battlefield.practicekit.reason.forfeit");
 		}
@@ -500,6 +581,7 @@ public final class Battlefields {
 				return;
 			}
 		}
+		bf.ready.clear();
 		bf.roundNo = 0;
 		bf.botSkins.clear(); // a new series picks new skins
 		bf.ownerRounds = 0;
@@ -1298,6 +1380,7 @@ public final class Battlefields {
 				ServerPlayer q = online(id);
 				if (q != null && q != p) q.sendSystemMessage(Component.translatable("battlefield.practicekit.lobby_left", p.getName(), bf.name, bf.joined.size()));
 			}
+			lobbyChanged(bf);
 			return;
 		}
 		// out of the match; the snapshot stays on disk until the next login

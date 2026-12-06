@@ -1,5 +1,7 @@
 package kr.hoyeon.practicekit.ui;
 
+import kr.hoyeon.practicekit.Perms;
+
 import com.mojang.brigadier.CommandDispatcher;
 import kr.hoyeon.practicekit.PracticeKit;
 import kr.hoyeon.practicekit.battlefield.Battlefields;
@@ -117,7 +119,7 @@ public final class PracticeMenu {
 		String botName; // null: automatic
 		String target = BotTargets.DEFAULT;
 		boolean forceLevel;
-		int ping = FakeLag.pingMs, jitter = FakeLag.jitterMs;
+		int ping, jitter;
 		SkinLibrary.Sort skinSort = SkinLibrary.Sort.ADDED, botSort = SkinLibrary.Sort.ADDED;
 		String skinSearch, botSearch;
 		String skinMark; // the skin shown as chosen in the skin list
@@ -149,10 +151,6 @@ public final class PracticeMenu {
 
 	private static void later(Runnable r) {
 		LATER.add(r);
-	}
-
-	private static boolean singleplayer(ServerPlayer p) {
-		return p.level().getServer().isSingleplayer();
 	}
 
 	private static MinecraftServer server(ServerPlayer p) {
@@ -263,6 +261,8 @@ public final class PracticeMenu {
 		final int rows;
 		/** Set by a button that ran a one-shot command (spawn, create, join...): later clicks on this page do nothing. */
 		boolean locked;
+		/** 2.6.2: an arena waiting room, rebuilt when somebody joins, leaves or gets ready. */
+		boolean lobby;
 
 		Page(int id, Inventory inv, ServerPlayer owner, int rows) {
 			this(id, inv, owner, rows, new SimpleContainer(rows * 9));
@@ -390,19 +390,24 @@ public final class PracticeMenu {
 	// ------------------------------------------------------------------ main
 
 	public static void openMain(ServerPlayer p) {
-		boolean sp = singleplayer(p);
 		open(p, "PracticeKit", 5, page -> {
-			if (sp) {
+			// 2.6.2: each by its own permission (ops and the singleplayer host always; others when given it)
+			if (Perms.allowed(p, Perms.Feature.BOT)) {
 				page.put(11, icon(Items.ARMOR_STAND, "연습 봇", ChatFormatting.AQUA, "/practicebot", "봇 소환 (개수·레벨·키트·스킨·캐릭터·이름·타겟)",
 					"목록, 제거", "", "ℹ 클릭: 열기"), (pl, b, s) -> later(() -> openBots(pl)));
+			} else page.put(11, noPerm("연습 봇"), NONE);
+			if (Perms.allowed(p, Perms.Feature.KIT)) {
 				page.put(13, icon(Items.DIAMOND_SWORD, "키트", ChatFormatting.AQUA, "/kit", "MCPVP 키트 메뉴·배치 편집",
 					"인벤토리 저장, 저장한 키트 받기·삭제", "", "ℹ 클릭: 열기"), (pl, b, s) -> later(() -> openKits(pl)));
-				page.put(29, icon(Items.CLOCK, "핑 흉내", ChatFormatting.AQUA, "/ping", "지금: " + FakeLag.pingMs + "ms ± " + FakeLag.jitterMs + "ms",
+			} else page.put(13, noPerm("키트"), NONE);
+			if (Perms.allowed(p, Perms.Feature.PING)) {
+				int[] lag = FakeLag.get(p.getUUID());
+				page.put(29, icon(Items.CLOCK, "핑 흉내", ChatFormatting.AQUA, "/ping", "지금: " + lag[0] + "ms ± " + lag[1] + "ms",
 					"", "ℹ 클릭: 열기"), (pl, b, s) -> later(() -> openPing(pl)));
-			} else {
-				page.put(11, icon(Items.BARRIER, "연습 봇", ChatFormatting.DARK_GRAY, "싱글플레이 월드에서만 됩니다"), NONE);
-				page.put(13, icon(Items.BARRIER, "키트", ChatFormatting.DARK_GRAY, "싱글플레이 월드에서만 됩니다"), NONE);
-				page.put(29, icon(Items.BARRIER, "핑 흉내", ChatFormatting.DARK_GRAY, "싱글플레이 월드에서만 됩니다"), NONE);
+			} else page.put(29, noPerm("핑 흉내"), NONE);
+			if (Perms.isManager(p)) {
+				page.put(22, icon(Items.NAME_TAG, "권한", ChatFormatting.GOLD, "/pkperm", "연습 봇·키트·핑 흉내를 누가 쓸지",
+					"(OP와 싱글플레이 주인은 항상 사용 가능)", "", "ℹ 클릭: 열기"), (pl, b, s) -> later(() -> openPerms(pl, Perms.Feature.BOT)));
 			}
 			String joined = Battlefields.joinedName(p.getUUID());
 			page.put(15, icon(Items.LODESTONE, "대결장", ChatFormatting.AQUA, "/battlefield", "대결장 만들기·참가·나가기·설정·삭제",
@@ -413,6 +418,71 @@ public final class PracticeMenu {
 				"/pk - 이 메뉴 (오른쪽 Shift)", "/practicebot spawn|list|target|remove|clear|stats|learning", "/kit, /kit edit|save|load|delete|list",
 				"/ping set|off|get", "/battlefield new|join|leave|modify|del|list", "", "ℹ 클릭: 채팅에 사용법"),
 				(pl, b, s) -> help(pl));
+			page.close();
+		});
+	}
+
+	private static ItemStack noPerm(String what) {
+		return icon(Items.BARRIER, what, ChatFormatting.DARK_GRAY, "권한이 없습니다", "OP에게 받을 수 있습니다 (/pkperm)");
+	}
+
+	// ------------------------------------------------------------------ permissions (2.6.2)
+
+	/**
+	 * Who may use the bots, the kits and the ping: the three features on top (the chosen one glows), who may by
+	 * default (only ops, or everybody), and the players: click a head to give or take the feature.
+	 */
+	static void openPerms(ServerPlayer p, Perms.Feature chosen) {
+		if (!Perms.isManager(p)) return;
+		open(p, "권한: " + chosen.label, 6, page -> {
+			Perms.Feature[] fs = Perms.Feature.values();
+			net.minecraft.world.item.Item[] icons = {Items.ARMOR_STAND, Items.DIAMOND_SWORD, Items.CLOCK};
+			for (int i = 0; i < fs.length; i++) {
+				Perms.Feature f = fs[i];
+				boolean on = f == chosen;
+				page.put(11 + i * 2, glow(icon(icons[i], f.label, on ? ChatFormatting.GREEN : ChatFormatting.AQUA,
+					"/" + (f == Perms.Feature.BOT ? "practicebot" : f.id), Perms.everyone(f) ? "모두 사용 가능" : "OP + 허용한 " + Perms.grantedList(f).size() + "명",
+					"", on ? "▶ 지금 보는 중" : "ℹ 클릭: 이 기능 보기"), on), (pl, b, s) -> {
+					if (!on) later(() -> openPerms(pl, f));
+				});
+			}
+			boolean all = Perms.everyone(chosen);
+			page.put(22, icon(new ItemStack(item(all ? "lime_wool" : "orange_wool")), all ? "기본: 모두 사용 가능" : "기본: OP와 허용한 사람만",
+				all ? ChatFormatting.GREEN : ChatFormatting.GOLD, "/pkperm " + chosen.id + (all ? " everyone" : " ops"), "",
+				"ℹ 클릭: " + (all ? "OP와 허용한 사람만으로" : "모두 사용 가능으로")), (pl, b, s) -> {
+				Perms.setEveryone(server(pl), chosen, !Perms.everyone(chosen));
+				later(() -> openPerms(pl, chosen));
+			});
+			int[] slots = {28, 29, 30, 31, 32, 33, 34, 37, 38, 39, 40, 41, 42, 43};
+			MinecraftServer server = server(p);
+			Map<UUID, String> granted = Perms.grantedList(chosen);
+			List<UUID> ids = Perms.menuPlayers(server, chosen);
+			int n = 0;
+			for (UUID id : ids) {
+				if (n >= slots.length) break;
+				ServerPlayer o = server.getPlayerList().getPlayer(id);
+				String name = o != null ? o.getName().getString() : granted.getOrDefault(id, "?");
+				ItemStack h = head(o != null ? ResolvableProfile.createResolved(o.getGameProfile()) : ResolvableProfile.createUnresolved(name));
+				if (o != null && Perms.isManager(o)) {
+					page.put(slots[n++], icon(h, name, ChatFormatting.GOLD, "OP / 주인: 항상 사용 가능"), NONE);
+					continue;
+				}
+				boolean has = granted.containsKey(id);
+				String state = has ? "✔ 허용됨" : all ? "모두 사용 가능 (따로 허용 안 함)" : "✖ 허용 안 됨";
+				page.put(slots[n++], glow(icon(h, name, has ? ChatFormatting.GREEN : ChatFormatting.WHITE, state, o == null ? "(접속 안 함)" : "",
+					"", "ℹ 클릭: " + (has ? "허용 취소" : "허용")), has), (pl, b, s) -> {
+					Perms.setGranted(server(pl), chosen, id, name, !has);
+					ServerPlayer t = server(pl).getPlayerList().getPlayer(id);
+					if (t != null) t.sendSystemMessage(Component.translatable(has ? "perm.practicekit.lost" : "perm.practicekit.got",
+						Component.translatable("perm.practicekit.feature." + chosen.id)));
+					later(() -> openPerms(pl, chosen));
+				});
+			}
+			if (ids.size() > slots.length) page.put(44, icon(Items.PAPER, "+" + (ids.size() - slots.length) + "명 더", ChatFormatting.GRAY,
+				"/pkperm " + chosen.id + " grant|revoke <이름>"), NONE);
+			page.put(4, icon(Items.BOOK, "명령어", ChatFormatting.AQUA, "/pkperm (지금 설정 보기)", "/pkperm <bot|kit|ping> everyone|ops",
+				"/pkperm <bot|kit|ping> grant|revoke <이름>", "LuckPerms: practicekit.bot / .kit / .ping"), NONE);
+			page.back(() -> openMain(p));
 			page.close();
 		});
 	}
@@ -430,6 +500,7 @@ public final class PracticeMenu {
 			"§b/battlefield modify <이름> <판수> <승수> | customkit | level | map | seed | countdown <초> | bots <수> | kit | target <타겟>",
 			"§b/battlefield modify <이름> bot <번호> kit|level|persona|target <값>",
 			"§b/battlefield join <이름> [키트] | leave | del <이름> | list",
+			"§b/pkperm [bot|kit|ping] [everyone | ops | grant <이름> | revoke <이름>]§7 (OP: 누가 쓸지)",
 		};
 		for (String l : lines) p.sendSystemMessage(Component.literal(l));
 	}
@@ -1053,7 +1124,7 @@ public final class PracticeMenu {
 			page.put(10, icon(item("red_stained_glass_pane"), "-50ms", ChatFormatting.RED), (pl, b, s) -> st.ping = clamp(st.ping - 50, 0, 2000));
 			page.put(11, icon(item("pink_stained_glass_pane"), "-10ms", ChatFormatting.RED), (pl, b, s) -> st.ping = clamp(st.ping - 10, 0, 2000));
 			// 1.18: left-click the clock to type the number
-			page.put(13, icon(Items.CLOCK, "핑: " + st.ping + "ms", ChatFormatting.WHITE, "0~2000ms", "지금 적용된 값: " + FakeLag.pingMs + "ms", "",
+			page.put(13, icon(Items.CLOCK, "핑: " + st.ping + "ms", ChatFormatting.WHITE, "0~2000ms", "지금 적용된 값: " + FakeLag.get(p.getUUID())[0] + "ms", "",
 				"ℹ 좌클릭: 숫자 입력"), (pl, b, s) -> {
 				if (b == 0) later(() -> askNumber(pl, "핑 (ms)", st.ping, 0, 2000, v -> {
 					st.ping = v;
@@ -1064,7 +1135,7 @@ public final class PracticeMenu {
 			page.put(16, icon(item("green_stained_glass_pane"), "+50ms", ChatFormatting.GREEN), (pl, b, s) -> st.ping = clamp(st.ping + 50, 0, 2000));
 			page.put(19, icon(item("red_stained_glass_pane"), "-20ms", ChatFormatting.RED), (pl, b, s) -> st.jitter = clamp(st.jitter - 20, 0, 500));
 			page.put(20, icon(item("pink_stained_glass_pane"), "-5ms", ChatFormatting.RED), (pl, b, s) -> st.jitter = clamp(st.jitter - 5, 0, 500));
-			page.put(22, icon(Items.REPEATER, "흔들림: ±" + st.jitter + "ms", ChatFormatting.WHITE, "0~500ms", "지금 적용된 값: ±" + FakeLag.jitterMs + "ms", "",
+			page.put(22, icon(Items.REPEATER, "흔들림: ±" + st.jitter + "ms", ChatFormatting.WHITE, "0~500ms", "지금 적용된 값: ±" + FakeLag.get(p.getUUID())[1] + "ms", "",
 				"ℹ 좌클릭: 숫자 입력"), (pl, b, s) -> {
 				if (b == 0) later(() -> askNumber(pl, "흔들림 (ms)", st.jitter, 0, 500, v -> {
 					st.jitter = v;
@@ -1177,22 +1248,39 @@ public final class PracticeMenu {
 		};
 	}
 
+	/** 2.6.2: the arena this player waits in, as the menus see it (null: not in one). */
+	private static Battlefields.@org.jspecify.annotations.Nullable View lobbyView(ServerPlayer p) {
+		String name = Battlefields.joinedName(p.getUUID());
+		return name == null ? null : Battlefields.views().stream().filter(x -> x.name().equals(name)).findFirst().orElse(null);
+	}
+
+	/** 2.6.2: rebuilds the waiting room this player has open, if any (somebody joined, left or got ready). */
+	public static void refreshLobby(ServerPlayer p) {
+		if (p.containerMenu instanceof Page page && page.lobby && !page.locked) page.refresh();
+	}
+
 	/**
 	 * 2.6: the waiting room of the arena the player joined: who is waiting, "play now" (everybody waiting and the
 	 * bots start at once) and leaving. Until someone presses play, other players can still join.
 	 */
 	static void openLobby(ServerPlayer p) {
-		String name = Battlefields.joinedName(p.getUUID());
-		Battlefields.View v = name == null ? null : Battlefields.views().stream().filter(x -> x.name().equals(name)).findFirst().orElse(null);
-		if (v == null) {
+		Battlefields.View v0 = lobbyView(p);
+		if (v0 == null) {
 			openArenas(p);
 			return;
 		}
-		if (!v.phase().equals("WAITING")) {
+		if (!v0.phase().equals("WAITING")) {
 			p.closeContainer();
 			return;
 		}
-		open(p, "대기실: " + v.name(), 6, page -> {
+		open(p, "대기실: " + v0.name(), 6, page -> {
+			page.lobby = true;
+			// 2.6.2: read again on every refresh (others join, leave and get ready while this is open)
+			Battlefields.View v = lobbyView(p);
+			if (v == null || !v.phase().equals("WAITING")) {
+				page.locked = true;
+				return;
+			}
 			page.put(4, icon(KitMenus.kitItem(v.type()), v.name(), ChatFormatting.AQUA,
 				"키트: " + KitMenus.displayName(v.type()),
 				"상대: " + (v.withBots() ? v.opponentLabel() : "봇 없음 (플레이어끼리)"),
@@ -1205,23 +1293,36 @@ public final class PracticeMenu {
 				ServerPlayer o = server.getPlayerList().getPlayer(id);
 				String n = v.joinedNames().get(i);
 				ItemStack h = head(o != null ? ResolvableProfile.createResolved(o.getGameProfile()) : ResolvableProfile.createUnresolved(n));
+				String state = !v.needsReady() ? "대기 중" : v.isReady(id) ? "✔ 준비 완료" : "준비 안 함";
 				page.put(slots[i], icon(h, n, id.equals(p.getUUID()) ? ChatFormatting.GREEN : ChatFormatting.WHITE,
-					id.equals(v.owner()) ? "주인장" : "참가자", "대기 중"), NONE);
+					id.equals(v.owner()) ? "주인장" : "참가자", state), NONE);
 			}
-			boolean ready = v.withBots() || v.joined() >= 2;
-			List<String> lore = new ArrayList<>();
-			lore.add("기다리는 " + v.joined() + "명" + (v.withBots() ? "과 " + v.opponentLabel() : "") + "이(가) 바로 시작합니다");
-			lore.add("플레이어끼리도 싸우고, 마지막까지 남은 쪽이 라운드 승리");
-			if (!ready) lore.add("✖ 봇이 없는 대결장은 2명 이상 필요");
-			lore.add("");
-			lore.add("ℹ 클릭: 시작");
-			page.put(40, glow(icon(new ItemStack(item(ready ? "lime_concrete" : "gray_concrete")), "즉시 플레이", ready ? ChatFormatting.GREEN : ChatFormatting.GRAY, lore), ready),
-				(pl, b, s) -> {
-					if (!ready) return;
-					page.locked = true;
-					pl.closeContainer();
-					run(pl, "battlefield play");
-				});
+			if (v.needsReady()) {
+				// 2.6.2: others are waiting: everybody presses ready; the match starts when all are
+				boolean mine = v.isReady(p.getUUID());
+				List<String> rl = new ArrayList<>();
+				rl.add("준비 " + v.readyIds().size() + "/" + v.joined() + "명");
+				rl.add("모두 준비하면 " + (v.withBots() ? v.opponentLabel() + "과 함께 " : "") + "바로 시작합니다");
+				rl.add("");
+				rl.add(mine ? "ℹ 클릭: 준비 취소" : "ℹ 클릭: 준비");
+				page.put(40, glow(icon(new ItemStack(item(mine ? "green_concrete" : "lime_concrete")), mine ? "준비 완료 ✔" : "준비 (Ready)",
+					ChatFormatting.GREEN, rl), mine), (pl, b, s) -> run(pl, "battlefield ready"));
+			} else {
+				boolean ready = v.withBots() || v.joined() >= 2;
+				List<String> lore = new ArrayList<>();
+				lore.add("기다리는 " + v.joined() + "명" + (v.withBots() ? "과 " + v.opponentLabel() : "") + "이(가) 바로 시작합니다");
+				lore.add("플레이어끼리도 싸우고, 마지막까지 남은 쪽이 라운드 승리");
+				if (!ready) lore.add("✖ 봇이 없는 대결장은 2명 이상 필요");
+				lore.add("");
+				lore.add("ℹ 클릭: 시작");
+				page.put(40, glow(icon(new ItemStack(item(ready ? "lime_concrete" : "gray_concrete")), "즉시 플레이", ready ? ChatFormatting.GREEN : ChatFormatting.GRAY, lore), ready),
+					(pl, b, s) -> {
+						if (!ready) return;
+						page.locked = true;
+						pl.closeContainer();
+						run(pl, "battlefield play");
+					});
+			}
 			page.put(38, icon(Items.CLOCK, "새로고침", ChatFormatting.WHITE, "들어온 사람 다시 보기"), (pl, b, s) -> later(() -> openLobby(pl)));
 			// 2.6: the kit can still be changed while waiting
 			int me = v.joinedIds().indexOf(p.getUUID());

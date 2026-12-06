@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import kr.hoyeon.practicekit.Perms;
 import kr.hoyeon.practicekit.bot.Kits;
 import kr.hoyeon.practicekit.net.FakeLag;
 import net.minecraft.commands.CommandSourceStack;
@@ -26,7 +27,7 @@ public final class KitCommands {
 
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal("kit")
-			.requires(src -> src.getServer() != null && src.getServer().isSingleplayer())
+			.requires(src -> Perms.allowed(src, Perms.Feature.KIT)) // 2.6.2: ops and players given it (/pkperm)
 			// 1.15: /kit alone opens the MCPVP-style kit menu, /kit edit <kit> its layout editor
 			.executes(ctx -> {
 				KitMenus.openSelect(ctx.getSource().getPlayerOrException(), 0);
@@ -61,7 +62,7 @@ public final class KitCommands {
 			.then(Commands.literal("list").executes(KitCommands::list)));
 
 		dispatcher.register(Commands.literal("ping")
-			.requires(src -> src.getServer() != null && src.getServer().isSingleplayer())
+			.requires(src -> Perms.allowed(src, Perms.Feature.PING))
 			.then(Commands.literal("set")
 				.then(Commands.argument("ms", IntegerArgumentType.integer(0, 2000))
 					.executes(ctx -> setPing(ctx, IntegerArgumentType.getInteger(ctx, "ms"), 0))
@@ -69,8 +70,9 @@ public final class KitCommands {
 						.executes(ctx -> setPing(ctx, IntegerArgumentType.getInteger(ctx, "ms"), IntegerArgumentType.getInteger(ctx, "jitter"))))))
 			.then(Commands.literal("off").executes(ctx -> setPing(ctx, 0, 0)))
 			.then(Commands.literal("get").executes(ctx -> {
-				ctx.getSource().sendSuccess(() -> Component.translatable("command.practicekit.ping.get", FakeLag.pingMs, FakeLag.jitterMs), false);
-				return FakeLag.pingMs;
+				int[] st = FakeLag.get(ctx.getSource().getPlayerOrException().getUUID());
+				ctx.getSource().sendSuccess(() -> Component.translatable("command.practicekit.ping.get", st[0], st[1]), false);
+				return st[0];
 			})));
 	}
 
@@ -158,9 +160,9 @@ public final class KitCommands {
 		return names.size();
 	}
 
-	private static int setPing(CommandContext<CommandSourceStack> ctx, int ms, int jitter) {
-		FakeLag.pingMs = ms;
-		FakeLag.jitterMs = jitter;
+	/** 2.6.2: the player's own lag (others on LAN or the server are not slowed). */
+	private static int setPing(CommandContext<CommandSourceStack> ctx, int ms, int jitter) throws CommandSyntaxException {
+		FakeLag.set(ctx.getSource().getPlayerOrException(), ms, jitter);
 		ctx.getSource().sendSuccess(() -> ms == 0
 			? Component.translatable("command.practicekit.ping.off")
 			: Component.translatable("command.practicekit.ping.set", ms, jitter), false);
