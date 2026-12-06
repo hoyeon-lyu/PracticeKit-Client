@@ -218,7 +218,6 @@ public final class BotBrain {
 			episode.reset();
 		}
 		if (blasts(level, self, s)) return;
-		if (readPearl(level, self, s)) return;
 		if (dodgeCreeper(level, self, s)) return;
 		if (dodgeTnt(level, self, s)) return;
 		if (retaliate(level, self, s)) return;
@@ -238,6 +237,7 @@ public final class BotBrain {
 
 		double dist = self.distanceTo(target);
 		if (dist > s.followRange) {
+			if (readPearl(level, self, s)) return; // far off: a pearl after theirs still beats walking
 			chase(level, self, s);
 			return;
 		}
@@ -259,6 +259,9 @@ public final class BotBrain {
 			return;
 		}
 		if (heal(level, self, s, dist)) return;
+		// 2.6.2: their pearl comes last of the urgent things (after dodging, hitting back, liquids, healing), and only
+		// while they are out of reach: a player still in reach is hit, not left for where their pearl will land
+		if (dist > s.reach + 1.5 && readPearl(level, self, s)) return;
 		// worn Mending gear (armor first of all): bottles at the feet whenever it has a moment (1.12: mid-fight too,
 		// like players do - a few blocks of room is enough, and when the armor is nearly gone even less)
 		boolean closing = target.getKnownMovement().horizontalDistanceSqr() > 0.01
@@ -2847,6 +2850,9 @@ public final class BotBrain {
 	private int pearlRetryAt;
 	private ThrownEnderpearl theirPearl;
 	private int theirPearlReact;
+	/** 2.6.2: ticks spent on this pearl; done: arrived (or gave up) - no going back and forth round the spot. */
+	private int theirPearlTicks;
+	private boolean theirPearlDone;
 
 	/**
 	 * 2.3: their pearl in the air - where it comes down is worked out from its flight (gravity 0.03, drag 0.99,
@@ -2860,9 +2866,17 @@ public final class BotBrain {
 			for (ThrownEnderpearl p : level.getEntitiesOfClass(ThrownEnderpearl.class, self.getBoundingBox().inflate(48), p -> p.getOwner() == target)) {
 				theirPearl = p;
 				theirPearlReact = sampleReaction(s, self.getRandom());
+				theirPearlTicks = 0;
+				theirPearlDone = false;
 				break;
 			}
 			if (theirPearl == null) return false;
+		}
+		if (theirPearlDone) return false;
+		// 2.6.2: at most 3 seconds on one pearl (a long or stalled one is not followed for ever)
+		if (++theirPearlTicks > 60) {
+			theirPearlDone = true;
+			return false;
 		}
 		if (theirPearlReact > 0) {
 			theirPearlReact--;
@@ -2876,8 +2890,18 @@ public final class BotBrain {
 			theirPearlReact = -1; // counted once a pearl
 			stats.inc("pearl_read");
 		}
+		// 2.6.2: a short pearl (lands near where they are) is not worth leaving the fight for
+		if (land.distanceTo(target.position()) < 5) {
+			theirPearlDone = true;
+			return false;
+		}
 		double far = Math.sqrt(self.distanceToSqr(land.x, self.getY(), land.z));
-		if (far < 2.5) return false;
+		// 2.6.2: there (or close): done with this pearl. Before, it went back to the target here, saw the spot
+		// again and turned round - circling the landing spot like a fly
+		if (far < 3.5) {
+			theirPearlDone = true;
+			return false;
+		}
 		// a long way: a pearl after it (lands next to where they land)
 		if (far > 16 && s.usePearls && pearl(level, self, s, land, far, Supplies.Use.CONVENIENCE)) {
 			stats.inc("pearl_follow");
