@@ -114,6 +114,10 @@ final class InstrumentCommands {
 	}
 
 	private static int freeze(CommandContext<CommandSourceStack> ctx, boolean on) {
+		if (!on && Learner.evalModel) {
+			ctx.getSource().sendFailure(Component.literal("평가 모델을 쓰는 중에는 학습 고정을 끌 수 없습니다: 먼저 /practicebot eval model restore"));
+			return 0;
+		}
 		if (Learner.frozen != on) Instrument.freezeChanges++;
 		Learner.frozen = on;
 		return say(ctx, on ? "학습 고정 켜짐: 스탠스·발놀림 표와 관측 기록이 바뀌지 않습니다 (봇의 선택 방식은 그대로). 모델 " + modelHash().substring(0, 12)

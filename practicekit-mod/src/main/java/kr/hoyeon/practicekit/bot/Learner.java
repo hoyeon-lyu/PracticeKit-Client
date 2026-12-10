@@ -63,6 +63,20 @@ public final class Learner {
 	 * so two runs start from the same model. Off unless /practicebot instrument freeze on; never saved.
 	 */
 	public static volatile boolean frozen;
+	/**
+	 * 2.8.3, evaluation: while true the tables in memory are an evaluation model (zeroed or loaded from a snapshot),
+	 * never written to the world's files; /practicebot eval model restore reads the world's files back.
+	 */
+	static volatile boolean evalModel;
+	static String evalSource = "";
+
+	/**
+	 * 2.8.3: one value as saved and hashed: the shortest decimal that parses back to exactly this float, so a model
+	 * saved and loaded again has the same hash (before: saved with 4 decimals, hashed with 6).
+	 */
+	static String num(float v) {
+		return Float.toString(v);
+	}
 
 	private Learner() {
 	}
@@ -133,36 +147,76 @@ public final class Learner {
 		MoveLearner.load(server); // 1.13: the learned footwork lives next to the intents
 		Instrument.clearAll(); // 2.6.4: measurements belong to one world
 		frozen = false;
+		evalModel = false;
+		evalSource = "";
+		file = server.getWorldPath(LevelResource.ROOT).resolve("practicekit").resolve("learning.txt");
+		readFile();
+	}
+
+	/** The world's learning.txt into memory (tables, update counts, earlier versions' lines). */
+	private static void readFile() {
 		TABLES.clear();
 		UPDATES.clear();
 		LEGACY.clear();
 		dirty = false;
-		file = server.getWorldPath(LevelResource.ROOT).resolve("practicekit").resolve("learning.txt");
-		if (!Files.isRegularFile(file)) return;
+		if (file == null || !Files.isRegularFile(file)) return;
 		try {
-			for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-				String[] p = line.trim().split("\\s+");
-				if (p.length < 3 || p[0].startsWith("#")) continue;
-				String key = p[0];
-				if (!key.startsWith(NS)) {
-					LEGACY.add(line.trim()); // a stance table of an earlier version: kept as it is
-					continue;
-				}
-				int st = Integer.parseInt(p[1]);
-				if (st == -1) {
-					UPDATES.put(key, Integer.parseInt(p[2]));
-					continue;
-				}
-				if (st < 0 || st >= STATES || p.length < 2 + ACTIONS) continue;
-				float[] row = TABLES.computeIfAbsent(key, k -> new float[STATES][ACTIONS])[st];
-				for (int a = 0; a < ACTIONS; a++) row[a] = Float.parseFloat(p[2 + a]);
-			}
+			parse(Files.readAllLines(file, StandardCharsets.UTF_8), true);
 		} catch (IOException | RuntimeException e) {
 			TABLES.clear();
 		}
 	}
 
-	private static List<String> lines(String format) {
+	private static void parse(List<String> lines, boolean keepLegacy) {
+		for (String line : lines) {
+			String[] p = line.trim().split("\\s+");
+			if (p.length < 3 || p[0].startsWith("#")) continue;
+			String key = p[0];
+			if (!key.startsWith(NS)) {
+				if (keepLegacy) LEGACY.add(line.trim()); // a stance table of an earlier version: kept as it is
+				continue;
+			}
+			int st = Integer.parseInt(p[1]);
+			if (st == -1) {
+				UPDATES.put(key, Integer.parseInt(p[2]));
+				continue;
+			}
+			if (st < 0 || st >= STATES || p.length < 2 + ACTIONS) continue;
+			float[] row = TABLES.computeIfAbsent(key, k -> new float[STATES][ACTIONS])[st];
+			for (int a = 0; a < ACTIONS; a++) row[a] = Float.parseFloat(p[2 + a]);
+		}
+	}
+
+	// ------------------------------------------------------------------ evaluation models (2.8.3)
+
+	/** Initial values: every intent and footwork Q 0, own decisions 0 (the human prior stays). Frozen only. */
+	static synchronized void evalZero() {
+		evalModel = true;
+		evalSource = "zero";
+		TABLES.clear();
+		UPDATES.clear();
+		MoveLearner.evalZero();
+	}
+
+	/** The current tables of a model snapshot (earlier versions' lines in it are ignored). Frozen only. */
+	static synchronized void evalLoad(List<String> lines, String source) {
+		evalModel = true;
+		evalSource = source;
+		TABLES.clear();
+		UPDATES.clear();
+		parse(lines, false);
+		MoveLearner.evalLoad(lines);
+	}
+
+	/** Back to the world's own files. */
+	static synchronized void evalRestore(MinecraftServer server) {
+		evalModel = false;
+		evalSource = "";
+		readFile();
+		MoveLearner.load(server);
+	}
+
+	private static List<String> lines() {
 		List<String> lines = new ArrayList<>();
 		lines.add("# PracticeKit learned intents (" + NS + "style): key state " + String.join(" ", names())
 			+ " / key -1 updates; other keys: earlier versions' stance tables, kept unchanged");
@@ -173,7 +227,7 @@ public final class Learner {
 				for (float v : q[st]) any |= v != 0F;
 				if (!any) continue;
 				StringBuilder b = new StringBuilder(key).append(' ').append(st);
-				for (float v : q[st]) b.append(' ').append(String.format(Locale.ROOT, format, v));
+				for (float v : q[st]) b.append(' ').append(num(v));
 				lines.add(b.toString());
 			}
 		});
@@ -182,19 +236,23 @@ public final class Learner {
 	}
 
 	public static synchronized void save() {
+		if (evalModel) return; // 2.8.3: an evaluation model is never written over the world's
 		MoveLearner.save();
 		if (!dirty || file == null) return;
 		try {
 			Files.createDirectories(file.getParent());
-			Files.write(file, lines("%.4f"), StandardCharsets.UTF_8);
+			Files.write(file, lines(), StandardCharsets.UTF_8);
 			dirty = false;
 		} catch (IOException ignored) {
 		}
 	}
 
-	/** 2.6.4: the learned tables as they are in memory now, in the file's format (for model snapshots). */
+	/**
+	 * 2.6.4: the learned tables as they are in memory now, exactly as they would be saved (2.8.3: same lines, same
+	 * number format), for model snapshots and the model hash.
+	 */
 	public static synchronized List<String> modelLines() {
-		List<String> lines = lines("%.6f");
+		List<String> lines = lines();
 		lines.addAll(MoveLearner.modelLines());
 		return lines;
 	}

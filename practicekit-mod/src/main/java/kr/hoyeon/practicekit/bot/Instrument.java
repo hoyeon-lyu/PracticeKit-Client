@@ -80,13 +80,18 @@ import java.util.UUID;
  * without an intent stage or with a violating final input; the export summarizes them per style (n, mean, median,
  * p90, p95, max: intent_option_duration). Footwork: move_pick_overwritten_ticks = a pick applied then changed by
  * later code (not executed); the "expired" end = 6 footwork-block ticks in a row with the pick not executed.</li>
+ * <li><b>Intent suspensions</b> (2.8.3, measurement only): within an intent option, every run of not-executed
+ * ticks after an executed one (another controller had the bot, melee without the intent stage, or a violating final
+ * input) is a suspension; when the intent executes again it is recorded as a resume: gap ticks, the state, reach and
+ * both sides' H at the last executed tick before and at the resuming tick, and the gap's ticks per exit path. An
+ * option ending inside a suspension records it as "unresumed" with its end reason.</li>
  * <li><b>Watch windows</b> (2.8.0): every HumanWatch window with each tick (hurtTime, radial and lateral speed, item
  * use, the bot's readiness at the watch and at the end of the tick, main-hand swap), exported as windows-*.jsonl;
  * swap ticks and readiness changes counted.</li>
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.8.2";
+	public static final String DEFINITIONS = "2.8.3";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -218,6 +223,42 @@ public final class Instrument {
 		float selfStart = Float.NaN, targetStart = Float.NaN, selfEnd = Float.NaN, targetEnd = Float.NaN;
 		final long[] exitTicks = new long[Exit.values().length];
 		long meleeNoStage, meleeViolates;
+		// intent only (2.8.3): suspensions - runs of not-executed ticks between executed ones - and what changed
+		boolean hadExec;
+		int lastExecState = -1, gapTicks, gapNoStage, gapViolates;
+		long lastExecTick;
+		double lastExecReach = Double.NaN;
+		float lastExecSelf = Float.NaN, lastExecTarget = Float.NaN;
+		final long[] gapExits = new long[Exit.values().length];
+		final JsonArray resumes = new JsonArray();
+		JsonObject unresumed;
+
+		/** A suspension and what the bot looked like when the intent stopped and when it ran again. */
+		JsonObject gap(int stateNow, double reachNow, float selfNow, float targetNow, long tick) {
+			JsonObject g = new JsonObject();
+			g.addProperty("suspended_at", lastExecTick);
+			g.addProperty("resumed_at", tick);
+			g.addProperty("gap_ticks", gapTicks);
+			g.addProperty("state_suspend", lastExecState);
+			g.addProperty("state_resume", stateNow < 0 ? null : stateNow);
+			g.addProperty("reach_suspend", num(lastExecReach));
+			g.addProperty("reach_resume", num(reachNow));
+			g.addProperty("hp_self_suspend", num(lastExecSelf));
+			g.addProperty("hp_target_suspend", num(lastExecTarget));
+			g.addProperty("hp_self_resume", num(selfNow));
+			g.addProperty("hp_target_resume", num(targetNow));
+			JsonObject ct = new JsonObject();
+			for (Exit e : Exit.values()) if (gapExits[e.ordinal()] > 0) ct.addProperty(e.name().toLowerCase(Locale.ROOT), gapExits[e.ordinal()]);
+			g.add("controller_ticks", ct);
+			g.addProperty("melee_no_intent_stage", gapNoStage);
+			g.addProperty("melee_final_violates", gapViolates);
+			return g;
+		}
+
+		void clearGap() {
+			gapTicks = gapNoStage = gapViolates = 0;
+			java.util.Arrays.fill(gapExits, 0);
+		}
 
 		Opt(String layer, UUID bot, long start, int state, int action, String target, String arena) {
 			this.layer = layer;
@@ -296,6 +337,9 @@ public final class Instrument {
 				o.add("controller_ticks", ct);
 				o.addProperty("melee_no_intent_stage", meleeNoStage);
 				o.addProperty("melee_final_violates", meleeViolates);
+				o.add("resumes", resumes);
+				o.addProperty("suspensions", resumes.size() + (unresumed != null ? 1 : 0));
+				if (unresumed != null) o.add("unresumed", unresumed);
 			}
 			o.addProperty("end_reason", reason == null ? "open" : reason);
 			o.addProperty("self_alive_end", selfAliveEnd);
@@ -704,10 +748,33 @@ public final class Instrument {
 			}
 			if (moveApplied) footExecuted = same(fz, postMoveF) && same(fx, postMoveS);
 			if (intentOpt != null) {
-				intentOpt.exitTicks[e.ordinal()]++;
+				Opt io = intentOpt;
+				io.exitTicks[e.ordinal()]++;
 				if (e == Exit.MELEE) {
-					if (!block) intentOpt.meleeNoStage++;
-					else if (!intentExecuted) intentOpt.meleeViolates++;
+					if (!block) io.meleeNoStage++;
+					else if (!intentExecuted) io.meleeViolates++;
+				}
+				// 2.8.3: suspensions of the intent (measurement only)
+				if (intentExecuted) {
+					boolean same = target != null && target.isAlive() && target.level() == selfEntity.level();
+					double reachNow = same ? BotBrain.reachTo(selfEntity, target) : Double.NaN;
+					int stateNow = same && selfEntity.isAlive() ? Learner.state(selfEntity, target, reachNow) : -1;
+					float selfNow = effective(selfEntity), targetNow = target == null ? Float.NaN : effective(target);
+					if (io.hadExec && io.gapTicks > 0) io.resumes.add(io.gap(stateNow, reachNow, selfNow, targetNow, gameTime));
+					io.hadExec = true;
+					io.lastExecState = stateNow;
+					io.lastExecReach = reachNow;
+					io.lastExecSelf = selfNow;
+					io.lastExecTarget = targetNow;
+					io.lastExecTick = gameTime;
+					io.clearGap();
+				} else if (io.hadExec) {
+					io.gapTicks++;
+					io.gapExits[e.ordinal()]++;
+					if (e == Exit.MELEE) {
+						if (!block) io.gapNoStage++;
+						else io.gapViolates++;
+					}
 				}
 			}
 			int slot = (int) (tickNo & 3);
@@ -801,6 +868,10 @@ public final class Instrument {
 		o.end = gameTime;
 		if (o.isIntent()) {
 			try {
+				if (o.hadExec && o.gapTicks > 0) {
+					o.unresumed = o.gap(-1, Double.NaN, Float.NaN, Float.NaN, gameTime);
+					o.unresumed.addProperty("ended_by", reason);
+				}
 				if (selfEntity != null) o.selfEnd = effective(selfEntity);
 				if (target != null) {
 					o.targetEnd = effective(target);

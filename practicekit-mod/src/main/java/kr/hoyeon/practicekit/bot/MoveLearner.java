@@ -337,7 +337,7 @@ public final class MoveLearner {
 		return new TreeMap<>(MIGRATED);
 	}
 
-	private static List<String> lines(String format) {
+	private static List<String> lines() {
 		List<String> lines = new ArrayList<>();
 		lines.add("# PracticeKit learned footwork (" + NS + "style, state = situation x 4 + intent): key q|p state "
 			+ String.join(" ", NAMES) + " / key n watched decided / key r samples turns still / key m carried over from footwork-v2 (once);"
@@ -362,7 +362,7 @@ public final class MoveLearner {
 					for (float v : t[st]) any |= v != 0F;
 					if (!any) continue;
 					StringBuilder b = new StringBuilder(key).append(' ').append(kind).append(' ').append(st);
-					for (float v : t[st]) b.append(' ').append(String.format(Locale.ROOT, format, v));
+					for (float v : t[st]) b.append(' ').append(Learner.num(v));
 					lines.add(b.toString());
 				}
 			}
@@ -372,10 +372,10 @@ public final class MoveLearner {
 	}
 
 	public static synchronized void save() {
-		if (!dirty || file == null) return;
+		if (Learner.evalModel || !dirty || file == null) return; // 2.8.3: never an evaluation model
 		try {
 			Files.createDirectories(file.getParent());
-			Files.write(file, lines("%.4f"), StandardCharsets.UTF_8);
+			Files.write(file, lines(), StandardCharsets.UTF_8);
 			dirty = false;
 		} catch (IOException ignored) {
 		}
@@ -383,7 +383,42 @@ public final class MoveLearner {
 
 	/** 2.6.4: the learned footwork as it is in memory now, in the file's format (for model snapshots). */
 	static synchronized List<String> modelLines() {
-		return lines("%.6f");
+		return lines();
+	}
+
+	/** 2.8.3, evaluation: footwork Q 0 and own decisions 0; the human prior, watched ticks and rhythm stay. */
+	static synchronized void evalZero() {
+		Q.clear();
+		for (long[] c : COUNTS.values()) c[1] = 0;
+	}
+
+	/** 2.8.3, evaluation: the current footwork tables of a model snapshot (q, p, n, r; other lines ignored). */
+	static synchronized void evalLoad(List<String> lines) {
+		Q.clear();
+		PRIOR.clear();
+		COUNTS.clear();
+		RHYTHM.clear();
+		for (String line : lines) {
+			String[] p = line.trim().split("\\s+");
+			if (p.length < 3 || p[0].startsWith("#") || !p[0].startsWith(NS)) continue;
+			String key = p[0];
+			switch (p[1]) {
+				case "m" -> {
+				}
+				case "r" -> {
+					if (p.length >= 5) RHYTHM.put(key, new long[]{Long.parseLong(p[2]), Long.parseLong(p[3]), Long.parseLong(p[4])});
+				}
+				case "n" -> COUNTS.put(key, new long[]{Long.parseLong(p[2]), p.length > 3 ? Long.parseLong(p[3]) : 0});
+				case "q", "p" -> {
+					int st = Integer.parseInt(p[2]);
+					if (st < 0 || st >= STATES || p.length < 3 + ACTIONS) break;
+					float[] row = (p[1].equals("q") ? Q : PRIOR).computeIfAbsent(key, k -> new float[STATES][ACTIONS])[st];
+					for (int a = 0; a < ACTIONS; a++) row[a] = Float.parseFloat(p[3 + a]);
+				}
+				default -> {
+				}
+			}
+		}
 	}
 
 	public static synchronized void reset(String style) {

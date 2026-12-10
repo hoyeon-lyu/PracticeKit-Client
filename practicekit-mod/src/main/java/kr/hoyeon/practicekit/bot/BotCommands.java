@@ -118,6 +118,7 @@ public final class BotCommands {
 					return list.size();
 				})))
 			.then(InstrumentCommands.node()) // 2.6.4: measurement counters (no effect on play)
+			.then(EvalRunner.node()) // 2.8.3: evaluation rounds and models (learning frozen only)
 			.then(Commands.literal("learning")
 				.then(Commands.literal("stats").executes(ctx -> {
 					List<String> lines = kr.hoyeon.practicekit.bot.Learner.stats();

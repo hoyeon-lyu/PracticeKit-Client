@@ -51,8 +51,10 @@ public final class PracticeKit implements ModInitializer {
 		// /ping belongs to one world: the next world (or server) starts without the simulated lag
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
 			kr.hoyeon.practicekit.net.FakeLag.clear();
+			kr.hoyeon.practicekit.bot.EvalRunner.clear();
 		});
 		net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server -> {
+			kr.hoyeon.practicekit.bot.EvalRunner.tick(server); // 2.8.3
 			if (server.getTickCount() % 1200 == 0) {
 				try {
 					kr.hoyeon.practicekit.bot.Learner.save();
