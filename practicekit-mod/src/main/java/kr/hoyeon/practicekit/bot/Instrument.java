@@ -47,18 +47,26 @@ import java.util.UUID;
  * <li><b>Realized</b>: on the next tick, the bot's own horizontal velocity along the line to the target (|v| above
  * 0.02 blocks/tick = toward or away, else neutral) against the expected radial direction, for the stance intent
  * and for the final input of every engaged tick. Ticks right after a hit taken (hurtTime &gt; 0, knockback) apart.</li>
- * <li><b>Reward per tick</b> r = (target health lost) - (own health lost), health + absorption, same target as the
- * tick before, no scaling (Learner scales by 0.5 and adds 10 for a kill; MoveLearner clamps a window to +-10).</li>
+ * <li><b>Reward</b> (2.6.6, the common SMDP reward agreed for both layers): H = max(0, health) + absorption;
+ * r = max(0, H_target before - H_target now) - max(0, H_self before - H_self now) over one measured interval; no kill
+ * or totem bonus (both counted as events), no scaling, no clamp. Intervals run from the start of one bot tick to the
+ * start of the next (begin): everything that happens after the bot's decision in tick T - its own swing, the bots
+ * that tick after it, the player's packets before T+1 - belongs to the option chosen in T, and is credited before
+ * tick T+1 can end that option. A target change or the bot's death settles the interval up to that moment first
+ * (to the options it ends). An interval whose target is not the one measured before is skipped and counted
+ * (no_baseline / target_changed); reward_total = sum over options + unassigned (checked at export).</li>
  * <li><b>Option</b> (SMDP record, one per decision of either layer): start/end game tick, state, action; active
  * ticks (stance: engaged ticks current; footwork: ticks its block ran), executed ticks (final input = the layer's
  * own), stalled = active - executed; rewards summed over all ticks open (wall), active ticks, executed ticks, and
  * executed ticks discounted gamma^(j/period) with j the executed tick's index (stance gamma 0.7 per 10, footwork 0.6
  * per 6); the reward the learner itself used and whether its update applied; end reason (decision, target_change,
- * target_dead, self_dead, disabled, open).</li>
+ * target_dead, self_dead, disabled, bot_removed, open); learnable (a footwork "coded" option is the coded baseline, not
+ * a learned action) and q_update_eligible (learnable with executed ticks); totem pops of the bot and its target
+ * while open; the arena at the start and the end.</li>
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.6.5";
+	public static final String DEFINITIONS = "2.6.6";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -78,11 +86,19 @@ public final class Instrument {
 		TICKS, WITH_TARGET, IN_RANGE, ENGAGED, TACTIC_DECLINED,
 		LEARN_DECISIONS, LEARN_UPDATE_ATTEMPTS, LEARN_UPDATES_APPLIED,
 		MOVE_DECISIONS, MOVE_WARMUP, MOVE_NONE, MOVE_PICK, MOVE_ACTION_APPLIED_TICKS, MOVE_FORWARD_CHANGED, MOVE_SIDE_CHANGED,
-		MOVE_AGAINST_STANCE_RADIAL, MOVE_UPDATE_ATTEMPTS, MOVE_UPDATES_APPLIED, MOVE_UPDATE_AFTER_TARGET_CHANGE,
+		MOVE_AGAINST_STANCE_RADIAL, MOVE_UPDATE_ATTEMPTS, MOVE_UPDATES_APPLIED, MOVE_UPDATE_WITHOUT_OPEN_OPTION,
+		MOVE_UPDATE_AFTER_TARGET_CHANGE,
 		WATCH_ATTEMPTS, WATCH_SAMPLES, WATCH_REJECT_FROZEN, WATCH_REJECT_FAR, WATCH_REJECT_NO_DIRECTION,
 		WATCH_ATTEMPT_TICKS, WATCH_MULTI_ATTEMPT_TICKS,
 		REAL_INTENT_AGREE, REAL_INTENT_OPPOSITE, REAL_INTENT_NEUTRAL, REAL_INTENT_TANGENTIAL, REAL_INTENT_HURT,
-		REAL_FINAL_AGREE, REAL_FINAL_OPPOSITE, REAL_FINAL_NEUTRAL, REAL_FINAL_TANGENTIAL, REAL_FINAL_NO_INPUT, REAL_FINAL_HURT
+		REAL_FINAL_AGREE, REAL_FINAL_OPPOSITE, REAL_FINAL_NEUTRAL, REAL_FINAL_TANGENTIAL, REAL_FINAL_NO_INPUT, REAL_FINAL_HURT,
+		REWARD_INTERVALS, REWARD_INTERVALS_NO_BASELINE, REWARD_INTERVALS_TARGET_CHANGED,
+		TOTEM_POPS_SELF, TOTEM_POPS_TARGET, TARGET_DEATHS, SELF_DEATHS
+	}
+
+	/** Reward sums (JSON: lower case): every measured interval, and the part no open option took. */
+	public enum R {
+		TOTAL, UNASSIGNED_STANCE, UNASSIGNED_FOOTWORK
 	}
 
 	/** Per-stance counters (JSON: lower case). kept + by_move + later_after_move + later = block. */
@@ -97,6 +113,7 @@ public final class Instrument {
 	final long[] c = new long[C.values().length];
 	final long[][] st = new long[STANCES][S.values().length];
 	final long[] exits = new long[Exit.values().length];
+	final double[] rs = new double[R.values().length];
 
 	// ------------------------------------------------------------------ registries (static, one world)
 
@@ -111,6 +128,8 @@ public final class Instrument {
 	static String experimentId = newId();
 	static long experimentStart = System.currentTimeMillis(), experimentStartTick = -1;
 	static int freezeChanges;
+	static String modelAtStart;
+	static boolean frozenAtStart;
 
 	static final class Bot {
 		final UUID id;
@@ -118,6 +137,7 @@ public final class Instrument {
 		int level;
 		final Instrument ins;
 		Mannequin entity;
+		long lastTick;
 
 		Bot(UUID id, Instrument ins) {
 			this.id = id;
@@ -133,7 +153,9 @@ public final class Instrument {
 		long end = -1;
 		final int state, action;
 		final String target, arena;
+		String arenaEnd;
 		long active, executed, wallTicks;
+		int totemSelf, totemTarget;
 		double rWall, rActive, rExec, rExecDisc;
 		int execIndex;
 		Float learnerReward;
@@ -176,6 +198,12 @@ public final class Instrument {
 			o.addProperty("discount_steps", executed / (double) period);
 			if (learnerReward != null) o.addProperty("learner_reward", learnerReward);
 			if (updateApplied != null) o.addProperty("update_applied", updateApplied);
+			boolean learnable = layer.equals("stance") || action >= 0;
+			o.addProperty("learnable", learnable);
+			o.addProperty("q_update_eligible", learnable && executed > 0);
+			o.addProperty("totem_pops_self", totemSelf);
+			o.addProperty("totem_pops_target", totemTarget);
+			if (arenaEnd != null) o.addProperty("arena_end", arenaEnd);
 			o.addProperty("end_reason", reason == null ? "open" : reason);
 			o.addProperty("self_alive_end", selfAliveEnd);
 			o.addProperty("target_alive_end", targetAliveEnd);
@@ -199,9 +227,13 @@ public final class Instrument {
 	private int pendingIntent = NONE, pendingFinal = NONE;
 	private boolean pendingEngaged;
 	private LivingEntity pendingTarget;
-	// health for the per-tick reward
+	// the reward interval: what was measured at its start, and the last tick's control flags (2.6.6)
 	private LivingEntity hpTarget;
 	private float hpTargetLast, hpSelfLast;
+	private boolean hasBaseline, prevStanceActive, prevStanceExec, prevFootActive, prevFootExec;
+	private boolean footTargetChanged, deadCounted;
+	/** The bot's target as last seen (for events about it). */
+	private LivingEntity lastTarget;
 	// open options
 	private Opt stanceOpt, footOpt;
 	private boolean engagedThisTick;
@@ -211,9 +243,13 @@ public final class Instrument {
 	}
 
 	/** Start of BotBrain#tick. */
-	void begin(Mannequin selfEntity, BotSettings s, long gameTime) {
+	void begin(Mannequin selfEntity, BotSettings s, long gameTime, LivingEntity target) {
 		try {
 			if (experimentStartTick < 0) experimentStartTick = gameTime;
+			if (modelAtStart == null) {
+				modelAtStart = InstrumentCommands.modelHash();
+				frozenAtStart = Learner.frozen;
+			}
 			if (self == null) self = selfEntity.getUUID();
 			String k = s.kit == null ? "?" : s.kit, y = s.style == null ? "?" : s.style;
 			synchronized (KITS) {
@@ -237,6 +273,12 @@ public final class Instrument {
 			record.style = y;
 			record.level = s.level;
 			record.entity = selfEntity;
+			record.lastTick = gameTime;
+			// the interval since the last tick's start: to the options still open, by what controlled the bot then
+			settle(selfEntity, target, true, prevStanceActive, prevStanceExec, prevFootActive, prevFootExec);
+			prevStanceActive = prevStanceExec = prevFootActive = prevFootExec = false;
+			lastTarget = target;
+			if (selfEntity.isAlive()) deadCounted = false;
 			exit = null;
 			block = moveApplied = footBlock = intent = engagedThisTick = false;
 			watchAttempts = 0;
@@ -264,6 +306,46 @@ public final class Instrument {
 		} catch (RuntimeException ignored) {
 			// measurement must never stop a bot
 		}
+	}
+
+	private static float effective(LivingEntity e) {
+		return Math.max(0F, e.getHealth()) + e.getAbsorptionAmount();
+	}
+
+	/**
+	 * Measures the interval since the last measurement and credits it to the open options (by the given control
+	 * flags), then starts the next interval. wholeTick: this closes a whole tick (counts toward wall ticks).
+	 */
+	private void settle(Mannequin selfEntity, LivingEntity target, boolean wholeTick, boolean sAct, boolean sExe, boolean fAct, boolean fExe) {
+		if (stanceOpt != null && wholeTick) stanceOpt.wallTicks++;
+		if (footOpt != null && wholeTick) footOpt.wallTicks++;
+		if (target != null) {
+			if (!hasBaseline) add(C.REWARD_INTERVALS_NO_BASELINE);
+			else if (target != hpTarget) add(C.REWARD_INTERVALS_TARGET_CHANGED);
+			else {
+				double r = Math.max(0F, hpTargetLast - effective(target)) - Math.max(0F, hpSelfLast - effective(selfEntity));
+				add(C.REWARD_INTERVALS);
+				addR(R.TOTAL, r);
+				if (stanceOpt != null) credit(stanceOpt, r, sAct, sExe, 0.7, 10);
+				else addR(R.UNASSIGNED_STANCE, r);
+				if (footOpt != null) credit(footOpt, r, fAct, fExe, 0.6, 6);
+				else addR(R.UNASSIGNED_FOOTWORK, r);
+			}
+		}
+		rebaseline(selfEntity, target);
+	}
+
+	private void rebaseline(Mannequin selfEntity, LivingEntity target) {
+		hasBaseline = true;
+		hpTarget = target;
+		hpTargetLast = target == null ? 0F : effective(target);
+		hpSelfLast = effective(selfEntity);
+	}
+
+	private void addR(R k, double v) {
+		rs[k.ordinal()] += v;
+		if (kitAgg != null) kitAgg.rs[k.ordinal()] += v;
+		if (styleAgg != null) styleAgg.rs[k.ordinal()] += v;
 	}
 
 	/** Sign of the bot's own horizontal velocity along the line to the target: 1 toward, -1 away, 0 neither. */
@@ -319,11 +401,21 @@ public final class Instrument {
 	}
 
 	/** The target is about to change (BotBrain sets the new one right after): open options end here. */
-	void targetChange(LivingEntity old, long gameTime, Mannequin selfEntity) {
-		String reason = old != null && !old.isAlive() ? "target_dead" : "target_change";
-		close(stanceOpt, reason, gameTime, selfEntity, old);
-		close(footOpt, reason, gameTime, selfEntity, old);
-		stanceOpt = footOpt = null;
+	void targetChange(LivingEntity old, LivingEntity next, long gameTime, Mannequin selfEntity) {
+		try {
+			// the part of this tick before the change belongs to the options it ends (nothing controlled the bot yet)
+			settle(selfEntity, old, false, false, false, false, false);
+			boolean dead = old != null && !old.isAlive();
+			if (dead) add(C.TARGET_DEATHS);
+			String reason = dead ? "target_dead" : "target_change";
+			close(stanceOpt, reason, gameTime, selfEntity, old);
+			close(footOpt, reason, gameTime, selfEntity, old);
+			stanceOpt = footOpt = null;
+			footTargetChanged = true;
+			lastTarget = next;
+			rebaseline(selfEntity, next); // the next interval measures the new target from here
+		} catch (RuntimeException ignored) {
+		}
 	}
 
 	void learnUpdate(float reward, boolean applied) {
@@ -368,7 +460,8 @@ public final class Instrument {
 	void moveUpdate(float reward, boolean applied) {
 		add(C.MOVE_UPDATE_ATTEMPTS);
 		if (applied) add(C.MOVE_UPDATES_APPLIED);
-		if (footOpt == null) add(C.MOVE_UPDATE_AFTER_TARGET_CHANGE);
+		if (footTargetChanged) add(C.MOVE_UPDATE_AFTER_TARGET_CHANGE);
+		if (footOpt == null) add(C.MOVE_UPDATE_WITHOUT_OPEN_OPTION);
 		else {
 			footOpt.learnerReward = reward;
 			footOpt.updateApplied = applied;
@@ -379,6 +472,7 @@ public final class Instrument {
 	void moveDecision(float confidence, int action, int state, long gameTime, Mannequin selfEntity, LivingEntity target) {
 		add(C.MOVE_DECISIONS);
 		add(confidence <= 0F ? C.MOVE_WARMUP : action < 0 ? C.MOVE_NONE : C.MOVE_PICK);
+		footTargetChanged = false;
 		close(footOpt, "decision", gameTime, selfEntity, target);
 		footOpt = new Opt("footwork", self, gameTime, state, action, target == null ? "-" : target.getStringUUID(), arena());
 	}
@@ -454,35 +548,63 @@ public final class Instrument {
 				pendingFinal = finalDir;
 			}
 			pendingTarget = target;
-			// reward of this tick (same target as the tick before), added to the open options
-			if (target != null) {
-				float th = Math.max(0F, target.getHealth()) + target.getAbsorptionAmount();
-				float sh = Math.max(0F, selfEntity.getHealth()) + selfEntity.getAbsorptionAmount();
-				if (target == hpTarget) {
-					double r = Math.max(0F, hpTargetLast - th) - Math.max(0F, hpSelfLast - sh);
-					credit(stanceOpt, r, engagedThisTick && stanceOpt != null, stanceExecuted, 0.7, 10);
-					credit(footOpt, r, footBlock, footExecuted, 0.6, 6);
-				}
-				hpTarget = target;
-				hpTargetLast = th;
-				hpSelfLast = sh;
-			}
-			if (stanceOpt != null) stanceOpt.wallTicks++;
-			if (footOpt != null) footOpt.wallTicks++;
-			if (!selfEntity.isAlive()) {
-				close(stanceOpt, "self_dead", gameTime, selfEntity, target);
-				close(footOpt, "self_dead", gameTime, selfEntity, target);
-				stanceOpt = footOpt = null;
-			}
+			lastTarget = target;
+			// what controlled the bot this tick: the interval it starts is credited by these at the next begin()
+			prevStanceActive = engagedThisTick && stanceOpt != null;
+			prevStanceExec = stanceExecuted;
+			prevFootActive = footBlock;
+			prevFootExec = footExecuted;
+			if (!selfEntity.isAlive()) died(selfEntity, target, gameTime);
 		} catch (RuntimeException ignored) {
 		}
 	}
 
-	/** The bot is switched off: open options end. */
+	/** The bot does not fight this tick: dead (self_dead) or switched off (disabled). Open options end. */
 	void disabled(Mannequin selfEntity, LivingEntity target, long gameTime) {
-		close(stanceOpt, "disabled", gameTime, selfEntity, target);
-		close(footOpt, "disabled", gameTime, selfEntity, target);
+		try {
+			if (!selfEntity.isAlive()) {
+				died(selfEntity, target, gameTime);
+				return;
+			}
+			if (stanceOpt == null && footOpt == null) return;
+			settle(selfEntity, target, false, false, false, false, false);
+			close(stanceOpt, "disabled", gameTime, selfEntity, target);
+			close(footOpt, "disabled", gameTime, selfEntity, target);
+			stanceOpt = footOpt = null;
+		} catch (RuntimeException ignored) {
+		}
+	}
+
+	private void died(Mannequin selfEntity, LivingEntity target, long gameTime) {
+		if (!deadCounted) {
+			deadCounted = true;
+			add(C.SELF_DEATHS);
+		}
+		if (stanceOpt == null && footOpt == null) return;
+		settle(selfEntity, target, false, prevStanceActive, prevStanceExec, prevFootActive, prevFootExec);
+		prevStanceActive = prevStanceExec = prevFootActive = prevFootExec = false;
+		close(stanceOpt, "self_dead", gameTime, selfEntity, target);
+		close(footOpt, "self_dead", gameTime, selfEntity, target);
 		stanceOpt = footOpt = null;
+	}
+
+	/** 2.6.6: a totem was used (LivingEntity#checkTotemDeathProtection returned true). Counted, never rewarded. */
+	public static void totemPopped(LivingEntity e) {
+		try {
+			for (Bot b : bots()) {
+				Instrument i = b.ins;
+				if (b.id.equals(e.getUUID())) {
+					i.add(C.TOTEM_POPS_SELF);
+					if (i.stanceOpt != null) i.stanceOpt.totemSelf++;
+					if (i.footOpt != null) i.footOpt.totemSelf++;
+				} else if (i.lastTarget == e) {
+					i.add(C.TOTEM_POPS_TARGET);
+					if (i.stanceOpt != null) i.stanceOpt.totemTarget++;
+					if (i.footOpt != null) i.footOpt.totemTarget++;
+				}
+			}
+		} catch (RuntimeException ignored) {
+		}
 	}
 
 	private static void credit(Opt o, double r, boolean active, boolean executed, double gamma, int period) {
@@ -503,6 +625,7 @@ public final class Instrument {
 		o.reason = reason;
 		o.selfAliveEnd = selfEntity == null || selfEntity.isAlive();
 		o.targetAliveEnd = target == null || target.isAlive();
+		o.arenaEnd = arena();
 		synchronized (OPTIONS) {
 			OPTIONS.addLast(o);
 			while (OPTIONS.size() > OPTION_CAP) {
@@ -526,19 +649,31 @@ public final class Instrument {
 	void reset() {
 		java.util.Arrays.fill(c, 0);
 		java.util.Arrays.fill(exits, 0);
+		java.util.Arrays.fill(rs, 0);
 		for (long[] r : st) java.util.Arrays.fill(r, 0);
 	}
 
+	/** 2.6.6: nothing measured before a reset reaches the next experiment (intervals, flags, pending checks). */
+	private void resetBot() {
+		reset();
+		stanceOpt = footOpt = null;
+		hasBaseline = false;
+		hpTarget = null;
+		hpTargetLast = hpSelfLast = 0F;
+		prevStanceActive = prevStanceExec = prevFootActive = prevFootExec = false;
+		footTargetChanged = false;
+		pendingIntent = pendingFinal = NONE;
+		pendingEngaged = false;
+		pendingTarget = null;
+	}
+
 	/** A new experiment: every counter to zero in place (bots keep their objects), options and gone bots dropped. */
-	static void resetAll(String id) {
+	static void resetAll(String id, String modelNow) {
 		synchronized (KITS) {
 			for (Instrument i : KITS.values()) i.reset();
 			for (Instrument i : STYLES.values()) i.reset();
 			BOTS.values().removeIf(b -> b.entity == null || !b.entity.isAlive() || b.entity.isRemoved());
-			for (Bot b : BOTS.values()) {
-				b.ins.reset();
-				b.ins.stanceOpt = b.ins.footOpt = null;
-			}
+			for (Bot b : BOTS.values()) b.ins.resetBot();
 		}
 		synchronized (OPTIONS) {
 			OPTIONS.clear();
@@ -548,6 +683,8 @@ public final class Instrument {
 		experimentStart = System.currentTimeMillis();
 		experimentStartTick = -1;
 		freezeChanges = 0;
+		modelAtStart = modelNow;
+		frozenAtStart = Learner.frozen;
 	}
 
 	/** A new world: everything starts empty (its bots are new brains and register again). */
@@ -565,6 +702,7 @@ public final class Instrument {
 		experimentStart = System.currentTimeMillis();
 		experimentStartTick = -1;
 		freezeChanges = 0;
+		modelAtStart = null; // measured at the first bot tick, once the world's tables are loaded
 	}
 
 	static Map<String, Instrument> kits() {
@@ -592,8 +730,15 @@ public final class Instrument {
 			out = new ArrayList<>(OPTIONS);
 		}
 		for (Bot b : bots()) {
-			if (b.ins.stanceOpt != null) out.add(b.ins.stanceOpt);
-			if (b.ins.footOpt != null) out.add(b.ins.footOpt);
+			boolean gone = b.entity == null || b.entity.isRemoved();
+			for (Opt o : new Opt[]{b.ins.stanceOpt, b.ins.footOpt}) {
+				if (o == null) continue;
+				if (gone && o.reason == null) {
+					o.reason = "bot_removed"; // left the world without dying here (a round over, /practicebot clear)
+					o.end = b.lastTick;
+				}
+				out.add(o);
+			}
 		}
 		return out;
 	}
@@ -651,7 +796,8 @@ public final class Instrument {
 			.append(get(C.MOVE_ACTION_APPLIED_TICKS)).append(" · 전진 변경 ").append(get(C.MOVE_FORWARD_CHANGED))
 			.append(" · 스탠스와 반경 반대 ").append(get(C.MOVE_AGAINST_STANCE_RADIAL))
 			.append(" · 갱신 ").append(get(C.MOVE_UPDATES_APPLIED)).append("/").append(get(C.MOVE_UPDATE_ATTEMPTS))
-			.append(" (타겟 변경 뒤 ").append(get(C.MOVE_UPDATE_AFTER_TARGET_CHANGE)).append(")");
+			.append(" (열린 옵션 없이 ").append(get(C.MOVE_UPDATE_WITHOUT_OPEN_OPTION)).append(", 타겟 변경 뒤 ")
+			.append(get(C.MOVE_UPDATE_AFTER_TARGET_CHANGE)).append(")");
 		b.append("\n   관측: 시도 ").append(get(C.WATCH_ATTEMPTS)).append(" · 표본 ").append(get(C.WATCH_SAMPLES))
 			.append(" · 거절(고정 ").append(get(C.WATCH_REJECT_FROZEN)).append(", 거리 ").append(get(C.WATCH_REJECT_FAR))
 			.append(", 방향 ").append(get(C.WATCH_REJECT_NO_DIRECTION)).append(") · 스탠스 갱신 ")
@@ -662,6 +808,10 @@ public final class Instrument {
 			.append(" · 반대 ").append(get(C.REAL_FINAL_OPPOSITE)).append(" · 중립 ").append(get(C.REAL_FINAL_NEUTRAL))
 			.append(" · 접선 ").append(get(C.REAL_FINAL_TANGENTIAL)).append(" · 입력 없음 ").append(get(C.REAL_FINAL_NO_INPUT))
 			.append(" · 넉백 ").append(get(C.REAL_FINAL_HURT));
+		b.append(String.format(Locale.ROOT, "\n   보상 구간 %d (기준 없음 %d, 타겟 바뀜 %d) · 합 %.1f (옵션 없음: 스탠스 %.1f, 발놀림 %.1f) · 토템 자신 %d/타겟 %d · 처치 %d · 사망 %d",
+			get(C.REWARD_INTERVALS), get(C.REWARD_INTERVALS_NO_BASELINE), get(C.REWARD_INTERVALS_TARGET_CHANGED), rs[R.TOTAL.ordinal()],
+			rs[R.UNASSIGNED_STANCE.ordinal()], rs[R.UNASSIGNED_FOOTWORK.ordinal()], get(C.TOTEM_POPS_SELF), get(C.TOTEM_POPS_TARGET),
+			get(C.TARGET_DEATHS), get(C.SELF_DEATHS)));
 		return b.toString();
 	}
 
@@ -698,6 +848,9 @@ public final class Instrument {
 			ss.add(a.name(), r);
 		}
 		o.add("stances", ss);
+		JsonObject rw = new JsonObject();
+		for (R k : R.values()) rw.addProperty(k.name().toLowerCase(Locale.ROOT), rs[k.ordinal()]);
+		o.add("reward", rw);
 		o.addProperty("consistent", consistent());
 		return o;
 	}

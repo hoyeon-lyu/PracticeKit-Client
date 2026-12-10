@@ -109,7 +109,7 @@ final class InstrumentCommands {
 	}
 
 	private static int reset(CommandContext<CommandSourceStack> ctx, String id) {
-		Instrument.resetAll(id.replaceAll("[^A-Za-z0-9_.-]", ""));
+		Instrument.resetAll(id.replaceAll("[^A-Za-z0-9_.-]", ""), modelHash());
 		return say(ctx, "계측을 초기화했습니다. 새 실험: " + Instrument.experimentId + " (모델 " + modelHash().substring(0, 12) + ")");
 	}
 
@@ -208,7 +208,7 @@ final class InstrumentCommands {
 		long now = server.overworld().getGameTime();
 		String stamp = stamp(tag);
 		JsonObject root = new JsonObject();
-		root.addProperty("format", "practicekit-instrument-2");
+		root.addProperty("format", "practicekit-instrument-2"); // 2.6.6: same layout, fields added
 		root.addProperty("definitions", Instrument.DEFINITIONS);
 		JsonObject exp = new JsonObject();
 		exp.addProperty("id", Instrument.experimentId);
@@ -217,14 +217,35 @@ final class InstrumentCommands {
 		exp.addProperty("end_time", java.time.Instant.now().toString());
 		exp.addProperty("start_game_tick", Instrument.experimentStartTick);
 		exp.addProperty("end_game_tick", now);
+		exp.addProperty("learning_frozen_at_start", Instrument.frozenAtStart);
+		exp.addProperty("model_sha256_at_start", Instrument.modelAtStart);
 		exp.addProperty("learning_frozen_at_end", Learner.frozen);
 		exp.addProperty("freeze_changes_during", Instrument.freezeChanges);
 		exp.addProperty("model_sha256_at_end", modelHash());
 		root.add("experiment", exp);
 		root.add("build", build());
+		List<Instrument.Opt> options = Instrument.options();
 		JsonArray bots = new JsonArray();
 		for (Instrument.Bot b : Instrument.bots()) {
 			JsonObject o = b.ins.toJson();
+			// 2.6.6: every measured interval went to exactly one option per layer or to "unassigned"
+			double stanceSum = 0, footSum = 0;
+			for (Instrument.Opt op : options) {
+				if (!op.bot.equals(b.id)) continue;
+				if (op.layer.equals("stance")) stanceSum += op.rWall;
+				else footSum += op.rWall;
+			}
+			double total = b.ins.rs[Instrument.R.TOTAL.ordinal()];
+			JsonObject check = new JsonObject();
+			check.addProperty("total", total);
+			check.addProperty("stance_options", stanceSum);
+			check.addProperty("stance_unassigned", b.ins.rs[Instrument.R.UNASSIGNED_STANCE.ordinal()]);
+			check.addProperty("stance_diff", total - stanceSum - b.ins.rs[Instrument.R.UNASSIGNED_STANCE.ordinal()]);
+			check.addProperty("footwork_options", footSum);
+			check.addProperty("footwork_unassigned", b.ins.rs[Instrument.R.UNASSIGNED_FOOTWORK.ordinal()]);
+			check.addProperty("footwork_diff", total - footSum - b.ins.rs[Instrument.R.UNASSIGNED_FOOTWORK.ordinal()]);
+			check.addProperty("options_dropped", Instrument.optionsDropped());
+			o.add("reward_check", check);
 			o.addProperty("name", b.name);
 			o.addProperty("uuid", b.id.toString());
 			boolean alive = b.entity != null && b.entity.isAlive() && !b.entity.isRemoved();
@@ -253,7 +274,6 @@ final class InstrumentCommands {
 		JsonObject styles = new JsonObject();
 		Instrument.styles().forEach((k, ins) -> styles.add(k, ins.toJson()));
 		root.add("styles", styles);
-		List<Instrument.Opt> options = Instrument.options();
 		JsonObject opt = new JsonObject();
 		opt.addProperty("file", "options-" + stamp + ".jsonl");
 		opt.addProperty("count", options.size());

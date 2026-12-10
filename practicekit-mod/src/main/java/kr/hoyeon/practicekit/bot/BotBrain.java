@@ -115,7 +115,7 @@ public final class BotBrain {
 	public final Instrument ins = new Instrument();
 
 	public void tick(Mannequin self, BotSettings s) {
-		ins.begin(self, s, self.level().getGameTime());
+		ins.begin(self, s, self.level().getGameTime(), target);
 		if (combatPrev) {
 			float ys = Mth.wrapDegrees(self.getYRot() - prevYaw) * 20F, ps = (self.getXRot() - prevPitch) * 20F;
 			stats.yaw(ys);
@@ -226,7 +226,7 @@ public final class BotBrain {
 		// 1.18: whom to fight comes from the bot's target spec (BotTargets); "most/least" picks are looked at again once a second
 		LivingEntity found = BotTargets.choose(level, self, s, target, self.tickCount % 20 == 0);
 		if (found != target) {
-			ins.targetChange(target, level.getGameTime(), self);
+			ins.targetChange(target, found, level.getGameTime(), self);
 			target = found;
 			reactionLeft = sampleReaction(s, self.getRandom());
 			walker.reset();

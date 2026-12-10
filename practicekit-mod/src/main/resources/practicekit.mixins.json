@@ -9,7 +9,8 @@
 		"LevelChunkMixin",
 		"EnderDragonFightMixin",
 		"ExperienceOrbAccessor",
-		"BlocksAttacksMixin"
+		"BlocksAttacksMixin",
+		"LivingEntityTotemMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1
