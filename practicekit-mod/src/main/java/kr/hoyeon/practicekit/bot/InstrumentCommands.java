@@ -208,7 +208,7 @@ final class InstrumentCommands {
 		long now = server.overworld().getGameTime();
 		String stamp = stamp(tag);
 		JsonObject root = new JsonObject();
-		root.addProperty("format", "practicekit-instrument-2"); // 2.6.6: same layout, fields added
+		root.addProperty("format", "practicekit-instrument-3"); // 2.7.0: "stances" became "intents", layer "intent"
 		root.addProperty("definitions", Instrument.DEFINITIONS);
 		JsonObject exp = new JsonObject();
 		exp.addProperty("id", Instrument.experimentId);
@@ -229,18 +229,20 @@ final class InstrumentCommands {
 		for (Instrument.Bot b : Instrument.bots()) {
 			JsonObject o = b.ins.toJson();
 			// 2.6.6: every measured interval went to exactly one option per layer or to "unassigned"
-			double stanceSum = 0, footSum = 0;
+			double intentSum = 0, footSum = 0;
 			for (Instrument.Opt op : options) {
 				if (!op.bot.equals(b.id)) continue;
-				if (op.layer.equals("stance")) stanceSum += op.rWall;
+				if (op.isIntent()) intentSum += op.rWall;
 				else footSum += op.rWall;
 			}
 			double total = b.ins.rs[Instrument.R.TOTAL.ordinal()];
 			JsonObject check = new JsonObject();
+			// 2.7.0: only complete when no option was dropped (the cap); otherwise the sums miss the dropped ones
+			check.addProperty("complete", Instrument.optionsDropped() == 0);
 			check.addProperty("total", total);
-			check.addProperty("stance_options", stanceSum);
-			check.addProperty("stance_unassigned", b.ins.rs[Instrument.R.UNASSIGNED_STANCE.ordinal()]);
-			check.addProperty("stance_diff", total - stanceSum - b.ins.rs[Instrument.R.UNASSIGNED_STANCE.ordinal()]);
+			check.addProperty("intent_options", intentSum);
+			check.addProperty("intent_unassigned", b.ins.rs[Instrument.R.UNASSIGNED_INTENT.ordinal()]);
+			check.addProperty("intent_diff", total - intentSum - b.ins.rs[Instrument.R.UNASSIGNED_INTENT.ordinal()]);
 			check.addProperty("footwork_options", footSum);
 			check.addProperty("footwork_unassigned", b.ins.rs[Instrument.R.UNASSIGNED_FOOTWORK.ordinal()]);
 			check.addProperty("footwork_diff", total - footSum - b.ins.rs[Instrument.R.UNASSIGNED_FOOTWORK.ordinal()]);

@@ -3,7 +3,6 @@ package kr.hoyeon.practicekit.bot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.decoration.Mannequin;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.IOException;
@@ -14,35 +13,50 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.SplittableRandom;
 import java.util.TreeMap;
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * The learned part of the bot. Mechanics (aiming, crits, crystals, pots...) are coded; what they can't decide
- * well is *which stance to fight in* against this particular player, which depends on how that player plays.
- * That choice is learned online with tabular Q-learning:
+ * well is how to hold the distance against this particular player, which depends on how that player plays.
+ * <p>
+ * 2.7.0: the Learner picks an <b>intent</b> - a rule about the radial direction (toward / away from the target) the
+ * close-range footwork may take - and MoveLearner picks the footwork inside it (see IntentMask for the rules):
  * <ul>
- * <li>state: distance band x own health x target health x target's swing charged x target blocking (180 states)</li>
- * <li>actions: the stances below, re-chosen every half second</li>
- * <li>reward: damage dealt minus damage taken over that half second, +10 for a kill or totem pop</li>
+ * <li>CLOSE: never back off (it does not force going in);</li>
+ * <li>HOLD_EDGE: wait at the edge of reach while the own swing is not ready, don't drift out of the fight;</li>
+ * <li>OPEN: don't go in while the own swing is not ready (going in is allowed once it is);</li>
+ * <li>MECH: no rule (the coded footwork, the baseline).</li>
  * </ul>
- * One table per fighting style, shared by all bots of that style and saved in the world
- * (practicekit/learning.txt), so bots keep getting better against the player across sessions.
+ * Learned online with tabular Q-learning, unchanged from the stances so far (this version only changes what is
+ * learned, not how): state = distance band x own health x target health x target's swing charged x target blocking
+ * (180 states), a decision every half second of fighting, reward = damage dealt minus damage taken over it (x0.5),
+ * +10 for a kill. Ties between the best values are broken uniformly at random, and every random number comes from
+ * the policy's own generator (PolicyRng), not Minecraft's.
+ * <p>
+ * One table per fighting style, shared by all bots of that style, saved in the world (practicekit/learning.txt) under
+ * the key "intent-v1:&lt;style&gt;". The stance tables of earlier versions stay in the file as they were (kept, not
+ * used, not carried over to the intents).
  */
 public final class Learner {
-	public enum Stance { MECH, PRESS, SPACE, CIRCLE, BAIT }
+	public enum Intent { CLOSE, HOLD_EDGE, OPEN, MECH }
 
+	static final String NS = "intent-v1:";
 	static final int STATES = 5 * 3 * 3 * 2 * 2;
-	static final int ACTIONS = Stance.values().length;
+	static final int ACTIONS = Intent.values().length;
 	static final int DECIDE_EVERY = 10;
 	private static final float ALPHA = 0.15F, GAMMA = 0.7F;
+	static final float TIE = 1e-4F;
 
+	/** Keyed by NS + style. */
 	private static final Map<String, float[][]> TABLES = new TreeMap<>();
 	private static final Map<String, Integer> UPDATES = new TreeMap<>();
+	/** Lines of earlier versions' tables (the stances), written back unchanged. */
+	private static final List<String> LEGACY = new ArrayList<>();
 	private static boolean dirty;
 	private static Path file;
 	/**
-	 * 2.6.4, for measurement runs only: while true no table changes (stances, footwork, the watched player prior),
+	 * 2.6.4, for measurement runs only: while true no table changes (intents, footwork, the watched player prior),
 	 * so two runs start from the same model. Off unless /practicebot instrument freeze on; never saved.
 	 */
 	public static volatile boolean frozen;
@@ -51,7 +65,7 @@ public final class Learner {
 	}
 
 	static synchronized float[][] table(String style) {
-		return TABLES.computeIfAbsent(style, k -> new float[STATES][ACTIONS]);
+		return TABLES.computeIfAbsent(NS + style, k -> new float[STATES][ACTIONS]);
 	}
 
 	static int state(Mannequin self, LivingEntity t, double reach) {
@@ -68,33 +82,36 @@ public final class Learner {
 		return f < 0.35F ? 0 : f < 0.7F ? 1 : 2;
 	}
 
-	/** Epsilon-greedy pick; lower levels explore (play randomly) more. */
-	/** All zeros, never written: what a style without a table yet reads (2.6.5: reading no longer creates one). */
+	/** All zeros, never written: what a style without a table yet reads (reading never creates one). */
 	private static final float[] NO_ROW = new float[ACTIONS];
 
-	static synchronized Stance choose(String style, int state, BotSettings s) {
-		// 2.6.5: a style never learned reads zeros without creating its table (same pick as an empty table; the
-		// table is made by the first update), so the model only changes through learning
-		float[][] table = TABLES.get(style);
+	/**
+	 * Epsilon-greedy pick (lower levels explore more). 2.7.0: the greedy pick is uniform among the intents within TIE
+	 * of the best value (an unlearned state picks any of the four alike), all from the given policy generator.
+	 */
+	static synchronized Intent choose(String style, int state, BotSettings s, SplittableRandom rng) {
+		float[][] table = TABLES.get(NS + style);
 		float[] q = table == null ? NO_ROW : table[state];
 		float t = BotSettings.skill(s.power());
 		float eps = 0.05F + 0.3F * (1F - t);
-		ThreadLocalRandom r = ThreadLocalRandom.current();
-		if (r.nextFloat() < eps) return Stance.values()[r.nextInt(ACTIONS)];
-		int best = 0;
-		for (int a = 1; a < ACTIONS; a++) if (q[a] > q[best] + 1e-4F) best = a;
-		return Stance.values()[best];
+		if (rng.nextDouble() < eps) return Intent.values()[rng.nextInt(ACTIONS)];
+		float best = q[0];
+		for (int a = 1; a < ACTIONS; a++) best = Math.max(best, q[a]);
+		int[] ties = new int[ACTIONS];
+		int n = 0;
+		for (int a = 0; a < ACTIONS; a++) if (q[a] >= best - TIE) ties[n++] = a;
+		return Intent.values()[ties[rng.nextInt(n)]];
 	}
 
-	/** @return whether the table changed (2.6.5: false while frozen, for the measurement counters). */
-	static synchronized boolean update(String style, int state, Stance action, float reward, int next) {
+	/** @return whether the table changed (false while frozen, for the measurement counters). */
+	static synchronized boolean update(String style, int state, Intent action, float reward, int next) {
 		if (frozen) return false;
 		float[][] q = table(style);
 		float maxNext = q[next][0];
 		for (int a = 1; a < ACTIONS; a++) maxNext = Math.max(maxNext, q[next][a]);
 		float[] row = q[state];
 		row[action.ordinal()] += ALPHA * (reward + GAMMA * maxNext - row[action.ordinal()]);
-		UPDATES.merge(style, 1, Integer::sum);
+		UPDATES.merge(NS + style, 1, Integer::sum);
 		dirty = true;
 		return true;
 	}
@@ -102,11 +119,12 @@ public final class Learner {
 	// ------------------------------------------------------------------ persistence
 
 	public static synchronized void load(MinecraftServer server) {
-		MoveLearner.load(server); // 1.13: the learned footwork lives next to the stances
+		MoveLearner.load(server); // 1.13: the learned footwork lives next to the intents
 		Instrument.clearAll(); // 2.6.4: measurements belong to one world
 		frozen = false;
 		TABLES.clear();
 		UPDATES.clear();
+		LEGACY.clear();
 		dirty = false;
 		file = server.getWorldPath(LevelResource.ROOT).resolve("practicekit").resolve("learning.txt");
 		if (!Files.isRegularFile(file)) return;
@@ -114,14 +132,18 @@ public final class Learner {
 			for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
 				String[] p = line.trim().split("\\s+");
 				if (p.length < 3 || p[0].startsWith("#")) continue;
-				String style = p[0];
+				String key = p[0];
+				if (!key.startsWith(NS)) {
+					LEGACY.add(line.trim()); // a stance table of an earlier version: kept as it is
+					continue;
+				}
 				int st = Integer.parseInt(p[1]);
 				if (st == -1) {
-					UPDATES.put(style, Integer.parseInt(p[2]));
+					UPDATES.put(key, Integer.parseInt(p[2]));
 					continue;
 				}
 				if (st < 0 || st >= STATES || p.length < 2 + ACTIONS) continue;
-				float[] row = table(style)[st];
+				float[] row = TABLES.computeIfAbsent(key, k -> new float[STATES][ACTIONS])[st];
 				for (int a = 0; a < ACTIONS; a++) row[a] = Float.parseFloat(p[2 + a]);
 			}
 		} catch (IOException | RuntimeException e) {
@@ -129,45 +151,39 @@ public final class Learner {
 		}
 	}
 
-	public static synchronized void save() {
-		MoveLearner.save();
-		if (!dirty || file == null) return;
+	private static List<String> lines(String format) {
 		List<String> lines = new ArrayList<>();
-		lines.add("# PracticeKit learned stances: style state " + String.join(" ", names()));
-		TABLES.forEach((style, q) -> {
-			lines.add(style + " -1 " + UPDATES.getOrDefault(style, 0));
+		lines.add("# PracticeKit learned intents (" + NS + "style): key state " + String.join(" ", names())
+			+ " / key -1 updates; other keys: earlier versions' stance tables, kept unchanged");
+		TABLES.forEach((key, q) -> {
+			lines.add(key + " -1 " + UPDATES.getOrDefault(key, 0));
 			for (int st = 0; st < STATES; st++) {
 				boolean any = false;
 				for (float v : q[st]) any |= v != 0F;
 				if (!any) continue;
-				StringBuilder b = new StringBuilder(style).append(' ').append(st);
-				for (float v : q[st]) b.append(' ').append(String.format(Locale.ROOT, "%.4f", v));
+				StringBuilder b = new StringBuilder(key).append(' ').append(st);
+				for (float v : q[st]) b.append(' ').append(String.format(Locale.ROOT, format, v));
 				lines.add(b.toString());
 			}
 		});
+		lines.addAll(LEGACY);
+		return lines;
+	}
+
+	public static synchronized void save() {
+		MoveLearner.save();
+		if (!dirty || file == null) return;
 		try {
 			Files.createDirectories(file.getParent());
-			Files.write(file, lines, StandardCharsets.UTF_8);
+			Files.write(file, lines("%.4f"), StandardCharsets.UTF_8);
 			dirty = false;
 		} catch (IOException ignored) {
 		}
 	}
 
-	/** 2.6.4: the learned stances as they are in memory now, in the file's format (for model snapshots). */
+	/** 2.6.4: the learned tables as they are in memory now, in the file's format (for model snapshots). */
 	public static synchronized List<String> modelLines() {
-		List<String> lines = new ArrayList<>();
-		lines.add("# PracticeKit learned stances: style state " + String.join(" ", names()));
-		TABLES.forEach((style, q) -> {
-			lines.add(style + " -1 " + UPDATES.getOrDefault(style, 0));
-			for (int st = 0; st < STATES; st++) {
-				boolean any = false;
-				for (float v : q[st]) any |= v != 0F;
-				if (!any) continue;
-				StringBuilder b = new StringBuilder(style).append(' ').append(st);
-				for (float v : q[st]) b.append(' ').append(String.format(Locale.ROOT, "%.6f", v));
-				lines.add(b.toString());
-			}
-		});
+		List<String> lines = lines("%.6f");
 		lines.addAll(MoveLearner.modelLines());
 		return lines;
 	}
@@ -177,18 +193,20 @@ public final class Learner {
 		if (style == null) {
 			TABLES.clear();
 			UPDATES.clear();
+			LEGACY.clear();
 		} else {
-			TABLES.remove(style);
-			UPDATES.remove(style);
+			TABLES.remove(NS + style);
+			UPDATES.remove(NS + style);
+			LEGACY.removeIf(l -> l.startsWith(style + " "));
 		}
 		dirty = true;
 		save();
 	}
 
-	/** One line per style: how many updates, and which stance it now prefers most often. */
+	/** One line per style: how many updates, and which intent it now prefers most often. */
 	public static synchronized List<String> stats() {
 		List<String> out = new ArrayList<>();
-		TABLES.forEach((style, q) -> {
+		TABLES.forEach((key, q) -> {
 			int[] pref = new int[ACTIONS];
 			for (float[] row : q) {
 				boolean any = false;
@@ -198,8 +216,8 @@ public final class Learner {
 				for (int a = 1; a < ACTIONS; a++) if (row[a] > row[best]) best = a;
 				pref[best]++;
 			}
-			StringBuilder b = new StringBuilder(style).append(": ").append(UPDATES.getOrDefault(style, 0)).append(" updates |");
-			for (int a = 0; a < ACTIONS; a++) b.append(' ').append(Stance.values()[a]).append('=').append(pref[a]);
+			StringBuilder b = new StringBuilder(key).append(": ").append(UPDATES.getOrDefault(key, 0)).append(" updates |");
+			for (int a = 0; a < ACTIONS; a++) b.append(' ').append(Intent.values()[a]).append('=').append(pref[a]);
 			out.add(b.toString());
 		});
 		out.addAll(MoveLearner.stats());
@@ -208,21 +226,21 @@ public final class Learner {
 
 	private static List<String> names() {
 		List<String> n = new ArrayList<>();
-		for (Stance st : Stance.values()) n.add(st.name());
+		for (Intent i : Intent.values()) n.add(i.name());
 		return n;
 	}
 
 	/** Per-bot episode bookkeeping. */
 	static final class Episode {
 		int state = -1;
-		Stance action = Stance.MECH;
+		Intent action = Intent.MECH;
 		float targetHp, selfHp;
 		int timer;
 		LivingEntity target;
 
 		void reset() {
 			state = -1;
-			action = Stance.MECH;
+			action = Intent.MECH;
 			timer = 0;
 			target = null;
 		}

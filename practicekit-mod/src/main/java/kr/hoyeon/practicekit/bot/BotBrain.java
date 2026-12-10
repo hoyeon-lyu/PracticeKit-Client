@@ -113,6 +113,10 @@ public final class BotBrain {
 	final AimTuner tuner = new AimTuner();
 	/** 2.6.4: measurement only (see Instrument): never read by the bot. */
 	public final Instrument ins = new Instrument();
+	/** 2.7.0: watches the player for MoveLearner's human prior, once per tick whatever the bot does. */
+	final HumanWatch humanWatch = new HumanWatch();
+	/** 2.7.0: decision indexes of the policy's own random numbers (PolicyRng), per layer. */
+	final PolicyRng.Counter intentRng = new PolicyRng.Counter(), footRng = new PolicyRng.Counter();
 
 	public void tick(Mannequin self, BotSettings s) {
 		ins.begin(self, s, self.level().getGameTime(), target);
@@ -168,6 +172,8 @@ public final class BotBrain {
 			ins.disabled(self, target, level.getGameTime());
 			return;
 		}
+		// 2.7.0: the player is watched here, every tick, not only in plain melee (kit tactics, healing... too)
+		if (s.learn) humanWatch.tick(s, self, target, ticksSinceAttack >= cooldownTicks(self), ins);
 		if (tactic == null || !s.style.equals(tacticKit)) {
 			tactic = KitTactics.forKit(s.style);
 			tacticKit = s.style;
@@ -298,7 +304,7 @@ public final class BotBrain {
 		combatPrev = true;
 		ins.engaged();
 		if (s.learn) learnTick(self, s, target);
-		if (s.learn) ins.stanceActive(episode.action);
+		if (s.learn) ins.intentActive(episode.action);
 		// mid elytra dive the tactic flies the bot; it lands (chestplate back on) before healing or anything else
 		if (tactic.gliding()) {
 			tactic.tick(this, level, self, s, target, dist);
@@ -668,11 +674,6 @@ public final class BotBrain {
 	void melee(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist, boolean move) {
 		RandomSource random = self.getRandom();
 		pickMelee(self, s, reachTo(self, t));
-		// watch how the player moves up close (MoveLearner's human prior)
-		if (s.learn && t instanceof Player tp) {
-			int insWatch = MoveLearner.watch(s.style, tp, self, reachTo(self, t), chargeOf(t) > 0.9F, ticksSinceAttack >= cooldownTicks(self));
-			ins.watch(insWatch);
-		}
 		int cooldown = cooldownTicks(self);
 		int needTicks = Math.max(1, Math.round(cooldown * s.swingTiming) + swingJitter);
 		boolean ready = ticksSinceAttack >= needTicks;
@@ -806,34 +807,30 @@ public final class BotBrain {
 					strafeDir = -strafeDir;
 					side = -side;
 				}
+				// 2.7.0: the Learner's intent (see IntentMask) rules which radial direction the footwork may take
+				Learner.Intent intent = episode.action;
+				IntentMask mask = IntentMask.of(intent, ready, reach, s.reach);
+				double toX = t.getX() - self.getX(), toZ = t.getZ() - self.getZ();
 				if (!special && s.learn && sTap <= 0) {
 					float insF0 = forward, insS0 = side; // 2.6.4 measurement only
-					// learned stance (see Learner) reshapes the footwork; the coded techniques stay as they are
-					switch (episode.action) {
-						case PRESS -> forward = reach > 1.3 ? 1F : 0.3F;
-						case SPACE -> {
-							if (!ready) forward = reach < s.reach + 0.3 ? -0.9F : 0F;
-						}
-						case CIRCLE -> {
-							if (--strafeTimer <= 0) {
-								strafeDir = -strafeDir;
-								strafeTimer = 15 + random.nextInt(10);
-							}
-							side = strafeDir;
-							forward = reach > s.reach - 0.2 ? 0.7F : 0.1F;
-						}
-						case BAIT -> forward = ready ? 1F : (reach < s.reach + 1.0 ? -1F : 0F);
-						default -> {
-						}
+					// the coded techniques stay as they are; the coded footwork may not point where the intent forbids:
+					// its radial part is taken out (what is left goes around the target)
+					boolean projected = false;
+					if (mask.forbids(IntentMask.direction(forward, side, self.getYRot(), toX, toZ))) {
+						float[] fs = IntentMask.withoutRadial(forward, side, self.getYRot(), toX, toZ);
+						forward = fs[0];
+						side = fs[1];
+						projected = true;
 					}
-					ins.stanceBlock(episode.action, ready, insF0, insS0, forward, side);
+					ins.intentBlock(intent, mask, insF0, insS0, forward, side, projected);
 				}
 				if (!special && s.learn && sTap <= 0 && stillJump <= 0 && reach < 5) {
-					// learned footwork (MoveLearner): in a share of the plain moments, more as it learns
+					// learned footwork (MoveLearner): in a share of the plain moments, more as it learns, only what the
+					// intent allows
 					ins.footBlock();
 					MoveLearner.Episode me = moveEpisode;
 					if (--me.timer <= 0 || me.state < 0) {
-						int st = MoveLearner.state(reach, ready, targetCharged);
+						int st = MoveLearner.state(MoveLearner.situation(reach, ready, targetCharged), intent);
 						if (me.state >= 0 && me.action >= 0) {
 							float dealt = me.targetHp - (t.getHealth() + t.getAbsorptionAmount());
 							float taken = me.selfHp - (self.getHealth() + self.getAbsorptionAmount());
@@ -846,15 +843,31 @@ public final class BotBrain {
 						me.selfHp = self.getHealth() + self.getAbsorptionAmount();
 						// none at all while it is still watching (the 1.13 footwork as it was), then a growing share
 						float conf = MoveLearner.confidence(s.style);
-						me.action = conf > 0F && random.nextFloat() < 0.15F + 0.55F * conf ? MoveLearner.choose(s.style, st, s) : -1;
+						boolean[] allowed = new boolean[MoveLearner.ACTIONS];
+						for (int a = 0; a < MoveLearner.ACTIONS; a++) {
+							float f = MoveLearner.MOVES[a][0], sd = MoveLearner.MOVES[a][1] * (side != 0F ? Math.abs(side) : 1F);
+							allowed[a] = !mask.forbids(IntentMask.direction(f, sd, self.getYRot(), toX, toZ));
+						}
+						boolean fallback = false;
+						me.action = -1;
+						if (conf > 0F && random.nextFloat() < 0.15F + 0.55F * conf) {
+							me.action = MoveLearner.choose(s.style, st, s, allowed, PolicyRng.of(self.getUUID(), "footwork", footRng.next()));
+							fallback = me.action < 0; // nothing allowed: the coded footwork stays
+						}
+						me.intent = intent;
 						if (me.action >= 0) stats.inc("footwork_" + MoveLearner.NAMES[me.action]);
-						ins.moveDecision(conf, me.action, st, self.level().getGameTime(), self, t);
+						ins.moveDecision(conf, me.action, st, self.level().getGameTime(), self, t, intent, allowed, fallback);
 					}
 					if (me.action >= 0) {
-						float insF0 = forward, insS0 = side; // 2.6.4 measurement only
-						forward = MoveLearner.MOVES[me.action][0];
-						side = MoveLearner.MOVES[me.action][1] * (side != 0F ? Math.abs(side) : 1F);
-						ins.moveTick(insF0, insS0, forward, side);
+						float nf = MoveLearner.MOVES[me.action][0], ns = MoveLearner.MOVES[me.action][1] * (side != 0F ? Math.abs(side) : 1F);
+						if (mask.forbids(IntentMask.direction(nf, ns, self.getYRot(), toX, toZ))) {
+							ins.moveExpired(intent); // the mask changed since the pick (the swing got ready...): coded this tick
+						} else {
+							float insF0 = forward, insS0 = side; // 2.6.4 measurement only
+							forward = nf;
+							side = ns;
+							ins.moveTick(insF0, insS0, forward, side);
+						}
 					}
 				}
 				self.zza = forward;
@@ -1128,7 +1141,7 @@ public final class BotBrain {
 			ins.learnUpdate(reward, insApplied);
 		}
 		ep.state = state;
-		ep.action = Learner.choose(s.style, state, s);
+		ep.action = Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
 		ins.learnDecision(ep.action, state, self.level().getGameTime(), self, t);
 		ep.targetHp = tHp;
 		ep.selfHp = sHp;
