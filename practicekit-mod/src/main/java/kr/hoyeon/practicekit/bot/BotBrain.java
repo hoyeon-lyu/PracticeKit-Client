@@ -173,7 +173,7 @@ public final class BotBrain {
 			return;
 		}
 		// 2.7.0: the player is watched here, every tick, not only in plain melee (kit tactics, healing... too)
-		if (s.learn) humanWatch.tick(s, self, target, ticksSinceAttack >= cooldownTicks(self), ins);
+		if (s.learn) humanWatch.tick(s, self, target, swingReady(self, s), ins);
 		if (tactic == null || !s.style.equals(tacticKit)) {
 			tactic = KitTactics.forKit(s.style);
 			tacticKit = s.style;
@@ -232,6 +232,7 @@ public final class BotBrain {
 		// 1.18: whom to fight comes from the bot's target spec (BotTargets); "most/least" picks are looked at again once a second
 		LivingEntity found = BotTargets.choose(level, self, s, target, self.tickCount % 20 == 0);
 		if (found != target) {
+			endFootwork(self, s, target); // 2.7.1: scored on the old target, before anything moves on
 			ins.targetChange(target, found, level.getGameTime(), self);
 			target = found;
 			reactionLeft = sampleReaction(s, self.getRandom());
@@ -675,7 +676,7 @@ public final class BotBrain {
 		RandomSource random = self.getRandom();
 		pickMelee(self, s, reachTo(self, t));
 		int cooldown = cooldownTicks(self);
-		int needTicks = Math.max(1, Math.round(cooldown * s.swingTiming) + swingJitter);
+		int needTicks = needTicks(self, s);
 		boolean ready = ticksSinceAttack >= needTicks;
 		double reach = reachTo(self, t);
 		boolean los = canSeeTarget(self, t);
@@ -831,10 +832,16 @@ public final class BotBrain {
 					MoveLearner.Episode me = moveEpisode;
 					if (--me.timer <= 0 || me.state < 0) {
 						int st = MoveLearner.state(MoveLearner.situation(reach, ready, targetCharged), intent);
+						// what the intent allows now (also the next state's options for the update below)
+						boolean[] allowed = new boolean[MoveLearner.ACTIONS];
+						for (int a = 0; a < MoveLearner.ACTIONS; a++) {
+							float f = MoveLearner.MOVES[a][0], sd = MoveLearner.MOVES[a][1] * (side != 0F ? Math.abs(side) : 1F);
+							allowed[a] = !mask.forbids(IntentMask.direction(f, sd, self.getYRot(), toX, toZ));
+						}
 						if (me.state >= 0 && me.action >= 0) {
 							float dealt = me.targetHp - (t.getHealth() + t.getAbsorptionAmount());
 							float taken = me.selfHp - (self.getHealth() + self.getAbsorptionAmount());
-							boolean insApplied = MoveLearner.update(s.style, me.state, me.action, Mth.clamp(dealt - taken, -10F, 10F), st);
+							boolean insApplied = MoveLearner.update(s.style, me.state, me.action, Mth.clamp(dealt - taken, -10F, 10F), st, allowed);
 							ins.moveUpdate(Mth.clamp(dealt - taken, -10F, 10F), insApplied);
 						}
 						me.state = st;
@@ -842,21 +849,19 @@ public final class BotBrain {
 						me.targetHp = t.getHealth() + t.getAbsorptionAmount();
 						me.selfHp = self.getHealth() + self.getAbsorptionAmount();
 						// none at all while it is still watching (the 1.13 footwork as it was), then a growing share
-						float conf = MoveLearner.confidence(s.style);
-						boolean[] allowed = new boolean[MoveLearner.ACTIONS];
-						for (int a = 0; a < MoveLearner.ACTIONS; a++) {
-							float f = MoveLearner.MOVES[a][0], sd = MoveLearner.MOVES[a][1] * (side != 0F ? Math.abs(side) : 1F);
-							allowed[a] = !mask.forbids(IntentMask.direction(f, sd, self.getYRot(), toX, toZ));
-						}
+						// 2.7.1: the share of learned picks is apart from the human prior: a style never watched still tries
+						// its own footwork a little (bot against bot), so its own learning can start
+						float human = MoveLearner.humanConfidence(s.style), own = MoveLearner.selfConfidence(s.style);
+						float share = MoveLearner.share(human, own);
 						boolean fallback = false;
 						me.action = -1;
-						if (conf > 0F && random.nextFloat() < 0.15F + 0.55F * conf) {
+						if (random.nextFloat() < share) {
 							me.action = MoveLearner.choose(s.style, st, s, allowed, PolicyRng.of(self.getUUID(), "footwork", footRng.next()));
 							fallback = me.action < 0; // nothing allowed: the coded footwork stays
 						}
 						me.intent = intent;
 						if (me.action >= 0) stats.inc("footwork_" + MoveLearner.NAMES[me.action]);
-						ins.moveDecision(conf, me.action, st, self.level().getGameTime(), self, t, intent, allowed, fallback);
+						ins.moveDecision(human, own, share, me.action, st, self.level().getGameTime(), self, t, intent, allowed, fallback);
 					}
 					if (me.action >= 0) {
 						float nf = MoveLearner.MOVES[me.action][0], ns = MoveLearner.MOVES[me.action][1] * (side != 0F ? Math.abs(side) : 1F);
@@ -1119,6 +1124,34 @@ public final class BotBrain {
 
 	private static float hp(net.minecraft.world.entity.LivingEntity e) {
 		return Math.max(0F, e.getHealth()) + e.getAbsorptionAmount();
+	}
+
+	/**
+	 * 2.7.1: ticks this swing needs - the weapon's cooldown scaled by the bot's swing timing, plus this swing's jitter.
+	 * The one test of "the bot's own swing is ready" (melee, the intents, the player watching).
+	 */
+	int needTicks(Mannequin self, BotSettings s) {
+		return Math.max(1, Math.round(cooldownTicks(self) * s.swingTiming) + swingJitter);
+	}
+
+	boolean swingReady(Mannequin self, BotSettings s) {
+		return ticksSinceAttack >= needTicks(self, s);
+	}
+
+	/**
+	 * 2.7.1: the target changes: the footwork decision in progress ends here. It is scored on the old target (its
+	 * health against the old target's, never the new one's) as a last step without a next state (no bootstrap from
+	 * the new target), and nothing of it - state, pick, health baselines - carries over to the new target.
+	 */
+	private void endFootwork(Mannequin self, BotSettings s, LivingEntity old) {
+		MoveLearner.Episode me = moveEpisode;
+		if (s.learn && old != null && me.state >= 0 && me.action >= 0) {
+			float dealt = me.targetHp - (old.getHealth() + old.getAbsorptionAmount());
+			float taken = me.selfHp - (self.getHealth() + self.getAbsorptionAmount());
+			float r = Mth.clamp(dealt - taken, -10F, 10F);
+			ins.moveUpdate(r, MoveLearner.update(s.style, me.state, me.action, r, 0, null));
+		}
+		me.reset();
 	}
 
 	/** Every half second: reward the last stance by the damage trade, then pick the next one. */

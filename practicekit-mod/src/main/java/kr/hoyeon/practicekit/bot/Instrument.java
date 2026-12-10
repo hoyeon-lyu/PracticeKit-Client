@@ -38,15 +38,21 @@ import java.util.UUID;
  * footwork pointed where it forbids and had its radial part taken out; every block tick ends in exactly one of kept
  * (the final input is what the intent stage left), by_move (MoveLearner replaced it, nothing after), later_after_move,
  * later (other code changed it: crit jumps, jump reset, unstick...); final_violates = the tick's final input points
- * where the intent forbids (always after other code, never MoveLearner's own pick); executed = block ticks without
- * final_violates (the intent held). Footwork under it: move_decisions, move_picks, move_masked (forbidden options,
+ * where the intent forbids (always after other code, never MoveLearner's own pick) - counted on block ticks only,
+ * i.e. ticks where the intent stage ran (a tick a kit tactic or healing controlled has no intent stage and is in
+ * neither count); executed = block ticks without final_violates (the intent held). These input-level counts are the
+ * primary measure. Footwork under it: move_decisions, move_picks, move_masked (forbidden options,
  * summed over decisions), move_remaining (allowed options, summed), move_fallback_coded (nothing allowed),
  * move_mask_violations (a pick the mask forbids: must be 0), move_expired_ticks (a pick not applied in a later tick
  * because the mask changed - the coded footwork ran instead), and the picks themselves per option.</li>
- * <li><b>Realized</b>: on the next tick, the bot's own horizontal velocity along the line to the target (|v| above
- * 0.02 blocks/tick = toward or away, else neutral): against the intent's mask of the tick before (real_mask_ok /
- * real_mask_violated / real_mask_hurt) and against the final input's direction (real_final_*). Ticks right after a
- * hit taken (hurtTime &gt; 0, knockback) apart.</li>
+ * <li><b>Realized</b> (auxiliary; 2.7.1): what the inputs of a tick did to the bot's motion 1, 2 and 3 ticks later
+ * (velocity lags input). The bot's own horizontal velocity is classified like an input (IntentMask): slower than
+ * 0.02 blocks/tick = slow, else by the cosine with the line to the target (above 0.3 toward, below -0.3 away, else
+ * tangential). Per lag: against the mask of that tick (mask_ok / mask_violated: the motion is in a forbidden
+ * direction) and against the final input's direction (final_agree / final_opposite / final_other: tangential or slow
+ * motion / final_input_tangential / final_no_input). While the bot was just hit (hurtTime &gt; 0) apart (*_hurt).</li>
+ * <li><b>Human watching by hurtTime band</b> (2.7.1): every watched tick with a direction (not eating or drawing),
+ * by the player's hurtTime 10-8, 7-4, 3-1, 0: how many, and the sum of the radial speed and of its size.</li>
  * <li><b>Watching</b> (HumanWatch): valid / hurt / item_use / no_direction ticks; windows committed, discarded (under
  * 6 valid ticks), frozen (labelled but not learned), reset by a target change or by leaving the range; the labels
  * (CLOSE / HOLD_EDGE / OPEN) and the valid ticks the committed windows added.</li>
@@ -67,7 +73,7 @@ import java.util.UUID;
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.7.0";
+	public static final String DEFINITIONS = "2.7.1";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -86,16 +92,22 @@ public final class Instrument {
 	public enum C {
 		TICKS, WITH_TARGET, IN_RANGE, ENGAGED, TACTIC_DECLINED,
 		LEARN_DECISIONS, LEARN_UPDATE_ATTEMPTS, LEARN_UPDATES_APPLIED,
-		MOVE_DECISIONS, MOVE_WARMUP, MOVE_NONE, MOVE_PICK, MOVE_ACTION_APPLIED_TICKS, MOVE_FORWARD_CHANGED, MOVE_SIDE_CHANGED,
+		MOVE_DECISIONS, MOVE_NO_HUMAN_PRIOR, MOVE_NONE, MOVE_PICK, MOVE_ACTION_APPLIED_TICKS, MOVE_FORWARD_CHANGED, MOVE_SIDE_CHANGED,
 		MOVE_UPDATE_ATTEMPTS, MOVE_UPDATES_APPLIED, MOVE_UPDATE_WITHOUT_OPEN_OPTION, MOVE_UPDATE_AFTER_TARGET_CHANGE,
 		WATCH_TICKS_VALID, WATCH_TICKS_HURT, WATCH_TICKS_ITEM_USE, WATCH_TICKS_NO_DIRECTION,
 		WATCH_WINDOWS_COMMITTED, WATCH_WINDOWS_DISCARDED, WATCH_WINDOWS_FROZEN, WATCH_RESETS_TARGET, WATCH_RESETS_RANGE,
 		WATCH_LABEL_CLOSE, WATCH_LABEL_HOLD_EDGE, WATCH_LABEL_OPEN, WATCH_SAMPLES_ADDED,
-		REAL_MASK_OK, REAL_MASK_VIOLATED, REAL_MASK_HURT,
-		REAL_FINAL_AGREE, REAL_FINAL_OPPOSITE, REAL_FINAL_NEUTRAL, REAL_FINAL_TANGENTIAL, REAL_FINAL_NO_INPUT, REAL_FINAL_HURT,
 		REWARD_INTERVALS, REWARD_INTERVALS_NO_BASELINE, REWARD_INTERVALS_TARGET_CHANGED, INTERVALS_UNMEASURED_AT_REMOVAL,
 		TOTEM_POPS_SELF, TOTEM_POPS_TARGET, TARGET_DEATHS, SELF_DEATHS
 	}
+
+	/** Realized motion, per lag 1-3 (JSON: lower case). */
+	public enum RL {
+		MASK_OK, MASK_VIOLATED, MASK_HURT, FINAL_AGREE, FINAL_OPPOSITE, FINAL_OTHER, FINAL_INPUT_TANGENTIAL, FINAL_NO_INPUT, FINAL_HURT
+	}
+
+	static final int LAGS = 3, SLOW = 3;
+	static final String[] BANDS = {"hurt_10_8", "hurt_7_4", "hurt_3_1", "hurt_0"};
 
 	/** Reward sums (JSON: lower case): every measured interval, and the part no open option took. */
 	public enum R {
@@ -118,6 +130,9 @@ public final class Instrument {
 	final long[][] picks = new long[INTENTS][MoveLearner.ACTIONS];
 	final long[] exits = new long[Exit.values().length];
 	final double[] rs = new double[R.values().length];
+	final long[][] real = new long[LAGS][RL.values().length];
+	final long[] band = new long[4];
+	final double[] bandRadial = new double[4], bandAbs = new double[4];
 
 	// ------------------------------------------------------------------ registries (static, one world)
 
@@ -174,6 +189,7 @@ public final class Instrument {
 		// footwork only
 		int intent = -1, masked = -1, remaining = -1;
 		boolean fallback;
+		float human = -1, own = -1, share = -1;
 
 		Opt(String layer, UUID bot, long start, int state, int action, String target, String arena) {
 			this.layer = layer;
@@ -202,6 +218,9 @@ public final class Instrument {
 				o.addProperty("masked_options", masked);
 				o.addProperty("allowed_options", remaining);
 				o.addProperty("fallback_coded", fallback);
+				o.addProperty("human_confidence", human);
+				o.addProperty("self_confidence", own);
+				o.addProperty("learned_share", share);
 			}
 			o.addProperty("target", target);
 			if (arena != null) o.addProperty("arena", arena);
@@ -244,11 +263,13 @@ public final class Instrument {
 	private int blockIntent, watchedThisTick;
 	private IntentMask blockMask = IntentMask.FREE;
 	private float postIntentF, postIntentS, postMoveF, postMoveS;
-	// the tick before
-	private IntentMask pendingMask;
-	private int pendingFinal = NONE;
-	private boolean pendingEngaged;
-	private LivingEntity pendingTarget;
+	// the last ticks (ring of 4): mask, final input direction, engaged, target - for the realized check at lags 1-3
+	private long tickNo;
+	private final IntentMask[] ringMask = new IntentMask[4];
+	private final int[] ringFinal = new int[4];
+	private final boolean[] ringEngaged = new boolean[4], ringUsed = new boolean[4];
+	@SuppressWarnings("unchecked")
+	private final LivingEntity[] ringTarget = new LivingEntity[4];
 	// the reward interval: what was measured at its start, and the last tick's control flags (2.6.6)
 	private LivingEntity hpTarget;
 	private float hpTargetLast, hpSelfLast;
@@ -305,26 +326,23 @@ public final class Instrument {
 			blockMask = IntentMask.FREE;
 			watchedThisTick = 0;
 			add(C.TICKS);
-			// what last tick's inputs did: the bot's own velocity along the line to the target
-			if (pendingTarget != null && pendingTarget.isAlive() && pendingTarget.level() == selfEntity.level()
-				&& (pendingMask != null || pendingEngaged)) {
-				boolean hurt = selfEntity.hurtTime > 0;
-				int real = realized(selfEntity, pendingTarget);
-				if (pendingMask != null) {
-					if (hurt) add(C.REAL_MASK_HURT);
-					else add(pendingMask.forbids(real) ? C.REAL_MASK_VIOLATED : C.REAL_MASK_OK);
+			// what the inputs of the last 3 ticks did: the bot's own motion now, against each tick's mask and input
+			boolean hurt = selfEntity.hurtTime > 0;
+			for (int lag = 1; lag <= LAGS; lag++) {
+				if (tickNo - lag < 0) break;
+				int slot = (int) ((tickNo - lag) & 3);
+				LivingEntity t = ringTarget[slot];
+				if (!ringUsed[slot] || t == null || !t.isAlive() || t.level() != selfEntity.level()) continue;
+				int motion = motion(selfEntity, t);
+				if (ringMask[slot] != null) {
+					addReal(lag, hurt ? RL.MASK_HURT : ringMask[slot].forbids(motion) ? RL.MASK_VIOLATED : RL.MASK_OK);
 				}
-				if (pendingEngaged) {
-					if (hurt) add(C.REAL_FINAL_HURT);
-					else if (pendingFinal == NONE) add(C.REAL_FINAL_NO_INPUT);
-					else if (pendingFinal == TANGENTIAL) add(C.REAL_FINAL_TANGENTIAL);
-					else add(real == 0 ? C.REAL_FINAL_NEUTRAL : real == pendingFinal ? C.REAL_FINAL_AGREE : C.REAL_FINAL_OPPOSITE);
+				if (ringEngaged[slot]) {
+					int in = ringFinal[slot];
+					addReal(lag, hurt ? RL.FINAL_HURT : in == NONE ? RL.FINAL_NO_INPUT : in == TANGENTIAL ? RL.FINAL_INPUT_TANGENTIAL
+						: motion == in ? RL.FINAL_AGREE : motion == -in ? RL.FINAL_OPPOSITE : RL.FINAL_OTHER);
 				}
 			}
-			pendingMask = null;
-			pendingFinal = NONE;
-			pendingEngaged = false;
-			pendingTarget = null;
 		} catch (RuntimeException ignored) {
 			// measurement must never stop a bot
 		}
@@ -370,14 +388,35 @@ public final class Instrument {
 		if (styleAgg != null) styleAgg.rs[k.ordinal()] += v;
 	}
 
-	/** Sign of the bot's own horizontal velocity along the line to the target: 1 toward, -1 away, 0 neither. */
-	private static int realized(Mannequin self, LivingEntity t) {
+	/**
+	 * 2.7.1: the bot's own horizontal motion classified like an input (IntentMask: cosine +-0.3 with the line to the
+	 * target) once it is faster than 0.02 blocks/tick; SLOW below that.
+	 */
+	private static int motion(Mannequin self, LivingEntity t) {
 		double tx = t.getX() - self.getX(), tz = t.getZ() - self.getZ();
-		double len = Math.sqrt(tx * tx + tz * tz);
-		if (len < 1e-3) return 0;
+		double tl = Math.sqrt(tx * tx + tz * tz);
 		Vec3 v = self.getDeltaMovement();
-		double radial = (v.x * tx + v.z * tz) / len;
-		return radial > 0.02 ? TOWARD : radial < -0.02 ? AWAY : 0;
+		double speed = Math.sqrt(v.x * v.x + v.z * v.z);
+		if (speed <= 0.02 || tl < 1e-3) return SLOW;
+		double cos = (v.x * tx + v.z * tz) / (speed * tl);
+		return cos > IntentMask.COS ? TOWARD : cos < -IntentMask.COS ? AWAY : TANGENTIAL;
+	}
+
+	private void addReal(int lag, RL k) {
+		real[lag - 1][k.ordinal()]++;
+		if (kitAgg != null) kitAgg.real[lag - 1][k.ordinal()]++;
+		if (styleAgg != null) styleAgg.real[lag - 1][k.ordinal()]++;
+	}
+
+	/** 2.7.1: one watched tick by the player's hurtTime band, with its radial speed. */
+	void watchHurtBand(int hurtTime, double radial) {
+		int b = hurtTime >= 8 ? 0 : hurtTime >= 4 ? 1 : hurtTime >= 1 ? 2 : 3;
+		for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) {
+			if (i == null) continue;
+			i.band[b]++;
+			i.bandRadial[b] += radial;
+			i.bandAbs[b] += Math.abs(radial);
+		}
 	}
 
 	/** The path that ends this tick (the first one named wins). */
@@ -482,10 +521,11 @@ public final class Instrument {
 	 * options the mask left out and allowed; whether nothing was allowed (coded fallback). The open footwork option
 	 * ends, the new one starts.
 	 */
-	void moveDecision(float confidence, int action, int state, long gameTime, Mannequin selfEntity, LivingEntity target, Learner.Intent intent,
-		boolean[] allowed, boolean fallback) {
+	void moveDecision(float human, float own, float share, int action, int state, long gameTime, Mannequin selfEntity, LivingEntity target,
+		Learner.Intent intent, boolean[] allowed, boolean fallback) {
 		add(C.MOVE_DECISIONS);
-		add(confidence <= 0F ? C.MOVE_WARMUP : action < 0 ? C.MOVE_NONE : C.MOVE_PICK);
+		if (human <= 0F) add(C.MOVE_NO_HUMAN_PRIOR);
+		add(action < 0 ? C.MOVE_NONE : C.MOVE_PICK);
 		int i = intent.ordinal(), allowedN = 0;
 		for (boolean b : allowed) if (b) allowedN++;
 		addIntent(i, S.MOVE_DECISIONS);
@@ -506,6 +546,9 @@ public final class Instrument {
 		footOpt.masked = allowed.length - allowedN;
 		footOpt.remaining = allowedN;
 		footOpt.fallback = fallback;
+		footOpt.human = human;
+		footOpt.own = own;
+		footOpt.share = share;
 	}
 
 	/** A tick MoveLearner wrote its pick to the movement: before and after. */
@@ -570,14 +613,15 @@ public final class Instrument {
 				if (violates) addIntent(blockIntent, S.FINAL_VIOLATES);
 				else addIntent(blockIntent, S.EXECUTED);
 				intentExecuted = !violates;
-				if (blockMask.any()) pendingMask = blockMask;
 			}
 			if (moveApplied) footExecuted = same(fz, postMoveF) && same(fx, postMoveS);
-			if (engagedThisTick) {
-				pendingEngaged = true;
-				pendingFinal = finalDir;
-			}
-			pendingTarget = target;
+			int slot = (int) (tickNo & 3);
+			ringUsed[slot] = true;
+			ringMask[slot] = block && blockMask.any() ? blockMask : null;
+			ringEngaged[slot] = engagedThisTick;
+			ringFinal[slot] = finalDir;
+			ringTarget[slot] = target;
+			tickNo++;
 			lastTarget = target;
 			// what controlled the bot this tick: the interval it starts is credited by these at the next begin()
 			prevIntentActive = engagedThisTick && intentOpt != null;
@@ -682,6 +726,10 @@ public final class Instrument {
 		java.util.Arrays.fill(rs, 0);
 		for (long[] r : st) java.util.Arrays.fill(r, 0);
 		for (long[] r : picks) java.util.Arrays.fill(r, 0);
+		for (long[] r : real) java.util.Arrays.fill(r, 0);
+		java.util.Arrays.fill(band, 0);
+		java.util.Arrays.fill(bandRadial, 0);
+		java.util.Arrays.fill(bandAbs, 0);
 	}
 
 	/** 2.6.6: nothing measured before a reset reaches the next experiment (intervals, flags, pending checks, target). */
@@ -693,10 +741,9 @@ public final class Instrument {
 		hpTargetLast = hpSelfLast = 0F;
 		prevIntentActive = prevIntentExec = prevFootActive = prevFootExec = false;
 		footTargetChanged = false;
-		pendingMask = null;
-		pendingFinal = NONE;
-		pendingEngaged = false;
-		pendingTarget = null;
+		java.util.Arrays.fill(ringUsed, false);
+		java.util.Arrays.fill(ringTarget, null);
+		java.util.Arrays.fill(ringMask, null);
 		lastTarget = null;
 	}
 
@@ -841,7 +888,7 @@ public final class Instrument {
 				.append(", 허용 ").append(r[S.MOVE_REMAINING.ordinal()]).append(", 대체 ").append(r[S.MOVE_FALLBACK_CODED.ordinal()])
 				.append(", 위반 ").append(r[S.MOVE_MASK_VIOLATIONS.ordinal()]).append(", 만료 ").append(r[S.MOVE_EXPIRED_TICKS.ordinal()]).append(")");
 		}
-		b.append("\n   MoveLearner: 결정 ").append(get(C.MOVE_DECISIONS)).append(" (워밍업 ").append(get(C.MOVE_WARMUP))
+		b.append("\n   MoveLearner: 결정 ").append(get(C.MOVE_DECISIONS)).append(" (사람 관측 없음 ").append(get(C.MOVE_NO_HUMAN_PRIOR))
 			.append(", 미선택 ").append(get(C.MOVE_NONE)).append(", 선택 ").append(get(C.MOVE_PICK)).append(") · 적용 틱 ")
 			.append(get(C.MOVE_ACTION_APPLIED_TICKS)).append(" · 갱신 ").append(get(C.MOVE_UPDATES_APPLIED)).append("/")
 			.append(get(C.MOVE_UPDATE_ATTEMPTS)).append(" · 의도 갱신 ").append(get(C.LEARN_UPDATES_APPLIED)).append("/")
@@ -851,9 +898,21 @@ public final class Instrument {
 			.append(" / 폐기 ").append(get(C.WATCH_WINDOWS_DISCARDED)).append(" / 고정 ").append(get(C.WATCH_WINDOWS_FROZEN))
 			.append(" · 라벨 CLOSE ").append(get(C.WATCH_LABEL_CLOSE)).append(" HOLD ").append(get(C.WATCH_LABEL_HOLD_EDGE))
 			.append(" OPEN ").append(get(C.WATCH_LABEL_OPEN));
-		b.append("\n   실제 이동: 마스크 지킴 ").append(get(C.REAL_MASK_OK)).append(" / 어김 ").append(get(C.REAL_MASK_VIOLATED))
-			.append(" (넉백 ").append(get(C.REAL_MASK_HURT)).append(") · 최종 입력 일치 ").append(get(C.REAL_FINAL_AGREE))
-			.append(" / 반대 ").append(get(C.REAL_FINAL_OPPOSITE)).append(" / 중립 ").append(get(C.REAL_FINAL_NEUTRAL));
+		b.append("\n   사람 관측 hurtTime 구간(수 / 평균 반경 속도):");
+		for (int i = 0; i < 4; i++) {
+			b.append(' ').append(BANDS[i].substring(5)).append(' ').append(band[i]).append('/')
+				.append(band[i] == 0 ? "-" : String.format(Locale.ROOT, "%+.3f", bandRadial[i] / band[i]));
+		}
+		b.append("\n   (보조) 실제 이동, 지연 1/2/3틱: 마스크 어김");
+		for (int lag = 0; lag < LAGS; lag++) {
+			long ok = real[lag][RL.MASK_OK.ordinal()], bad = real[lag][RL.MASK_VIOLATED.ordinal()];
+			b.append(' ').append(bad).append('/').append(ok + bad);
+		}
+		b.append(" · 최종 입력과 반대");
+		for (int lag = 0; lag < LAGS; lag++) {
+			long ag = real[lag][RL.FINAL_AGREE.ordinal()], op = real[lag][RL.FINAL_OPPOSITE.ordinal()], ot = real[lag][RL.FINAL_OTHER.ordinal()];
+			b.append(' ').append(op).append('/').append(ag + op + ot);
+		}
 		b.append(String.format(Locale.ROOT, "\n   보상 구간 %d (기준 없음 %d, 타겟 바뀜 %d) · 합 %.1f · 토템 자신 %d/타겟 %d · 처치 %d · 사망 %d",
 			get(C.REWARD_INTERVALS), get(C.REWARD_INTERVALS_NO_BASELINE), get(C.REWARD_INTERVALS_TARGET_CHANGED), rs[R.TOTAL.ordinal()],
 			get(C.TOTEM_POPS_SELF), get(C.TOTEM_POPS_TARGET), get(C.TARGET_DEATHS), get(C.SELF_DEATHS)));
@@ -899,6 +958,23 @@ public final class Instrument {
 		JsonObject rw = new JsonObject();
 		for (R k : R.values()) rw.addProperty(k.name().toLowerCase(Locale.ROOT), rs[k.ordinal()]);
 		o.add("reward", rw);
+		JsonObject rl = new JsonObject();
+		for (int lag = 0; lag < LAGS; lag++) {
+			JsonObject r = new JsonObject();
+			for (RL k : RL.values()) r.addProperty(k.name().toLowerCase(Locale.ROOT), real[lag][k.ordinal()]);
+			rl.add(String.valueOf(lag + 1), r);
+		}
+		o.add("realized_by_lag", rl);
+		JsonObject hb = new JsonObject();
+		for (int i = 0; i < 4; i++) {
+			JsonObject r = new JsonObject();
+			r.addProperty("ticks", band[i]);
+			r.addProperty("radial_sum", bandRadial[i]);
+			r.addProperty("radial_abs_sum", bandAbs[i]);
+			r.addProperty("radial_mean", band[i] == 0 ? 0 : bandRadial[i] / band[i]);
+			hb.add(BANDS[i], r);
+		}
+		o.add("watch_by_hurt_time", hb);
 		JsonObject inv = new JsonObject();
 		inv.addProperty("mask_violations", mask());
 		inv.addProperty("unknown_exits", exits[Exit.UNKNOWN.ordinal()]);

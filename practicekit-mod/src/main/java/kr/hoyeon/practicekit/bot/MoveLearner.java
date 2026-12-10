@@ -92,12 +92,35 @@ public final class MoveLearner {
 		return COUNTS.computeIfAbsent(NS + style, k -> new long[2]);
 	}
 
-	/** How much it has learned for this style: 0 (nothing, or still warming up) to 1 (plenty watched and tried). */
-	static synchronized float confidence(String style) {
+	/**
+	 * 2.7.1: how much the player has been watched for this style: 0 until the warm-up (30 s of close fighting) is
+	 * watched, then up to 1. Drives the coded strafing feedback and part of the share of learned picks.
+	 */
+	static synchronized float humanConfidence(String style) {
 		long[] c = COUNTS.get(NS + style); // reading creates nothing
-		if (c == null) return 0F;
-		if (c[0] < WARMUP) return 0F;
-		return (float) Math.min(1.0, (c[0] - WARMUP) / 3000.0 + c[1] / 1500.0);
+		if (c == null || c[0] < WARMUP) return 0F;
+		return (float) Math.min(1.0, (c[0] - WARMUP) / 3000.0);
+	}
+
+	/** 2.7.1: how much it has tried its own footwork for this style (own decisions): 0 to 1. */
+	static synchronized float selfConfidence(String style) {
+		long[] c = COUNTS.get(NS + style);
+		return c == null ? 0F : (float) Math.min(1.0, c[1] / 1500.0);
+	}
+
+	/** 2.7.1: how strongly the human prior weighs in the pick: grows with what was watched, 1 from the warm-up on. */
+	static synchronized float priorWeight(String style) {
+		long[] c = COUNTS.get(NS + style);
+		return c == null ? 0F : (float) Math.min(1.0, c[0] / (double) WARMUP);
+	}
+
+	/**
+	 * 2.7.1: the share of plain moments the learned footwork takes. Apart from the human prior: even a style never
+	 * watched (bot against bot) tries its own footwork a little (10%), so it can learn by itself; up to 70% with
+	 * plenty tried (25%) and watched (35%). Before, nothing at all until the warm-up was watched.
+	 */
+	static float share(float human, float self) {
+		return 0.10F + 0.25F * self + 0.35F * human;
 	}
 
 	/**
@@ -106,7 +129,7 @@ public final class MoveLearner {
 	 */
 	static synchronized float[] feedback(String style) {
 		long[] r = RHYTHM.get(NS + style);
-		float w = Math.min(0.8F, confidence(style));
+		float w = Math.min(0.8F, humanConfidence(style)); // 2.7.1: the human part only (it is the player's rhythm)
 		if (r == null || r[0] < 200 || w <= 0F) return new float[]{0F, 0F, 0F};
 		float run = r[1] > 0 ? (float) r[0] / r[1] : 40F;
 		return new float[]{w, Math.max(4F, Math.min(60F, run)), Math.max(0F, Math.min(0.5F, (float) r[2] / r[0]))};
@@ -153,12 +176,13 @@ public final class MoveLearner {
 		float total = 0;
 		for (float v : pr) total += v;
 		float temp = 0.35F + 0.9F * (1F - BotSettings.skill(s.power()));
+		float lambda = priorWeight(style); // 2.7.1: the human prior's weight, apart from the share of picks
 		double[] w = new double[ACTIONS];
 		double sum = 0;
 		for (int a = 0; a < ACTIONS; a++) {
 			if (!allowed[a]) continue;
 			double p = (pr[a] + 1.0) / (total + ACTIONS); // smoothed share of what the player did here
-			w[a] = Math.exp(qq[a] / temp + Math.log(p));
+			w[a] = Math.exp(qq[a] / temp + lambda * Math.log(p));
 			sum += w[a];
 		}
 		if (sum <= 0) return -1;
@@ -173,12 +197,24 @@ public final class MoveLearner {
 		return last;
 	}
 
-	/** @return whether the table changed (false while frozen). */
-	static synchronized boolean update(String style, int state, int action, float reward, int next) {
+	/**
+	 * 2.7.1: the bootstrap max is taken over the options allowed in the next state only (its intent's mask), so
+	 * values of footwork that can't be picked there don't leak in. allowedNext null: the option ended without a next
+	 * state (the target changed): no bootstrap.
+	 * @return whether the table changed (false while frozen)
+	 */
+	static synchronized boolean update(String style, int state, int action, float reward, int next, boolean[] allowedNext) {
 		if (Learner.frozen) return false; // 2.6.4 measurement runs: the model stays as it is
 		float[][] qq = q(style);
-		float maxNext = qq[next][0];
-		for (int a = 1; a < ACTIONS; a++) maxNext = Math.max(maxNext, qq[next][a]);
+		float maxNext = 0F;
+		if (allowedNext != null) {
+			boolean any = false;
+			for (int a = 0; a < ACTIONS; a++) {
+				if (!allowedNext[a]) continue;
+				maxNext = any ? Math.max(maxNext, qq[next][a]) : qq[next][a];
+				any = true;
+			}
+		}
 		qq[state][action] += ALPHA * (reward + GAMMA * maxNext - qq[state][action]);
 		counts(style)[1]++;
 		dirty = true;
