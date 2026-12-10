@@ -99,6 +99,7 @@ public final class MoveLearner {
 
 	/** One tick of watching the player (their frame: toward the bot is forward). */
 	static synchronized void watch(String style, Player p, Mannequin bot, double reach, boolean playerReady, boolean botReady) {
+		if (Learner.frozen) return; // 2.6.4 measurement runs: the model stays as it is
 		Vec3 v = p.getKnownMovement();
 		Vec3 to = bot.position().subtract(p.position());
 		Vec3 fwd = new Vec3(to.x, 0, to.z);
@@ -144,6 +145,7 @@ public final class MoveLearner {
 	}
 
 	static synchronized void update(String style, int state, int action, float reward, int next) {
+		if (Learner.frozen) return; // 2.6.4 measurement runs: the model stays as it is
 		float[][] qq = q(style);
 		float maxNext = qq[next][0];
 		for (int a = 1; a < ACTIONS; a++) maxNext = Math.max(maxNext, qq[next][a]);
@@ -215,6 +217,31 @@ public final class MoveLearner {
 			dirty = false;
 		} catch (IOException ignored) {
 		}
+	}
+
+	/** 2.6.4: the learned footwork as it is in memory now, in the file's format (for model snapshots). */
+	static synchronized List<String> modelLines() {
+		List<String> lines = new ArrayList<>();
+		lines.add("# PracticeKit learned footwork: style q|p state " + String.join(" ", NAMES) + " / style n watched decided");
+		for (String style : COUNTS.keySet()) {
+			long[] c = counts(style);
+			lines.add(style + " n " + c[0] + " " + c[1]);
+			long[] r = RHYTHM.get(style);
+			if (r != null) lines.add(style + " r " + r[0] + " " + r[1] + " " + r[2]);
+			for (String kind : new String[]{"q", "p"}) {
+				float[][] t = kind.equals("q") ? Q.get(style) : PRIOR.get(style);
+				if (t == null) continue;
+				for (int st = 0; st < STATES; st++) {
+					boolean any = false;
+					for (float v : t[st]) any |= v != 0F;
+					if (!any) continue;
+					StringBuilder b = new StringBuilder(style).append(' ').append(kind).append(' ').append(st);
+					for (float v : t[st]) b.append(' ').append(String.format(Locale.ROOT, "%.6f", v));
+					lines.add(b.toString());
+				}
+			}
+		}
+		return lines;
 	}
 
 	public static synchronized void reset(String style) {

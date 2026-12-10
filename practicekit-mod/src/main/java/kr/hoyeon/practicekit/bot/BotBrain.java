@@ -111,8 +111,11 @@ public final class BotBrain {
 	private boolean combatPrev;
 	/** Keeps the camera near the kit's players (1.9 study). */
 	final AimTuner tuner = new AimTuner();
+	/** 2.6.4: measurement only (see Instrument): never read by the bot. */
+	public final Instrument ins = new Instrument();
 
 	public void tick(Mannequin self, BotSettings s) {
+		ins.begin(self, s);
 		if (combatPrev) {
 			float ys = Mth.wrapDegrees(self.getYRot() - prevYaw) * 20F, ps = (self.getXRot() - prevPitch) * 20F;
 			stats.yaw(ys);
@@ -124,6 +127,8 @@ public final class BotBrain {
 		combatPrev = false;
 		if (self.level() instanceof ServerLevel lv && s.enabled && self.isAlive() && breakoutTick(lv, self, s)) {
 			voidGuard(lv, self);
+			ins.exit(Instrument.Exit.BREAKOUT);
+			ins.end(self, target);
 			return;
 		}
 		tickInner(self, s);
@@ -137,10 +142,14 @@ public final class BotBrain {
 			hunger.tick(level, self, s, stats);
 			mending.absorb(level, self, stats);
 		}
+		ins.end(self, target);
 	}
 
 	private void tickInner(Mannequin self, BotSettings s) {
-		if (!(self.level() instanceof ServerLevel level)) return;
+		if (!(self.level() instanceof ServerLevel level)) {
+			ins.exit(Instrument.Exit.NOT_SERVER);
+			return;
+		}
 		ticksSinceAttack++;
 		if (actionCooldown > 0) actionCooldown--;
 		if (pearlCooldown > 0) pearlCooldown--;
@@ -155,6 +164,7 @@ public final class BotBrain {
 			stopUsing(self);
 			self.setSprinting(false);
 			walker.stopMining(level, self);
+			ins.exit(Instrument.Exit.DISABLED);
 			return;
 		}
 		if (tactic == null || !s.style.equals(tacticKit)) {
@@ -181,6 +191,7 @@ public final class BotBrain {
 		// a long fall: land it with water, a wind charge or a pearl (1.9: looks ahead, any time, even mid-bite)
 		if (landing(level, self, s)) {
 			if (eating) cancelEating(self, s);
+			ins.exit(Instrument.Exit.LANDING);
 			return;
 		}
 
@@ -201,11 +212,15 @@ public final class BotBrain {
 				} else {
 					retreat(self);
 				}
+				ins.exit(Instrument.Exit.EATING);
 				return;
 			}
 			if (eating) finishEating(self, s); // a cancelled bite was already put away
 		}
-		if (hazards(level, self, s)) return;
+		if (hazards(level, self, s)) {
+			ins.exit(Instrument.Exit.HAZARDS);
+			return;
+		}
 
 		// 1.18: whom to fight comes from the bot's target spec (BotTargets); "most/least" picks are looked at again once a second
 		LivingEntity found = BotTargets.choose(level, self, s, target, self.tickCount % 20 == 0);
@@ -217,30 +232,56 @@ public final class BotBrain {
 			crossbow.reset();
 			episode.reset();
 		}
-		if (blasts(level, self, s)) return;
-		if (dodgeCreeper(level, self, s)) return;
-		if (dodgeTnt(level, self, s)) return;
-		if (retaliate(level, self, s)) return;
-		if (liquids.tick(this, level, self, s, target)) return;
+		if (target != null) ins.add(Instrument.WITH_TARGET);
+		if (blasts(level, self, s)) {
+			ins.exit(Instrument.Exit.BLASTS);
+			return;
+		}
+		if (dodgeCreeper(level, self, s)) {
+			ins.exit(Instrument.Exit.DODGE_CREEPER);
+			return;
+		}
+		if (dodgeTnt(level, self, s)) {
+			ins.exit(Instrument.Exit.DODGE_TNT);
+			return;
+		}
+		if (retaliate(level, self, s)) {
+			ins.exit(Instrument.Exit.RETALIATE);
+			return;
+		}
+		if (liquids.tick(this, level, self, s, target)) {
+			ins.exit(Instrument.Exit.LIQUIDS);
+			return;
+		}
 		if (target == null) {
 			walker.stopMining(level, self);
 			self.setSprinting(false);
 			// nobody around: top up the food bar and mend the gear (1.10)
 			if (!eating && hungry(s, false) && hasSteak(self, s)) {
 				startEating(self, s, foodFor(self, s));
+				ins.exit(Instrument.Exit.IDLE_EAT);
 				return;
 			}
-			if (mending.tick(level, self, s, stats, true)) return;
+			if (mending.tick(level, self, s, stats, true)) {
+				ins.exit(Instrument.Exit.IDLE_MEND);
+				return;
+			}
 			stopUsing(self);
+			ins.exit(Instrument.Exit.IDLE);
 			return;
 		}
 
 		double dist = self.distanceTo(target);
 		if (dist > s.followRange) {
-			if (readPearl(level, self, s)) return; // far off: a pearl after theirs still beats walking
+			if (readPearl(level, self, s)) { // far off: a pearl after theirs still beats walking
+				ins.exit(Instrument.Exit.FAR_PEARL);
+				return;
+			}
 			chase(level, self, s);
+			ins.exit(Instrument.Exit.CHASE);
 			return;
 		}
+		ins.add(Instrument.IN_RANGE);
 		farming.reset();
 		if (towerState == 0) walker.stopMining(level, self); // (a tower in progress may be digging)
 		pointTrackers(level, self, s);
@@ -248,20 +289,30 @@ public final class BotBrain {
 		if (reactionLeft > 0) {
 			reactionLeft--;
 			holdWeapon(self, s);
+			ins.exit(Instrument.Exit.REACTION);
 			return;
 		}
 		stats.markStart(level.getGameTime());
 		combatPrev = true;
+		ins.add(Instrument.ENGAGED);
 		if (s.learn) learnTick(self, s, target);
+		if (s.learn) ins.stanceActive(episode.action);
 		// mid elytra dive the tactic flies the bot; it lands (chestplate back on) before healing or anything else
 		if (tactic.gliding()) {
 			tactic.tick(this, level, self, s, target, dist);
+			ins.exit(Instrument.Exit.GLIDING);
 			return;
 		}
-		if (heal(level, self, s, dist)) return;
+		if (heal(level, self, s, dist)) {
+			ins.exit(Instrument.Exit.HEAL);
+			return;
+		}
 		// 2.6.2: their pearl comes last of the urgent things (after dodging, hitting back, liquids, healing), and only
 		// while they are out of reach: a player still in reach is hit, not left for where their pearl will land
-		if (dist > s.reach + 1.5 && readPearl(level, self, s)) return;
+		if (dist > s.reach + 1.5 && readPearl(level, self, s)) {
+			ins.exit(Instrument.Exit.PEARL_READ);
+			return;
+		}
 		// worn Mending gear (armor first of all): bottles at the feet whenever it has a moment (1.12: mid-fight too,
 		// like players do - a few blocks of room is enough, and when the armor is nearly gone even less)
 		boolean closing = target.getKnownMovement().horizontalDistanceSqr() > 0.01
@@ -270,25 +321,55 @@ public final class BotBrain {
 		boolean room = dist > 4.5 && !(closing && dist < 6.5) || worn < 0.25F && dist > 3.2;
 		if (mending.tick(level, self, s, stats, room)) {
 			retreat(self);
+			ins.exit(Instrument.Exit.MENDING);
 			return;
 		}
-		if (escape(level, self, s, target, dist)) return;
+		if (escape(level, self, s, target, dist)) {
+			ins.exit(Instrument.Exit.ESCAPE);
+			return;
+		}
 		// a long drop costs hearts: deeper the healthier it is (fall damage is the drop minus 3)
 		float hpNow = self.getHealth();
 		walker.maxDrop = hpNow >= 14F ? 8 : hpNow >= 10F ? 6 : hpNow >= 7F ? 4 : 3;
-		if (climb(level, self, s, target, dist)) return;
-		if (tower(level, self, s, target)) return;
-		if (buffs(level, self, s)) return;
-		if (mobility.tick(this, level, self, s, target, dist)) return;
+		if (climb(level, self, s, target, dist)) {
+			ins.exit(Instrument.Exit.CLIMB);
+			return;
+		}
+		if (tower(level, self, s, target)) {
+			ins.exit(Instrument.Exit.TOWER);
+			return;
+		}
+		if (buffs(level, self, s)) {
+			ins.exit(Instrument.Exit.BUFFS);
+			return;
+		}
+		if (mobility.tick(this, level, self, s, target, dist)) {
+			ins.exit(Instrument.Exit.MOBILITY);
+			return;
+		}
 		// 1.15: a crossbow being loaded keeps loading; a loaded one is a free shot from mid range
-		if (crossbow.charging() && crossbow.reload(this, level, self, s, target, dist)) return;
+		if (crossbow.charging() && crossbow.reload(this, level, self, s, target, dist)) {
+			ins.exit(Instrument.Exit.CROSSBOW_LOADING);
+			return;
+		}
 		// crystal: the kit's slow falling bolts are for a target already up in the air (it floats there for the crystals)
 		boolean boltNow = !"crystal".equals(s.style) || !target.onGround() && target.getDeltaMovement().y > -0.3;
 		// 2.0: the cart kit keeps a loaded crossbow for "rail, cart, fire, crossbow" when it has flint and steel
 		if ("tnt_cart".equals(s.style) && BotInventory.has(s.inventory, Items.FLINT_AND_STEEL)) boltNow = false;
-		if (boltNow && crossbow.fire(this, level, self, s, target, dist, "crystal".equals(s.style) ? 6.0 : 4.5, 30.0)) return;
-		if (tactic.tick(this, level, self, s, target, dist)) return;
-		if (crossbow.reload(this, level, self, s, target, dist)) return;
+		if (boltNow && crossbow.fire(this, level, self, s, target, dist, "crystal".equals(s.style) ? 6.0 : 4.5, 30.0)) {
+			ins.exit(Instrument.Exit.CROSSBOW_FIRE);
+			return;
+		}
+		if (tactic.tick(this, level, self, s, target, dist)) {
+			ins.exit(Instrument.Exit.TACTIC);
+			return;
+		}
+		ins.add(Instrument.TACTIC_DECLINED);
+		if (crossbow.reload(this, level, self, s, target, dist)) {
+			ins.exit(Instrument.Exit.CROSSBOW_RELOAD);
+			return;
+		}
+		ins.exit(Instrument.Exit.MELEE);
 		holdWeapon(self, s);
 		melee(level, self, s, target, dist, true);
 	}
@@ -586,8 +667,10 @@ public final class BotBrain {
 		RandomSource random = self.getRandom();
 		pickMelee(self, s, reachTo(self, t));
 		// watch how the player moves up close (MoveLearner's human prior)
-		if (s.learn && t instanceof Player tp) MoveLearner.watch(s.style, tp, self, reachTo(self, t), chargeOf(t) > 0.9F,
-			ticksSinceAttack >= cooldownTicks(self));
+		if (s.learn && t instanceof Player tp) {
+			ins.watchCall();
+			MoveLearner.watch(s.style, tp, self, reachTo(self, t), chargeOf(t) > 0.9F, ticksSinceAttack >= cooldownTicks(self));
+		}
 		int cooldown = cooldownTicks(self);
 		int needTicks = Math.max(1, Math.round(cooldown * s.swingTiming) + swingJitter);
 		boolean ready = ticksSinceAttack >= needTicks;
@@ -722,6 +805,7 @@ public final class BotBrain {
 					side = -side;
 				}
 				if (!special && s.learn && sTap <= 0) {
+					float insF0 = forward, insS0 = side; // 2.6.4 measurement only
 					// learned stance (see Learner) reshapes the footwork; the coded techniques stay as they are
 					switch (episode.action) {
 						case PRESS -> forward = reach > 1.3 ? 1F : 0.3F;
@@ -740,6 +824,7 @@ public final class BotBrain {
 						default -> {
 						}
 					}
+					ins.stanceBlock(episode.action, ready, insF0, insS0, forward, side);
 				}
 				if (!special && s.learn && sTap <= 0 && stillJump <= 0 && reach < 5) {
 					// learned footwork (MoveLearner): in a share of the plain moments, more as it learns
@@ -750,6 +835,7 @@ public final class BotBrain {
 							float dealt = me.targetHp - (t.getHealth() + t.getAbsorptionAmount());
 							float taken = me.selfHp - (self.getHealth() + self.getAbsorptionAmount());
 							MoveLearner.update(s.style, me.state, me.action, Mth.clamp(dealt - taken, -10F, 10F), st);
+							ins.add(Instrument.MOVE_UPDATES);
 						}
 						me.state = st;
 						me.timer = MoveLearner.DECIDE_EVERY;
@@ -759,10 +845,13 @@ public final class BotBrain {
 						float conf = MoveLearner.confidence(s.style);
 						me.action = conf > 0F && random.nextFloat() < 0.15F + 0.55F * conf ? MoveLearner.choose(s.style, st, s) : -1;
 						if (me.action >= 0) stats.inc("footwork_" + MoveLearner.NAMES[me.action]);
+						ins.moveDecision(conf, me.action);
 					}
 					if (me.action >= 0) {
+						float insF0 = forward, insS0 = side; // 2.6.4 measurement only
 						forward = MoveLearner.MOVES[me.action][0];
 						side = MoveLearner.MOVES[me.action][1] * (side != 0F ? Math.abs(side) : 1F);
+						ins.moveTick(insF0, insS0, forward, side);
 					}
 				}
 				self.zza = forward;
@@ -1033,9 +1122,11 @@ public final class BotBrain {
 			float reward = (dealt - taken) * 0.5F;
 			if (!t.isAlive() || t.getHealth() <= 0F) reward += 10F;
 			Learner.update(s.style, ep.state, ep.action, reward, state);
+			ins.add(Instrument.LEARN_UPDATES);
 		}
 		ep.state = state;
 		ep.action = Learner.choose(s.style, state, s);
+		ins.learnDecision(ep.action);
 		ep.targetHp = tHp;
 		ep.selfHp = sHp;
 	}

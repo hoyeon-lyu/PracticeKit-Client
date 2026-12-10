@@ -117,6 +117,7 @@ public final class BotCommands {
 					ctx.getSource().sendSuccess(() -> Component.translatable("command.practicekit.stats.reset", list.size()), false);
 					return list.size();
 				})))
+			.then(InstrumentCommands.node()) // 2.6.4: measurement counters (no effect on play)
 			.then(Commands.literal("learning")
 				.then(Commands.literal("stats").executes(ctx -> {
 					List<String> lines = kr.hoyeon.practicekit.bot.Learner.stats();

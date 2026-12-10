@@ -41,6 +41,11 @@ public final class Learner {
 	private static final Map<String, Integer> UPDATES = new TreeMap<>();
 	private static boolean dirty;
 	private static Path file;
+	/**
+	 * 2.6.4, for measurement runs only: while true no table changes (stances, footwork, the watched player prior),
+	 * so two runs start from the same model. Off unless /practicebot instrument freeze on; never saved.
+	 */
+	public static volatile boolean frozen;
 
 	private Learner() {
 	}
@@ -76,6 +81,7 @@ public final class Learner {
 	}
 
 	static synchronized void update(String style, int state, Stance action, float reward, int next) {
+		if (frozen) return;
 		float[][] q = table(style);
 		float maxNext = q[next][0];
 		for (int a = 1; a < ACTIONS; a++) maxNext = Math.max(maxNext, q[next][a]);
@@ -89,6 +95,8 @@ public final class Learner {
 
 	public static synchronized void load(MinecraftServer server) {
 		MoveLearner.load(server); // 1.13: the learned footwork lives next to the stances
+		Instrument.clearKits(); // 2.6.4: kit totals belong to one world
+		frozen = false;
 		TABLES.clear();
 		UPDATES.clear();
 		dirty = false;
@@ -135,6 +143,25 @@ public final class Learner {
 			dirty = false;
 		} catch (IOException ignored) {
 		}
+	}
+
+	/** 2.6.4: the learned stances as they are in memory now, in the file's format (for model snapshots). */
+	public static synchronized List<String> modelLines() {
+		List<String> lines = new ArrayList<>();
+		lines.add("# PracticeKit learned stances: style state " + String.join(" ", names()));
+		TABLES.forEach((style, q) -> {
+			lines.add(style + " -1 " + UPDATES.getOrDefault(style, 0));
+			for (int st = 0; st < STATES; st++) {
+				boolean any = false;
+				for (float v : q[st]) any |= v != 0F;
+				if (!any) continue;
+				StringBuilder b = new StringBuilder(style).append(' ').append(st);
+				for (float v : q[st]) b.append(' ').append(String.format(Locale.ROOT, "%.6f", v));
+				lines.add(b.toString());
+			}
+		});
+		lines.addAll(MoveLearner.modelLines());
+		return lines;
 	}
 
 	public static synchronized void reset(String style) {
