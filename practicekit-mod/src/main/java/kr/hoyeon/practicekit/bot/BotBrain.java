@@ -886,7 +886,16 @@ public final class BotBrain {
 					// intent allows
 					ins.footBlock();
 					MoveLearner.Episode me = moveEpisode;
-					if (--me.timer <= 0 || me.state < 0) {
+					// 2.8.1: when the footwork option ends. A learned pick runs for 6 ticks it was actually applied
+					// (OptionClock k, the SMDP time); it ends early when the intent above it changed (its reward under the
+					// new intent is not the old state's), or after 6 block ticks in a row the mask kept it expired (else a
+					// pick the mask forbids for good would hold the slot). The coded footwork (no pick) gets its next chance
+					// after 6 block ticks.
+					boolean intentChanged = me.state >= 0 && me.intent != intent;
+					String endWhy = me.state < 0 ? "decision" : intentChanged ? "intent_change"
+						: me.action >= 0 ? clock.foot.k >= MoveLearner.DECIDE_EVERY ? "decision" : me.expiredRun >= MoveLearner.DECIDE_EVERY ? "expired" : null
+						: --me.timer <= 0 ? "decision" : null;
+					if (endWhy != null) {
 						int st = MoveLearner.state(MoveLearner.situation(reach, ready, targetCharged), intent);
 						// what the intent allows now (also the next state's options for the update below)
 						boolean[] allowed = new boolean[MoveLearner.ACTIONS];
@@ -908,6 +917,7 @@ public final class BotBrain {
 						}
 						me.state = st;
 						me.timer = MoveLearner.DECIDE_EVERY;
+						me.expiredRun = 0;
 						// none at all while it is still watching (the 1.13 footwork as it was), then a growing share
 						// 2.7.1: the share of learned picks is apart from the human prior: a style never watched still tries
 						// its own footwork a little (bot against bot), so its own learning can start
@@ -923,13 +933,15 @@ public final class BotBrain {
 						if (me.action >= 0) stats.inc("footwork_" + MoveLearner.NAMES[me.action]);
 						clock.foot.start();
 						ins.moveDecision(human, own, share, MoveLearner.priorWeight(s.style), me.action, st, self.level().getGameTime(), self, t,
-							intent, allowed, fallback);
+							intent, allowed, fallback, endWhy);
 					}
 					if (me.action >= 0) {
 						float nf = MoveLearner.MOVES[me.action][0], ns = MoveLearner.MOVES[me.action][1] * (side != 0F ? Math.abs(side) : 1F);
 						if (mask.forbids(IntentMask.direction(nf, ns, self.getYRot(), toX, toZ))) {
 							ins.moveExpired(intent); // the mask changed since the pick (the swing got ready...): coded this tick
+							me.expiredRun++;
 						} else {
+							me.expiredRun = 0;
 							float insF0 = forward, insS0 = side; // 2.6.4 measurement only
 							forward = nf;
 							side = ns;
@@ -1233,7 +1245,7 @@ public final class BotBrain {
 	}
 
 	/**
-	 * Every half second of fighting: the last intent is paid, then the next one is picked. 2.8.0, SMDP: paid with its
+	 * Every 10 executed ticks (2.8.1): the last intent is paid, then the next one is picked. 2.8.0, SMDP: paid with its
 	 * return over the ticks it executed (OptionClock: the common reward, 0.7 per 10 executed ticks), bootstrapping
 	 * with 0.7^(k/10); an intent that never executed (other controllers had every tick) is not learned from.
 	 */
@@ -1244,8 +1256,9 @@ public final class BotBrain {
 			clock.intent.close();
 			ep.target = t;
 		}
-		if (++ep.timer < Learner.DECIDE_EVERY && ep.state >= 0) return;
-		ep.timer = 0;
+		// 2.8.1: the next intent after 10 ticks it actually executed (OptionClock k, the SMDP time): while a kit tactic,
+		// healing... has the bot, the intent's time stands still (before: every 10 engaged ticks)
+		if (ep.state >= 0 && clock.intent.k < Learner.DECIDE_EVERY) return;
 		int state = Learner.state(self, t, reachTo(self, t));
 		if (ep.state >= 0) {
 			OptionClock.Ret o = clock.intent;

@@ -29,7 +29,8 @@ import java.util.TreeMap;
  * <li>MECH: no rule (the coded footwork, the baseline).</li>
  * </ul>
  * Learned online with tabular Q-learning: state = distance band x own health x target health x target's swing
- * charged x target blocking (180 states), a decision every half second of fighting. 2.8.0, SMDP (see OptionClock):
+ * charged x target blocking (180 states), a decision every 10 executed ticks (2.8.1; was every half second of
+ * fighting). 2.8.0, SMDP (see OptionClock):
  * an intent is paid only for the ticks it executed (the intent stage ran and the final input kept its rule), with
  * the common reward discounted 0.7 per 10 executed ticks, and bootstraps with 0.7^(k/10); an option with no
  * executed tick is not learned from; a target change, the target's or the bot's death end it with no bootstrap.
@@ -37,13 +38,13 @@ import java.util.TreeMap;
  * the policy's own generator (PolicyRng), not Minecraft's.
  * <p>
  * One table per fighting style, shared by all bots of that style, saved in the world (practicekit/learning.txt) under
- * the key "intent-v1:&lt;style&gt;". The stance tables of earlier versions stay in the file as they were (kept, not
+ * the key "intent-v2:&lt;style&gt;" (2.8.1; "intent-v1" of 2.7.x/2.8.0 had another reward). The stance tables of earlier versions stay in the file as they were (kept, not
  * used, not carried over to the intents).
  */
 public final class Learner {
 	public enum Intent { CLOSE, HOLD_EDGE, OPEN, MECH }
 
-	static final String NS = "intent-v1:";
+	static final String NS = "intent-v2:"; // 2.8.1: SMDP values from zero (intent-v1 had another reward; kept, unused)
 	static final int STATES = 5 * 3 * 3 * 2 * 2;
 	static final int ACTIONS = Intent.values().length;
 	static final int DECIDE_EVERY = 10;
@@ -244,13 +245,11 @@ public final class Learner {
 	static final class Episode {
 		int state = -1;
 		Intent action = Intent.MECH;
-		int timer;
 		LivingEntity target;
 
 		void reset() {
 			state = -1;
 			action = Intent.MECH;
-			timer = 0;
 			target = null;
 		}
 	}

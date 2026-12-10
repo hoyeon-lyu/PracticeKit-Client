@@ -69,7 +69,7 @@ import java.util.UUID;
  * wall ticks; rewards over wall, active and executed ticks and executed discounted gamma^(j/period) (intent 0.7 per
  * 10, footwork 0.6 per 6); the learner's own reward and whether its update applied; learnable (a footwork "coded"
  * option is the baseline), q_update_eligible; totem pops; arena at start and end; end reason (decision,
- * target_change, target_dead, self_dead, disabled, bot_removed, open). 2.8.0: the learners are paid by OptionClock
+ * target_change, target_dead, self_dead, disabled, bot_removed, open; 2.8.1 footwork: intent_change, expired). 2.8.0: the learners are paid by OptionClock
  * (the same definitions, computed apart): each option records the learner's return, its executed ticks and bootstrap
  * discount (0 = terminal), or learner_skipped_not_executed (an option with no executed tick is not learned from);
  * the export compares them with the measured executed ticks and reward_executed_discounted (reward_check.learner_*).
@@ -81,7 +81,7 @@ import java.util.UUID;
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.8.0";
+	public static final String DEFINITIONS = "2.8.1";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -102,7 +102,7 @@ public final class Instrument {
 		LEARN_DECISIONS, LEARN_UPDATE_ATTEMPTS, LEARN_UPDATES_APPLIED, LEARN_SKIPPED_NOT_EXECUTED, LEARN_TERMINAL_UPDATES,
 		MOVE_DECISIONS, MOVE_NO_HUMAN_PRIOR, MOVE_NONE, MOVE_PICK, MOVE_ACTION_APPLIED_TICKS, MOVE_FORWARD_CHANGED, MOVE_SIDE_CHANGED,
 		MOVE_UPDATE_ATTEMPTS, MOVE_UPDATES_APPLIED, MOVE_UPDATE_WITHOUT_OPEN_OPTION, MOVE_UPDATE_AFTER_TARGET_CHANGE,
-		MOVE_SKIPPED_NOT_EXECUTED, MOVE_TERMINAL_UPDATES, MOVE_PRIOR_WEIGHT_PARTIAL,
+		MOVE_SKIPPED_NOT_EXECUTED, MOVE_TERMINAL_UPDATES, MOVE_PRIOR_WEIGHT_PARTIAL, MOVE_END_INTENT_CHANGE, MOVE_END_EXPIRED,
 		WATCH_TICKS_VALID, WATCH_TICKS_HURT, WATCH_TICKS_ITEM_USE, WATCH_TICKS_NO_DIRECTION,
 		WATCH_WINDOWS_COMMITTED, WATCH_WINDOWS_DISCARDED, WATCH_WINDOWS_FROZEN, WATCH_RESETS_TARGET, WATCH_RESETS_RANGE,
 		WATCH_LABEL_CLOSE, WATCH_LABEL_HOLD_EDGE, WATCH_LABEL_OPEN, WATCH_SAMPLES_ADDED,
@@ -564,7 +564,7 @@ public final class Instrument {
 	 * ends, the new one starts.
 	 */
 	void moveDecision(float human, float own, float share, float priorWeight, int action, int state, long gameTime, Mannequin selfEntity,
-		LivingEntity target, Learner.Intent intent, boolean[] allowed, boolean fallback) {
+		LivingEntity target, Learner.Intent intent, boolean[] allowed, boolean fallback, String endWhy) {
 		add(C.MOVE_DECISIONS);
 		// 2.8.0: no human prior at all = its weight in the pick is 0 (before: the human confidence, 0 until the warm-up)
 		if (priorWeight <= 0F) add(C.MOVE_NO_HUMAN_PRIOR);
@@ -584,7 +584,9 @@ public final class Instrument {
 			if (!allowed[action]) addIntent(i, S.MOVE_MASK_VIOLATIONS);
 		}
 		footTargetChanged = false;
-		close(footOpt, "decision", gameTime, selfEntity, target);
+		if (footOpt != null && "intent_change".equals(endWhy)) add(C.MOVE_END_INTENT_CHANGE);
+		if (footOpt != null && "expired".equals(endWhy)) add(C.MOVE_END_EXPIRED);
+		close(footOpt, endWhy == null ? "decision" : endWhy, gameTime, selfEntity, target);
 		footOpt = new Opt("footwork", self, gameTime, state, action, target == null ? "-" : target.getStringUUID(), arena());
 		footOpt.intent = i;
 		footOpt.masked = allowed.length - allowedN;

@@ -35,6 +35,7 @@ import java.util.TreeMap;
  * the rest renormalized. "still" is never forbidden, so a pick always exists; if none did, the coded footwork would
  * be used (counted). Circling is footwork now (left/right), no longer a Learner choice. Tables under
  * "footwork-v2:&lt;style&gt;"; the 16-state tables of earlier versions stay in the file unchanged and unused.
+ * 2.8.1: "footwork-v3:&lt;style&gt;", the SMDP values from zero; the human prior carried over (see migrate).
  * <p>
  * 1.14, feedback: a fresh bot moves exactly as before (the coded footwork); only after it has watched the
  * player for a while (30 s of close fighting) does what it saw start to feed back, growing with what it watched:
@@ -47,7 +48,9 @@ public final class MoveLearner {
 		{1F, 0F}, {-1F, 0F}, {0F, -1F}, {0F, 1F}, {1F, -1F}, {1F, 1F}, {-1F, -1F}, {-1F, 1F}, {0F, 0F}};
 	static final String[] NAMES = {"in", "out", "left", "right", "in_left", "in_right", "out_left", "out_right", "still"};
 	static final int ACTIONS = MOVES.length;
-	static final String NS = "footwork-v2:";
+	static final String NS = "footwork-v3:";
+	/** 2.8.1: the 2.7.x/2.8.0 tables: only their human part (prior, watched ticks, rhythm) is carried over, once. */
+	static final String OLD_NS = "footwork-v2:";
 	static final int SITUATIONS = 4 * 2 * 2;
 	static final int STATES = SITUATIONS * Learner.ACTIONS;
 	static final int DECIDE_EVERY = 6;
@@ -62,6 +65,8 @@ public final class MoveLearner {
 	private static final Map<java.util.UUID, Integer> LAST_SIDE = new java.util.HashMap<>();
 	/** Lines of earlier versions' tables, written back unchanged. */
 	private static final List<String> LEGACY = new ArrayList<>();
+	/** 2.8.1: NS + style -> what was carried over from OLD_NS (saved as "key m ...", so it never runs twice). */
+	private static final Map<String, String> MIGRATED = new TreeMap<>();
 	/** Close-fight ticks to watch before any of it feeds back (30 s). */
 	static final int WARMUP = 600;
 	private static boolean dirty;
@@ -231,6 +236,7 @@ public final class MoveLearner {
 		COUNTS.clear();
 		RHYTHM.clear();
 		LEGACY.clear();
+		MIGRATED.clear();
 		dirty = false;
 		file = server.getWorldPath(LevelResource.ROOT).resolve("practicekit").resolve("movement.txt");
 		if (!Files.isRegularFile(file)) return;
@@ -241,6 +247,10 @@ public final class MoveLearner {
 				String key = p[0];
 				if (!key.startsWith(NS)) {
 					LEGACY.add(line.trim()); // a table of an earlier version: kept as it is
+					continue;
+				}
+				if (p[1].equals("m")) {
+					MIGRATED.put(key, String.join(" ", java.util.Arrays.copyOfRange(p, 2, p.length)));
 					continue;
 				}
 				if (p[1].equals("r") && p.length >= 5) {
@@ -263,17 +273,83 @@ public final class MoveLearner {
 			PRIOR.clear();
 			COUNTS.clear();
 		}
+		migrate();
+	}
+
+	/**
+	 * 2.8.1: the footwork values were learned with another reward (clamped damage trade, a discount per decision) and
+	 * mean something else than the SMDP returns: footwork-v3 starts its Q from zero. What it watched of the player is
+	 * still good and carried over from footwork-v2 once per style: the prior (p), the watched ticks (n[0]) and the
+	 * rhythm (r); its own decisions (n[1]) start at 0 and q is left behind. The old lines stay in the file unchanged.
+	 * The carried prior predates 2.8.0, so samples from the bot's weapon-swap ticks (a readiness from before the swap)
+	 * are in it; the marker line says so.
+	 */
+	private static void migrate() {
+		Map<String, float[][]> oldP = new TreeMap<>();
+		Map<String, long[]> oldN = new TreeMap<>(), oldR = new TreeMap<>();
+		for (String line : LEGACY) {
+			String[] p = line.split("\\s+");
+			if (p.length < 3 || !p[0].startsWith(OLD_NS)) continue;
+			try {
+				String style = p[0].substring(OLD_NS.length());
+				switch (p[1]) {
+					case "n" -> oldN.put(style, new long[]{Long.parseLong(p[2]), p.length > 3 ? Long.parseLong(p[3]) : 0});
+					case "r" -> {
+						if (p.length >= 5) oldR.put(style, new long[]{Long.parseLong(p[2]), Long.parseLong(p[3]), Long.parseLong(p[4])});
+					}
+					case "p" -> {
+						int st = Integer.parseInt(p[2]);
+						if (st >= 0 && st < STATES && p.length >= 3 + ACTIONS) {
+							float[] row = oldP.computeIfAbsent(style, k -> new float[STATES][ACTIONS])[st];
+							for (int a = 0; a < ACTIONS; a++) row[a] = Float.parseFloat(p[3 + a]);
+						}
+					}
+					default -> {
+					}
+				}
+			} catch (RuntimeException ignored) {
+				// a broken old line is just not carried over
+			}
+		}
+		java.util.Set<String> styles = new java.util.TreeSet<>(oldP.keySet());
+		styles.addAll(oldN.keySet());
+		styles.addAll(oldR.keySet());
+		for (String style : styles) {
+			String key = NS + style;
+			if (MIGRATED.containsKey(key)) continue; // done before
+			if (Q.containsKey(key) || PRIOR.containsKey(key) || COUNTS.containsKey(key) || RHYTHM.containsKey(key)) {
+				MIGRATED.put(key, "skipped footwork-v2: footwork-v3 data already present");
+				dirty = true;
+				continue;
+			}
+			if (oldP.containsKey(style)) PRIOR.put(key, oldP.get(style));
+			long[] n = oldN.get(style);
+			COUNTS.put(key, new long[]{n == null ? 0 : n[0], 0});
+			if (oldR.containsKey(style)) RHYTHM.put(key, oldR.get(style));
+			MIGRATED.put(key, "from footwork-v2 (p, n_watched " + (n == null ? 0 : n[0]) + ", r; q not carried, n_decided reset 0)"
+				+ " pre-2.8.0 prior: weapon-swap tick samples not filtered");
+			dirty = true;
+		}
+	}
+
+	/** 2.8.1: NS + style -> the carry-over marker. */
+	static synchronized Map<String, String> migrations() {
+		return new TreeMap<>(MIGRATED);
 	}
 
 	private static List<String> lines(String format) {
 		List<String> lines = new ArrayList<>();
 		lines.add("# PracticeKit learned footwork (" + NS + "style, state = situation x 4 + intent): key q|p state "
-			+ String.join(" ", NAMES) + " / key n watched decided / key r samples turns still; other keys: earlier versions, kept unchanged");
+			+ String.join(" ", NAMES) + " / key n watched decided / key r samples turns still / key m carried over from footwork-v2 (once);"
+			+ " other keys: earlier versions, kept unchanged");
 		java.util.Set<String> keys = new java.util.TreeSet<>(COUNTS.keySet());
 		keys.addAll(Q.keySet());
 		keys.addAll(PRIOR.keySet());
 		keys.addAll(RHYTHM.keySet());
+		keys.addAll(MIGRATED.keySet());
 		for (String key : keys) {
+			String m = MIGRATED.get(key);
+			if (m != null) lines.add(key + " m " + m);
 			long[] c = COUNTS.get(key);
 			if (c != null) lines.add(key + " n " + c[0] + " " + c[1]);
 			long[] r = RHYTHM.get(key);
@@ -317,6 +393,7 @@ public final class MoveLearner {
 			COUNTS.clear();
 			RHYTHM.clear();
 			LEGACY.clear();
+			MIGRATED.clear(); // nothing old is left to carry over
 		} else {
 			Q.remove(NS + style);
 			PRIOR.remove(NS + style);
@@ -341,7 +418,8 @@ public final class MoveLearner {
 			int top = 0;
 			for (int a = 1; a < ACTIONS; a++) if (mid[a] > mid[top]) top = a;
 			float[] fb = feedback(style);
-			out.add(key + ": watched " + c[0] + " ticks, tried " + c[1] + ", player mostly " + NAMES[top]
+			out.add(key + (MIGRATED.containsKey(key) && MIGRATED.get(key).startsWith("from") ? " (prior from footwork-v2)" : "")
+				+ ": watched " + c[0] + " ticks, tried " + c[1] + ", player mostly " + NAMES[top]
 				+ String.format(Locale.ROOT, " (%.0f%%)", 100 * mid[top] / Math.max(1F, sum(mid)))
 				+ (fb[0] > 0 ? String.format(Locale.ROOT, ", feedback %.0f%%: turns every %.0f ticks, still %.0f%%", 100 * fb[0], fb[1], 100 * fb[2])
 					: c[0] < WARMUP ? ", watching (" + c[0] + "/" + WARMUP + ")" : ""));
@@ -358,6 +436,8 @@ public final class MoveLearner {
 	/** Per-bot bookkeeping of the footwork decision in progress. */
 	static final class Episode {
 		int state = -1, action = -1, timer;
+		/** 2.8.1: block ticks in a row the mask kept the pick from being applied. */
+		int expiredRun;
 		/** 2.7.0: the intent the pick was made under (its mask is checked again every tick it is applied). */
 		Learner.Intent intent = Learner.Intent.MECH;
 
@@ -365,6 +445,7 @@ public final class MoveLearner {
 			state = -1;
 			action = -1;
 			timer = 0;
+			expiredRun = 0;
 		}
 	}
 }

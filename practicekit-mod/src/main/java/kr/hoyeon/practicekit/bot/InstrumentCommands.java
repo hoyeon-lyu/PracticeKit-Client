@@ -224,6 +224,9 @@ final class InstrumentCommands {
 		exp.addProperty("model_sha256_at_end", modelHash());
 		root.add("experiment", exp);
 		root.add("build", build());
+		JsonObject mig = new JsonObject();
+		MoveLearner.migrations().forEach(mig::addProperty);
+		root.add("prior_migration", mig); // 2.8.1
 		List<Instrument.Opt> options = Instrument.options();
 		JsonArray bots = new JsonArray();
 		for (Instrument.Bot b : Instrument.bots()) {
