@@ -91,7 +91,7 @@ import java.util.UUID;
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.8.5";
+	public static final String DEFINITIONS = "2.8.6";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -120,6 +120,16 @@ public final class Instrument {
 		WATCH_SWAP_TICKS, WATCH_SWAP_SAMPLES_EXCLUDED, WATCH_READY_CHANGED_SWAP, WATCH_READY_CHANGED_OTHER, WATCH_WINDOWS_RECORDED,
 		REWARD_INTERVALS, REWARD_INTERVALS_NO_BASELINE, REWARD_INTERVALS_TARGET_CHANGED, INTERVALS_UNMEASURED_AT_REMOVAL,
 		TOTEM_POPS_SELF, TOTEM_POPS_TARGET, TARGET_DEATHS, SELF_DEATHS
+	}
+
+	/**
+	 * 2.8.6: why the intent stage of melee() did not run on a tick that ended in plain melee (exit MELEE): melee()
+	 * called without movement (move = false), its movement by the path finder (no line of sight, farther than 7,
+	 * or more than 1.5 up or down and farther than 3), circling to the back of a raised shield, zig-zag against a
+	 * drawn bow, an S-tap in progress, learning off, or melee() not reaching its movement at all.
+	 */
+	public enum MR {
+		NOT_REACHED, NO_MOVE, NAV_NO_LOS, NAV_FAR, NAV_HEIGHT, BACKSTAB, BOW_DODGE, STAP, LEARNING_OFF, STAGE_RAN
 	}
 
 	/** Realized motion, per lag 1-3 (JSON: lower case). */
@@ -155,6 +165,8 @@ public final class Instrument {
 	final long[] band = new long[4];
 	/** 2.8.5, resume check experiment: per suspension length 1-4, 5-9, 10-59, 60+: resumes, checks, switches. */
 	final long[][] rv = new long[4][3];
+	/** 2.8.6: melee ticks without the intent stage, by reason (MR; STAGE_RAN is never counted here). */
+	final long[] noStage = new long[MR.values().length];
 	static final String[] RV_BANDS = {"gap_1_4", "gap_5_9", "gap_10_59", "gap_60_plus"};
 	final double[] bandRadial = new double[4], bandAbs = new double[4];
 
@@ -233,6 +245,7 @@ public final class Instrument {
 		double lastExecReach = Double.NaN;
 		float lastExecSelf = Float.NaN, lastExecTarget = Float.NaN;
 		final long[] gapExits = new long[Exit.values().length];
+		final long[] noStageBy = new long[MR.values().length];
 		final JsonArray resumes = new JsonArray();
 		JsonObject unresumed;
 
@@ -340,6 +353,9 @@ public final class Instrument {
 				o.add("controller_ticks", ct);
 				o.addProperty("melee_no_intent_stage", meleeNoStage);
 				o.addProperty("melee_final_violates", meleeViolates);
+				JsonObject nb = new JsonObject();
+				for (MR m : MR.values()) if (noStageBy[m.ordinal()] > 0) nb.addProperty(m.name().toLowerCase(Locale.ROOT), noStageBy[m.ordinal()]);
+				o.add("melee_no_intent_stage_by_reason", nb); // 2.8.6
 				o.add("resumes", resumes);
 				o.addProperty("suspensions", resumes.size() + (unresumed != null ? 1 : 0));
 				if (unresumed != null) o.add("unresumed", unresumed);
@@ -364,6 +380,7 @@ public final class Instrument {
 	// this tick
 	private Exit exit;
 	private boolean block, moveApplied, footBlock, engagedThisTick;
+	private MR meleeReason = MR.NOT_REACHED;
 	private int blockIntent, watchedThisTick;
 	private IntentMask blockMask = IntentMask.FREE;
 	private float postIntentF, postIntentS, postMoveF, postMoveS;
@@ -427,6 +444,7 @@ public final class Instrument {
 			if (selfEntity.isAlive()) deadCounted = false;
 			exit = null;
 			block = moveApplied = footBlock = engagedThisTick = false;
+			meleeReason = MR.NOT_REACHED;
 			blockMask = IntentMask.FREE;
 			watchedThisTick = 0;
 			add(C.TICKS);
@@ -525,6 +543,11 @@ public final class Instrument {
 			i.bandRadial[b] += radial;
 			i.bandAbs[b] += Math.abs(radial);
 		}
+	}
+
+	/** 2.8.6: where melee()'s movement went this tick (the last call wins). */
+	void meleeReason(MR r) {
+		meleeReason = r;
 	}
 
 	/** The path that ends this tick (the first one named wins). */
@@ -754,12 +777,17 @@ public final class Instrument {
 				intentExecuted = !violates;
 			}
 			if (moveApplied) footExecuted = same(fz, postMoveF) && same(fx, postMoveS);
+			if (e == Exit.MELEE && !block) {
+				for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) if (i != null) i.noStage[meleeReason.ordinal()]++;
+			}
 			if (intentOpt != null) {
 				Opt io = intentOpt;
 				io.exitTicks[e.ordinal()]++;
 				if (e == Exit.MELEE) {
-					if (!block) io.meleeNoStage++;
-					else if (!intentExecuted) io.meleeViolates++;
+					if (!block) {
+						io.meleeNoStage++;
+						io.noStageBy[meleeReason.ordinal()]++;
+					} else if (!intentExecuted) io.meleeViolates++;
 				}
 				// 2.8.3: suspensions of the intent (measurement only)
 				if (intentExecuted) {
@@ -925,6 +953,7 @@ public final class Instrument {
 		java.util.Arrays.fill(bandRadial, 0);
 		java.util.Arrays.fill(bandAbs, 0);
 		for (long[] r : rv) java.util.Arrays.fill(r, 0);
+		java.util.Arrays.fill(noStage, 0);
 	}
 
 	/** 2.6.6: nothing measured before a reset reaches the next experiment (intervals, flags, pending checks, target). */
@@ -1218,6 +1247,9 @@ public final class Instrument {
 			rvj.add(RV_BANDS[i], r);
 		}
 		o.add("resume_check_by_gap", rvj); // 2.8.5
+		JsonObject ns = new JsonObject();
+		for (MR m : MR.values()) ns.addProperty(m.name().toLowerCase(Locale.ROOT), noStage[m.ordinal()]);
+		o.add("melee_no_intent_stage_by_reason", ns); // 2.8.6
 		JsonObject inv = new JsonObject();
 		inv.addProperty("mask_violations", mask());
 		inv.addProperty("unknown_exits", exits[Exit.UNKNOWN.ordinal()]);

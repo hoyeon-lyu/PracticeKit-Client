@@ -61,6 +61,8 @@ public final class EvalRunner {
 	private static final List<Run> RUNS = new ArrayList<>();
 	/** Evaluation bots carry this: they never fall back to another target (BotTargets). */
 	public static final String TAG = "practicekit.eval_bot";
+	/** 2.8.6: trainer bots carry this one: they too never fall back to another target. */
+	public static final String TRAIN_TAG = "practicekit.train_bot";
 	private static int nextId;
 
 	/** Whether any evaluation runs (the learning stays frozen and the model stays as it is meanwhile). */
@@ -82,8 +84,12 @@ public final class EvalRunner {
 		net.minecraft.core.BlockPos min;
 		net.minecraft.world.level.block.state.BlockState[] arena;
 		int sx, sy, sz, restoredBlocks, removedEntities;
+		// 2.8.6: per round, the wall clock, and progress (health of either, or A's executed intent ticks)
+		long wallStart, lastProgress, longestStall;
+		float pa = -1, pb = -1;
+		long pe = -1;
 		Path file;
-		int winsA, winsB, draws;
+		int winsA, winsB, draws, stalled;
 		double hpDiffSum, lengthSum;
 		final long[] intentDecided = new long[Learner.ACTIONS];
 		final long[] picks = new long[MoveLearner.ACTIONS];
@@ -228,10 +234,11 @@ public final class EvalRunner {
 	}
 
 	private static Mannequin spawn(Run r, String name, String opponent, boolean learn, Vec3 pos, float yaw) {
-		return spawnBot(r.level, r.kit, r.level900, name, opponent, learn, pos, yaw, "eval " + (learn ? r.policy : "nolearn"));
+		return spawnBot(r.level, r.kit, r.level900, name, opponent, learn, pos, yaw, "eval " + (learn ? r.policy : "nolearn"), TAG);
 	}
 
-	private static Mannequin spawnBot(ServerLevel level, String kit, int lv, String name, String opponent, boolean learn, Vec3 pos, float yaw, String label) {
+	private static Mannequin spawnBot(ServerLevel level, String kit, int lv, String name, String opponent, boolean learn, Vec3 pos, float yaw, String label,
+		String tag) {
 		Mannequin bot = EntityTypes.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
 		if (bot == null) return null;
 		bot.snapTo(pos.x, pos.y, pos.z, yaw, 0F);
@@ -241,7 +248,7 @@ public final class EvalRunner {
 		Kits.apply(level, bot, settings, kit);
 		settings.learn = learn;
 		settings.targetMode = opponent; // 2.8.5: the other bot of this round by its name, nobody else
-		bot.addTag(TAG);
+		bot.addTag(tag);
 		settings.name = name;
 		((PracticeBotHolder) bot).practicekit$setSettings(settings);
 		bot.setCustomName(Component.literal(name + " [" + label + "]"));
@@ -271,6 +278,11 @@ public final class EvalRunner {
 	 * a bot down is replaced 2 s later, and a pair more than 32 blocks apart (or 16 up or down) for 30 s at once. Every checkpoint (game minutes): instrument export and model snapshot
 	 * &lt;tag&gt;-segN, then a new experiment &lt;tag&gt;-segN+1. Minutes are game minutes (1200 ticks); the exports record the
 	 * wall time and the server's tick time.
+	 * <p>
+	 * Only for a world kept for experiments: the platforms replace the blocks where they stand and are left there
+	 * (nothing is put back, block entities included). 2.8.6: trainer bots never fall back to another target; a pair
+	 * whose health did not change for 60 s while neither bot executed an intent tick is replaced (stalemate_replacement,
+	 * with why the intent stage did not run - Instrument.MR - written to instrument/train-&lt;tag&gt;-events.jsonl).
 	 */
 	private static final class Trainer {
 		MinecraftServer server;
@@ -281,6 +293,53 @@ public final class EvalRunner {
 		long end, nextCheckpoint, checkpointTicks;
 		Mannequin[][] bots;
 		int[] wait, spawned, apart, separated;
+		// 2.8.6, the stalemate watchdog: per pair the last health change and the last executed intent tick, and the
+		// counters at the last progress (for what happened during a stall)
+		long[] progressTick, hpChangeTick, execTick;
+		float[][] progressHp;
+		long[][] progressExec;
+		long[][][] noStageAt, exitsAt;
+		int[] stalemates;
+		long[] stalemateTicks;
+		Path events;
+	}
+
+	/** 2.8.6: the instrument record of a bot (null until its first tick). */
+	private static Instrument.Bot record(Mannequin m) {
+		if (m == null) return null;
+		for (Instrument.Bot b : Instrument.bots()) if (b.id.equals(m.getUUID())) return b;
+		return null;
+	}
+
+	private static long executedIntentTicks(Instrument.Bot b) {
+		long n = 0;
+		if (b != null) for (int i = 0; i < Learner.ACTIONS; i++) n += b.ins.st[i][Instrument.S.EXECUTED.ordinal()];
+		return n;
+	}
+
+	private static void trainEvent(Trainer t, JsonObject o) {
+		try {
+			Files.writeString(t.events, new GsonBuilder().serializeNulls().create().toJson(o) + "\n", StandardCharsets.UTF_8,
+				StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+		} catch (IOException ignored) {
+		}
+	}
+
+	private static JsonObject delta(long[] now, long[] then, Enum<?>[] names) {
+		JsonObject o = new JsonObject();
+		for (int k = 0; k < now.length; k++) {
+			long d = now[k] - (then == null ? 0 : then[k]);
+			if (d != 0) o.addProperty(names[k].name().toLowerCase(Locale.ROOT), d);
+		}
+		return o;
+	}
+
+	private static void snapshotProgress(Trainer t, int i) {
+		for (int k = 0; k < 2; k++) {
+			Instrument.Bot r = record(t.bots[i][k]);
+			t.noStageAt[i][k] = r == null ? null : r.ins.noStage.clone();
+			t.exitsAt[i][k] = r == null ? null : r.ins.exits.clone();
+		}
 	}
 
 	private static Trainer trainer;
@@ -320,10 +379,25 @@ public final class EvalRunner {
 		t.spawned = new int[t.pairs];
 		t.apart = new int[t.pairs];
 		t.separated = new int[t.pairs];
+		t.progressTick = new long[t.pairs];
+		t.hpChangeTick = new long[t.pairs];
+		t.execTick = new long[t.pairs];
+		t.progressHp = new float[t.pairs][2];
+		t.progressExec = new long[t.pairs][2];
+		t.noStageAt = new long[t.pairs][2][];
+		t.exitsAt = new long[t.pairs][2][];
+		t.stalemates = new int[t.pairs];
+		t.stalemateTicks = new long[t.pairs];
+		try {
+			t.events = dir(t.server).resolve("train-" + t.tag + "-events.jsonl");
+		} catch (IOException e) {
+			src.sendFailure(Component.literal(e.toString()));
+			return 0;
+		}
 		for (int i = 0; i < t.pairs; i++) platform(t, i);
 		Instrument.resetAll(t.tag + "-seg1", InstrumentCommands.modelHash());
 		trainer = t;
-		return say(ctx, "학습 시작: " + kit + " " + t.pairs + "쌍, " + IntegerArgumentType.getInteger(ctx, "minutes") + "분(게임 시간), 체크포인트 "
+		return say(ctx, "주의: 학습 실행은 플랫폼 자리의 블록을 바꾸고 되돌리지 않습니다. 건축물이 없는 실험 전용 월드에서만 쓰세요.\n학습 시작: " + kit + " " + t.pairs + "쌍, " + IntegerArgumentType.getInteger(ctx, "minutes") + "분(게임 시간), 체크포인트 "
 			+ IntegerArgumentType.getInteger(ctx, "checkpoint") + "분, 태그 " + t.tag + ", 모델 " + InstrumentCommands.modelHash().substring(0, 12));
 	}
 
@@ -354,7 +428,66 @@ public final class EvalRunner {
 				// a pair that lost each other (one fell off the platform, flew away...) for 30 s is replaced too
 				double dy = Math.abs(a.getY() - b.getY()), dxz = Math.hypot(a.getX() - b.getX(), a.getZ() - b.getZ());
 				t.apart[i] = dxz > 32 || dy > 16 ? t.apart[i] + 1 : 0;
+				// 2.8.6 stalemate watchdog: neither health changed for 60 s and neither bot executed an intent tick for
+				// 60 s. A fight where the intents still run is never replaced (learning goes on there).
+				float ha = h(a), hb = h(b);
+				Instrument.Bot ra = record(a), rb = record(b);
+				long ea = executedIntentTicks(ra), eb = executedIntentTicks(rb);
+				boolean hpCh = t.progressHp[i][0] < 0 || Math.abs(ha - t.progressHp[i][0]) > 0.01F || Math.abs(hb - t.progressHp[i][1]) > 0.01F;
+				boolean exCh = ea != t.progressExec[i][0] || eb != t.progressExec[i][1];
+				if (hpCh) t.hpChangeTick[i] = now;
+				if (exCh) t.execTick[i] = now;
+				if (hpCh || exCh) {
+					t.progressHp[i][0] = ha;
+					t.progressHp[i][1] = hb;
+					t.progressExec[i][0] = ea;
+					t.progressExec[i][1] = eb;
+					snapshotProgress(t, i);
+				}
+				if (now - t.hpChangeTick[i] >= 1200 && now - t.execTick[i] >= 1200 && ra != null && rb != null) {
+					JsonObject ev = new JsonObject();
+					ev.addProperty("event", "stalemate_replacement");
+					ev.addProperty("pair", String.valueOf((char) ('A' + i)));
+					ev.addProperty("game_tick", now);
+					ev.addProperty("bot_a", BotTargets.nameOf(a));
+					ev.addProperty("bot_b", BotTargets.nameOf(b));
+					ev.addProperty("since_hp_change_ticks", now - t.hpChangeTick[i]);
+					ev.addProperty("since_intent_executed_ticks", now - t.execTick[i]);
+					ev.addProperty("alive_ticks", now - t.progressTick[i]);
+					ev.addProperty("hp_a", ha);
+					ev.addProperty("hp_b", hb);
+					ev.addProperty("distance", a.distanceTo(b));
+					ev.addProperty("horizontal", dxz);
+					ev.addProperty("dy", dy);
+					// 2.8.6: was it a fight at all - where they are, whether their chunks tick, when the brains last ran
+					ev.addProperty("pos_a", String.format(Locale.ROOT, "%.1f %.1f %.1f", a.getX(), a.getY(), a.getZ()));
+					ev.addProperty("pos_b", String.format(Locale.ROOT, "%.1f %.1f %.1f", b.getX(), b.getY(), b.getZ()));
+					ev.addProperty("entity_ticking_a", t.level.isPositionEntityTicking(a.blockPosition()));
+					ev.addProperty("entity_ticking_b", t.level.isPositionEntityTicking(b.blockPosition()));
+					ev.addProperty("ticks_since_brain_a", now - ra.lastTick);
+					ev.addProperty("ticks_since_brain_b", now - rb.lastTick);
+					ev.addProperty("intent_executed_total_a", ea);
+					ev.addProperty("intent_executed_total_b", eb);
+					ev.add("no_stage_by_reason_a", delta(ra.ins.noStage, t.noStageAt[i][0], Instrument.MR.values()));
+					ev.add("no_stage_by_reason_b", delta(rb.ins.noStage, t.noStageAt[i][1], Instrument.MR.values()));
+					ev.add("exits_a", delta(ra.ins.exits, t.exitsAt[i][0], Instrument.Exit.values()));
+					ev.add("exits_b", delta(rb.ins.exits, t.exitsAt[i][1], Instrument.Exit.values()));
+					trainEvent(t, ev);
+					t.stalemates[i]++;
+					t.stalemateTicks[i] += now - Math.max(t.hpChangeTick[i], t.execTick[i]);
+					a.discard();
+					b.discard();
+					t.bots[i][0] = t.bots[i][1] = null;
+					continue;
+				}
 				if (t.apart[i] < 600) continue;
+				JsonObject ev = new JsonObject();
+				ev.addProperty("event", "separation_replacement");
+				ev.addProperty("pair", String.valueOf((char) ('A' + i)));
+				ev.addProperty("game_tick", now);
+				ev.addProperty("horizontal", dxz);
+				ev.addProperty("dy", dy);
+				trainEvent(t, ev);
 				t.separated[i]++;
 				t.apart[i] = 0;
 				a.discard();
@@ -369,10 +502,13 @@ public final class EvalRunner {
 			t.spawned[i]++;
 			String na = "Tr" + (char) ('A' + i) + "a" + t.spawned[i], nb = "Tr" + (char) ('A' + i) + "b" + t.spawned[i];
 			Vec3 c = pairCenter(t, i);
-			t.bots[i][0] = spawnBot(t.level, t.kit, 900, na, nb, true, c.add(3, 0, 0), 90F, "train " + (char) ('A' + i));
-			t.bots[i][1] = spawnBot(t.level, t.kit, 900, nb, na, true, c.add(-3, 0, 0), -90F, "train " + (char) ('A' + i));
+			t.bots[i][0] = spawnBot(t.level, t.kit, 900, na, nb, true, c.add(3, 0, 0), 90F, "train " + (char) ('A' + i), TRAIN_TAG);
+			t.bots[i][1] = spawnBot(t.level, t.kit, 900, nb, na, true, c.add(-3, 0, 0), -90F, "train " + (char) ('A' + i), TRAIN_TAG);
+			t.progressTick[i] = now;
+			t.progressHp[i][0] = t.progressHp[i][1] = -1F;
 			t.wait[i] = 0;
 			t.apart[i] = 0;
+			t.hpChangeTick[i] = t.execTick[i] = now;
 		}
 		if (now >= t.nextCheckpoint || now >= t.end) {
 			checkpoint(t);
@@ -395,6 +531,12 @@ public final class EvalRunner {
 		}
 		t.seg++;
 		Instrument.resetAll(t.tag + "-seg" + t.seg, InstrumentCommands.modelHash());
+		// the counters just went back to 0: the watchdog's reference counts start again too
+		for (int i = 0; i < t.pairs; i++) {
+			snapshotProgress(t, i);
+			t.progressExec[i][0] = executedIntentTicks(record(t.bots[i][0]));
+			t.progressExec[i][1] = executedIntentTicks(record(t.bots[i][1]));
+		}
 	}
 
 	private static void trainerEnd(Trainer t, String why) {
@@ -402,7 +544,7 @@ public final class EvalRunner {
 		for (Mannequin[] p : t.bots) for (Mannequin m : p) if (m != null && !m.isRemoved()) m.discard();
 		StringBuilder b = new StringBuilder("학습 " + why + ": " + t.kit + " " + t.pairs + "쌍, 쌍별 소환 횟수");
 		for (int i = 0; i < t.pairs; i++) b.append(' ').append((char) ('A' + i)).append('=').append(t.spawned[i]).append(" (떨어져서 교체 ")
-			.append(t.separated[i]).append(')');
+			.append(t.separated[i]).append(", 교착 교체 ").append(t.stalemates[i]).append(')');
 		t.server.getPlayerList().broadcastSystemMessage(Component.literal(b.toString()), false);
 	}
 
@@ -437,6 +579,11 @@ public final class EvalRunner {
 				if (r.a != null) ((PracticeBotHolder) r.a).practicekit$getSettings().resumeMinGap = r.resumeMinGap;
 				r.b = spawn(r, nb, na, false, pb, flip ? -90F : 90F);
 				r.start = r.level.getGameTime();
+				r.wallStart = System.currentTimeMillis();
+				r.lastProgress = r.start;
+				r.longestStall = 0;
+				r.pa = r.pb = -1;
+				r.pe = -1;
 				if (r.a == null || r.b == null) {
 					finish(r, "봇을 만들지 못함");
 				}
@@ -444,6 +591,19 @@ public final class EvalRunner {
 			}
 			long len = r.level.getGameTime() - r.start;
 			boolean aDown = down(r.a), bDown = down(r.b);
+			if (!aDown && !bDown) {
+				// 2.8.6: no progress = neither health changed and A executed no intent tick (B never learns)
+				float ha = h(r.a), hb = h(r.b);
+				long ea = executedIntentTicks(record(r.a));
+				long now = r.level.getGameTime();
+				if (r.pa < 0 || Math.abs(ha - r.pa) > 0.01F || Math.abs(hb - r.pb) > 0.01F || ea != r.pe) {
+					r.pa = ha;
+					r.pb = hb;
+					r.pe = ea;
+					r.lastProgress = now;
+				}
+				r.longestStall = Math.max(r.longestStall, now - r.lastProgress);
+			}
 			if (!aDown && !bDown && len < r.timeoutTicks) return;
 			roundEnd(r, aDown, bDown, len);
 		} catch (RuntimeException e) {
@@ -454,6 +614,7 @@ public final class EvalRunner {
 
 	private static void roundEnd(Run r, boolean aDown, boolean bDown, long len) {
 		String winner = aDown == bDown ? "draw" : aDown ? "B" : "A";
+		if (r.longestStall >= 1200) r.stalled++;
 		if (winner.equals("A")) r.winsA++;
 		else if (winner.equals("B")) r.winsB++;
 		else r.draws++;
@@ -465,6 +626,11 @@ public final class EvalRunner {
 		o.addProperty("round", r.round + 1);
 		o.addProperty("resume_min_gap", r.resumeMinGap);
 		o.addProperty("avg_tick_ms_last_100", r.server.getAverageTickTimeNanos() / 1e6);
+		double wallS = (System.currentTimeMillis() - r.wallStart) / 1000.0;
+		o.addProperty("round_wall_seconds", wallS);
+		o.addProperty("round_effective_tps", wallS > 0 ? len / wallS : null);
+		o.addProperty("longest_no_progress_ticks", r.longestStall);
+		o.addProperty("stalled_60s", r.longestStall >= 1200);
 		o.addProperty("kit", r.kit);
 		o.addProperty("policy", r.policy);
 		o.addProperty("reference", "nolearn");
@@ -509,6 +675,7 @@ public final class EvalRunner {
 				for (int k = 0; k < 3; k++) r.rv[i][k] += rec.ins.rv[i][k];
 			}
 			o.add("resume_check_by_gap", rvj);
+			o.add("a_melee_no_intent_stage_by_reason", delta(rec.ins.noStage, null, Instrument.MR.values()));
 			o.addProperty("footwork_decisions", fd);
 			o.addProperty("footwork_coded", fc);
 			r.footDecisions += fd;
@@ -547,6 +714,7 @@ public final class EvalRunner {
 		s.addProperty("win_rate_a", n == 0 ? null : (r.winsA + 0.5 * r.draws) / n);
 		s.addProperty("mean_hp_diff_end", n == 0 ? null : r.hpDiffSum / n);
 		s.addProperty("mean_length_ticks", n == 0 ? null : r.lengthSum / n);
+		s.addProperty("rounds_stalled_60s", r.stalled);
 		JsonObject intents = new JsonObject(), picks = new JsonObject();
 		for (Learner.Intent i : Learner.Intent.values()) intents.addProperty(i.name(), r.intentDecided[i.ordinal()]);
 		for (int a = 0; a < MoveLearner.ACTIONS; a++) picks.addProperty(MoveLearner.NAMES[a], r.picks[a]);

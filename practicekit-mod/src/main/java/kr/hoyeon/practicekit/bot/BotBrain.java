@@ -801,8 +801,10 @@ public final class BotBrain {
 		if (lastTargetCharge > 0.8F && charge0 < 0.3F) shieldWindow = 5;
 		lastTargetCharge = charge0;
 
+		if (!move) ins.meleeReason(Instrument.MR.NO_MOVE); // 2.8.6 measurement only
 		if (move) {
 			boolean useNav = !los || dist > 7 || (Math.abs(t.getY() - self.getY()) > 1.5 && dist > 3);
+			if (useNav) ins.meleeReason(!los ? Instrument.MR.NAV_NO_LOS : dist > 7 ? Instrument.MR.NAV_FAR : Instrument.MR.NAV_HEIGHT);
 			boolean wantSprint = s.sprint && dist > 2.0 && !sprintResetPending && sTap <= 0;
 			if (useNav) {
 				walker.tick(level, self, t.position(), Math.max(1.0, s.reach - 0.8), wantSprint, false, false, ItemStack.EMPTY, turner(self, s));
@@ -897,6 +899,8 @@ public final class BotBrain {
 					strafeDir = -strafeDir;
 					side = -side;
 				}
+				ins.meleeReason(special ? (seesBlock && noAxe && s.utility >= 0.5F ? Instrument.MR.BACKSTAB : Instrument.MR.BOW_DODGE)
+					: !s.learn ? Instrument.MR.LEARNING_OFF : sTap > 0 ? Instrument.MR.STAP : Instrument.MR.STAGE_RAN); // 2.8.6 measurement only
 				// 2.8.4 experiment: the intent resumes after a suspension - check the health bands first
 				if (!special && s.learn && sTap <= 0 && s.resumeMinGap > 0 && rvGapTicks > 0 && rvHadExec && episode.state >= 0) resumeCheck(self, s, t);
 				// 2.7.0: the Learner's intent (see IntentMask) rules which radial direction the footwork may take
