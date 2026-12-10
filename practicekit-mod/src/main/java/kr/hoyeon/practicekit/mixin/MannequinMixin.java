@@ -94,6 +94,15 @@ public abstract class MannequinMixin extends Avatar implements PracticeBotHolder
 		else super.hurtHelmet(source, damage);
 	}
 
+	/** 2.8.0: the bot's learning layers end their options when it dies (it never ticks dead: isImmobile). */
+	@Override
+	public void die(net.minecraft.world.damagesource.DamageSource source) {
+		if (practicekit$settings != null && !this.isRemoved() && !this.dead) {
+			practicekit$brain.onDeath((Mannequin) (Object) this, practicekit$settings);
+		}
+		super.die(source);
+	}
+
 	/** LivingEntity#serverAiStep is empty; mannequins never override it, so this adds the bot brain. */
 	@Override
 	protected void serverAiStep() {

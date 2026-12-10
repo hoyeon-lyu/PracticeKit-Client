@@ -69,11 +69,19 @@ import java.util.UUID;
  * wall ticks; rewards over wall, active and executed ticks and executed discounted gamma^(j/period) (intent 0.7 per
  * 10, footwork 0.6 per 6); the learner's own reward and whether its update applied; learnable (a footwork "coded"
  * option is the baseline), q_update_eligible; totem pops; arena at start and end; end reason (decision,
- * target_change, target_dead, self_dead, disabled, bot_removed, open).</li>
+ * target_change, target_dead, self_dead, disabled, bot_removed, open). 2.8.0: the learners are paid by OptionClock
+ * (the same definitions, computed apart): each option records the learner's return, its executed ticks and bootstrap
+ * discount (0 = terminal), or learner_skipped_not_executed (an option with no executed tick is not learned from);
+ * the export compares them with the measured executed ticks and reward_executed_discounted (reward_check.learner_*).
+ * Footwork options record prior_weight (the human prior's weight in the pick); move_no_human_prior counts decisions
+ * with prior_weight 0, move_prior_weight_partial those between 0 and 1.</li>
+ * <li><b>Watch windows</b> (2.8.0): every HumanWatch window with each tick (hurtTime, radial and lateral speed, item
+ * use, the bot's readiness at the watch and at the end of the tick, main-hand swap), exported as windows-*.jsonl;
+ * swap ticks and readiness changes counted.</li>
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.7.1";
+	public static final String DEFINITIONS = "2.8.0";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -91,12 +99,14 @@ public final class Instrument {
 	/** Counters (JSON: lower case). */
 	public enum C {
 		TICKS, WITH_TARGET, IN_RANGE, ENGAGED, TACTIC_DECLINED,
-		LEARN_DECISIONS, LEARN_UPDATE_ATTEMPTS, LEARN_UPDATES_APPLIED,
+		LEARN_DECISIONS, LEARN_UPDATE_ATTEMPTS, LEARN_UPDATES_APPLIED, LEARN_SKIPPED_NOT_EXECUTED, LEARN_TERMINAL_UPDATES,
 		MOVE_DECISIONS, MOVE_NO_HUMAN_PRIOR, MOVE_NONE, MOVE_PICK, MOVE_ACTION_APPLIED_TICKS, MOVE_FORWARD_CHANGED, MOVE_SIDE_CHANGED,
 		MOVE_UPDATE_ATTEMPTS, MOVE_UPDATES_APPLIED, MOVE_UPDATE_WITHOUT_OPEN_OPTION, MOVE_UPDATE_AFTER_TARGET_CHANGE,
+		MOVE_SKIPPED_NOT_EXECUTED, MOVE_TERMINAL_UPDATES, MOVE_PRIOR_WEIGHT_PARTIAL,
 		WATCH_TICKS_VALID, WATCH_TICKS_HURT, WATCH_TICKS_ITEM_USE, WATCH_TICKS_NO_DIRECTION,
 		WATCH_WINDOWS_COMMITTED, WATCH_WINDOWS_DISCARDED, WATCH_WINDOWS_FROZEN, WATCH_RESETS_TARGET, WATCH_RESETS_RANGE,
 		WATCH_LABEL_CLOSE, WATCH_LABEL_HOLD_EDGE, WATCH_LABEL_OPEN, WATCH_SAMPLES_ADDED,
+		WATCH_SWAP_TICKS, WATCH_SWAP_SAMPLES_EXCLUDED, WATCH_READY_CHANGED_SWAP, WATCH_READY_CHANGED_OTHER, WATCH_WINDOWS_RECORDED,
 		REWARD_INTERVALS, REWARD_INTERVALS_NO_BASELINE, REWARD_INTERVALS_TARGET_CHANGED, INTERVALS_UNMEASURED_AT_REMOVAL,
 		TOTEM_POPS_SELF, TOTEM_POPS_TARGET, TARGET_DEATHS, SELF_DEATHS
 	}
@@ -143,6 +153,10 @@ public final class Instrument {
 	private static final ArrayDeque<Opt> OPTIONS = new ArrayDeque<>();
 	static final int OPTION_CAP = 200_000;
 	private static long optionsDropped;
+	/** 2.8.0: HumanWatch windows, every tick of them (for relabelling offline); capped. */
+	private static final ArrayDeque<JsonObject> WINDOWS = new ArrayDeque<>();
+	static final int WINDOW_CAP = 50_000;
+	private static long windowsDropped;
 	// the experiment: from a reset (or the world load) to an export
 	static String experimentId = newId();
 	static long experimentStart = System.currentTimeMillis(), experimentStartTick = -1;
@@ -182,14 +196,16 @@ public final class Instrument {
 		int totemSelf, totemTarget;
 		double rWall, rActive, rExec, rExecDisc;
 		int execIndex;
-		Float learnerReward;
-		Boolean updateApplied;
+		Float learnerReward, learnerDiscount;
+		Integer learnerK;
+		Boolean updateApplied, learnerTerminal;
+		boolean learnerSkipped;
 		String reason;
 		boolean selfAliveEnd = true, targetAliveEnd = true;
 		// footwork only
 		int intent = -1, masked = -1, remaining = -1;
 		boolean fallback;
-		float human = -1, own = -1, share = -1;
+		float human = -1, own = -1, share = -1, priorWeight = -1;
 
 		Opt(String layer, UUID bot, long start, int state, int action, String target, String arena) {
 			this.layer = layer;
@@ -221,6 +237,7 @@ public final class Instrument {
 				o.addProperty("human_confidence", human);
 				o.addProperty("self_confidence", own);
 				o.addProperty("learned_share", share);
+				o.addProperty("prior_weight", priorWeight);
 			}
 			o.addProperty("target", target);
 			if (arena != null) o.addProperty("arena", arena);
@@ -237,7 +254,11 @@ public final class Instrument {
 			o.addProperty("discount_period", period);
 			o.addProperty("discount_steps", executed / (double) period);
 			if (learnerReward != null) o.addProperty("learner_reward", learnerReward);
+			if (learnerK != null) o.addProperty("learner_executed_ticks", learnerK);
+			if (learnerDiscount != null) o.addProperty("learner_bootstrap_discount", learnerDiscount);
+			if (learnerTerminal != null) o.addProperty("learner_terminal", learnerTerminal);
 			if (updateApplied != null) o.addProperty("update_applied", updateApplied);
+			o.addProperty("learner_skipped_not_executed", learnerSkipped);
 			boolean learnable = isIntent() || action >= 0;
 			o.addProperty("learnable", learnable);
 			o.addProperty("q_update_eligible", learnable && executed > 0);
@@ -464,13 +485,30 @@ public final class Instrument {
 		}
 	}
 
-	void learnUpdate(float reward, boolean applied) {
+	/** 2.8.0: the SMDP update of the open intent option: its return, executed ticks, bootstrap discount (0 = terminal). */
+	void learnUpdate(float reward, boolean applied, int k, float discount, boolean terminal) {
 		add(C.LEARN_UPDATE_ATTEMPTS);
 		if (applied) add(C.LEARN_UPDATES_APPLIED);
+		if (terminal) add(C.LEARN_TERMINAL_UPDATES);
 		if (intentOpt != null) {
 			intentOpt.learnerReward = reward;
+			intentOpt.learnerK = k;
+			intentOpt.learnerDiscount = discount;
+			intentOpt.learnerTerminal = terminal;
 			intentOpt.updateApplied = applied;
 		}
+	}
+
+	/** 2.8.0: the open intent option ends with no executed tick: not learned from. */
+	void learnSkipped() {
+		add(C.LEARN_SKIPPED_NOT_EXECUTED);
+		if (intentOpt != null) intentOpt.learnerSkipped = true;
+	}
+
+	/** 2.8.0: the open footwork option (a pick) ends with no executed tick: not learned from. */
+	void moveSkipped() {
+		add(C.MOVE_SKIPPED_NOT_EXECUTED);
+		if (footOpt != null) footOpt.learnerSkipped = true;
 	}
 
 	/** A Learner decision: the open intent option ends, the new one starts. */
@@ -505,13 +543,17 @@ public final class Instrument {
 		if (footOpt != null) footOpt.active++;
 	}
 
-	void moveUpdate(float reward, boolean applied) {
+	void moveUpdate(float reward, boolean applied, int k, float discount, boolean terminal) {
 		add(C.MOVE_UPDATE_ATTEMPTS);
 		if (applied) add(C.MOVE_UPDATES_APPLIED);
+		if (terminal) add(C.MOVE_TERMINAL_UPDATES);
 		if (footTargetChanged) add(C.MOVE_UPDATE_AFTER_TARGET_CHANGE);
 		if (footOpt == null) add(C.MOVE_UPDATE_WITHOUT_OPEN_OPTION);
 		else {
 			footOpt.learnerReward = reward;
+			footOpt.learnerK = k;
+			footOpt.learnerDiscount = discount;
+			footOpt.learnerTerminal = terminal;
 			footOpt.updateApplied = applied;
 		}
 	}
@@ -521,10 +563,12 @@ public final class Instrument {
 	 * options the mask left out and allowed; whether nothing was allowed (coded fallback). The open footwork option
 	 * ends, the new one starts.
 	 */
-	void moveDecision(float human, float own, float share, int action, int state, long gameTime, Mannequin selfEntity, LivingEntity target,
-		Learner.Intent intent, boolean[] allowed, boolean fallback) {
+	void moveDecision(float human, float own, float share, float priorWeight, int action, int state, long gameTime, Mannequin selfEntity,
+		LivingEntity target, Learner.Intent intent, boolean[] allowed, boolean fallback) {
 		add(C.MOVE_DECISIONS);
-		if (human <= 0F) add(C.MOVE_NO_HUMAN_PRIOR);
+		// 2.8.0: no human prior at all = its weight in the pick is 0 (before: the human confidence, 0 until the warm-up)
+		if (priorWeight <= 0F) add(C.MOVE_NO_HUMAN_PRIOR);
+		else if (priorWeight < 1F) add(C.MOVE_PRIOR_WEIGHT_PARTIAL);
 		add(action < 0 ? C.MOVE_NONE : C.MOVE_PICK);
 		int i = intent.ordinal(), allowedN = 0;
 		for (boolean b : allowed) if (b) allowedN++;
@@ -549,6 +593,7 @@ public final class Instrument {
 		footOpt.human = human;
 		footOpt.own = own;
 		footOpt.share = share;
+		footOpt.priorWeight = priorWeight;
 	}
 
 	/** A tick MoveLearner wrote its pick to the movement: before and after. */
@@ -645,6 +690,14 @@ public final class Instrument {
 			close(intentOpt, "disabled", gameTime, selfEntity, target);
 			close(footOpt, "disabled", gameTime, selfEntity, target);
 			intentOpt = footOpt = null;
+		} catch (RuntimeException ignored) {
+		}
+	}
+
+	/** 2.8.0: LivingEntity#die of the bot (it is removed after, never ticking dead): its options end as self_dead. */
+	void deathHook(Mannequin selfEntity, LivingEntity target, long gameTime) {
+		try {
+			died(selfEntity, target, gameTime);
 		} catch (RuntimeException ignored) {
 		}
 	}
@@ -759,6 +812,10 @@ public final class Instrument {
 			OPTIONS.clear();
 			optionsDropped = 0;
 		}
+		synchronized (WINDOWS) {
+			WINDOWS.clear();
+			windowsDropped = 0;
+		}
 		experimentId = id == null || id.isBlank() ? newId() : id;
 		experimentStart = System.currentTimeMillis();
 		experimentStartTick = -1;
@@ -779,12 +836,43 @@ public final class Instrument {
 			OPTIONS.clear();
 			optionsDropped = 0;
 		}
+		synchronized (WINDOWS) {
+			WINDOWS.clear();
+			windowsDropped = 0;
+		}
 		experimentId = newId();
 		experimentStart = System.currentTimeMillis();
 		experimentStartTick = -1;
 		freezeChanges = 0;
 		modelAtStart = null; // measured at the first bot tick, once the world's tables are loaded
 		PolicyRng.newExperiment(experimentId);
+	}
+
+	/** 2.8.0: one HumanWatch window, with every tick of it (HumanWatch builds it). */
+	void watchWindow(JsonObject w) {
+		try {
+			w.addProperty("bot", self == null ? null : self.toString());
+			w.addProperty("style", styleKey);
+			add(C.WATCH_WINDOWS_RECORDED);
+			synchronized (WINDOWS) {
+				WINDOWS.addLast(w);
+				while (WINDOWS.size() > WINDOW_CAP) {
+					WINDOWS.removeFirst();
+					windowsDropped++;
+				}
+			}
+		} catch (RuntimeException ignored) {
+		}
+	}
+
+	static List<JsonObject> windows() {
+		synchronized (WINDOWS) {
+			return new ArrayList<>(WINDOWS);
+		}
+	}
+
+	static long windowsDropped() {
+		return windowsDropped;
 	}
 
 	static Map<String, Instrument> kits() {
@@ -891,13 +979,17 @@ public final class Instrument {
 		b.append("\n   MoveLearner: 결정 ").append(get(C.MOVE_DECISIONS)).append(" (사람 관측 없음 ").append(get(C.MOVE_NO_HUMAN_PRIOR))
 			.append(", 미선택 ").append(get(C.MOVE_NONE)).append(", 선택 ").append(get(C.MOVE_PICK)).append(") · 적용 틱 ")
 			.append(get(C.MOVE_ACTION_APPLIED_TICKS)).append(" · 갱신 ").append(get(C.MOVE_UPDATES_APPLIED)).append("/")
-			.append(get(C.MOVE_UPDATE_ATTEMPTS)).append(" · 의도 갱신 ").append(get(C.LEARN_UPDATES_APPLIED)).append("/")
-			.append(get(C.LEARN_UPDATE_ATTEMPTS));
+			.append(get(C.MOVE_UPDATE_ATTEMPTS)).append(" (미실행 생략 ").append(get(C.MOVE_SKIPPED_NOT_EXECUTED)).append(", 종료 ")
+			.append(get(C.MOVE_TERMINAL_UPDATES)).append(") · 의도 갱신 ").append(get(C.LEARN_UPDATES_APPLIED)).append("/")
+			.append(get(C.LEARN_UPDATE_ATTEMPTS)).append(" (미실행 생략 ").append(get(C.LEARN_SKIPPED_NOT_EXECUTED)).append(", 종료 ")
+			.append(get(C.LEARN_TERMINAL_UPDATES)).append(")");
 		b.append("\n   사람 관측: 유효 ").append(get(C.WATCH_TICKS_VALID)).append(" (넉백 ").append(get(C.WATCH_TICKS_HURT))
 			.append(", 아이템 ").append(get(C.WATCH_TICKS_ITEM_USE)).append(") · 창 반영 ").append(get(C.WATCH_WINDOWS_COMMITTED))
 			.append(" / 폐기 ").append(get(C.WATCH_WINDOWS_DISCARDED)).append(" / 고정 ").append(get(C.WATCH_WINDOWS_FROZEN))
 			.append(" · 라벨 CLOSE ").append(get(C.WATCH_LABEL_CLOSE)).append(" HOLD ").append(get(C.WATCH_LABEL_HOLD_EDGE))
-			.append(" OPEN ").append(get(C.WATCH_LABEL_OPEN));
+			.append(" OPEN ").append(get(C.WATCH_LABEL_OPEN)).append(" · 무기 교체 틱 ").append(get(C.WATCH_SWAP_TICKS))
+			.append(" (표본 제외 ").append(get(C.WATCH_SWAP_SAMPLES_EXCLUDED)).append(", 준비 변화 ").append(get(C.WATCH_READY_CHANGED_SWAP))
+			.append(") · 교체 없이 준비 변화 ").append(get(C.WATCH_READY_CHANGED_OTHER));
 		b.append("\n   사람 관측 hurtTime 구간(수 / 평균 반경 속도):");
 		for (int i = 0; i < 4; i++) {
 			b.append(' ').append(BANDS[i].substring(5)).append(' ').append(band[i]).append('/')

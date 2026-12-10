@@ -23,7 +23,8 @@ import java.util.TreeMap;
  *   whether their swing is ready, whether the bot's is - and (2.7.0) the intent their movement showed over that
  *   moment. That gives a prior: what a human does here.</li>
  *   <li><b>Trying it</b> (Q-learning): every 6 ticks the bot picks a footwork option for the same situation from
- *   its own side; the reward is damage dealt minus damage taken until the next pick (unchanged in 2.7.0).</li>
+ *   its own side; 2.8.0: paid by the common reward over the ticks the pick was actually applied (SMDP, see
+ *   OptionClock).</li>
  * </ol>
  * The pick is a softmax over the learned value plus the log of the human prior, so with little experience it moves
  * like the player it watched, and with more it keeps what pays. The coded techniques (S-tap, spacing, crits, counter
@@ -50,7 +51,7 @@ public final class MoveLearner {
 	static final int SITUATIONS = 4 * 2 * 2;
 	static final int STATES = SITUATIONS * Learner.ACTIONS;
 	static final int DECIDE_EVERY = 6;
-	private static final float ALPHA = 0.12F, GAMMA = 0.6F;
+	private static final float ALPHA = 0.12F; // 2.8.0: gamma 0.6 per 6 executed ticks (OptionClock)
 
 	/** All keyed by NS + style. */
 	private static final Map<String, float[][]> Q = new TreeMap<>();
@@ -200,10 +201,11 @@ public final class MoveLearner {
 	/**
 	 * 2.7.1: the bootstrap max is taken over the options allowed in the next state only (its intent's mask), so
 	 * values of footwork that can't be picked there don't leak in. allowedNext null: the option ended without a next
-	 * state (the target changed): no bootstrap.
+	 * state (the target changed): no bootstrap. 2.8.0, SMDP: reward = the option's return over its executed ticks,
+	 * discount = 0.6^(k/6) after k executed ticks (OptionClock); never called for an option with no executed tick.
 	 * @return whether the table changed (false while frozen)
 	 */
-	static synchronized boolean update(String style, int state, int action, float reward, int next, boolean[] allowedNext) {
+	static synchronized boolean update(String style, int state, int action, float reward, float discount, int next, boolean[] allowedNext) {
 		if (Learner.frozen) return false; // 2.6.4 measurement runs: the model stays as it is
 		float[][] qq = q(style);
 		float maxNext = 0F;
@@ -215,7 +217,7 @@ public final class MoveLearner {
 				any = true;
 			}
 		}
-		qq[state][action] += ALPHA * (reward + GAMMA * maxNext - qq[state][action]);
+		qq[state][action] += ALPHA * (reward + discount * maxNext - qq[state][action]);
 		counts(style)[1]++;
 		dirty = true;
 		return true;
@@ -356,7 +358,6 @@ public final class MoveLearner {
 	/** Per-bot bookkeeping of the footwork decision in progress. */
 	static final class Episode {
 		int state = -1, action = -1, timer;
-		float targetHp, selfHp;
 		/** 2.7.0: the intent the pick was made under (its mask is checked again every tick it is applied). */
 		Learner.Intent intent = Learner.Intent.MECH;
 

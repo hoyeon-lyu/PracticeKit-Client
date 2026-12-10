@@ -21,7 +21,7 @@ idx={'formatVersion':1,'game':'minecraft','versionId':'1.9.0','name':'PracticeKi
 out='build/PracticeKit-26.2.mrpack'
 with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
     z.writestr('modrinth.index.json',json.dumps(idx,ensure_ascii=False,indent=1))
-    z.write('/home/claude/modsrc/build/libs/practicekit-2.7.1.jar','overrides/mods/practicekit-2.7.1.jar')
+    z.write('/home/claude/modsrc/build/libs/practicekit-2.8.0.jar','overrides/mods/practicekit-2.8.0.jar')
     z.write('/home/claude/recmod/build/libs/screenrecorder-1.2.1.jar','overrides/mods/screenrecorder-1.2.1.jar')
     z.write('/home/claude/out/VT_26.2.zip','overrides/resourcepacks/VT_26.2.zip')
     z.write('/home/claude/work/NoHUD_by_1qmik_fixed.zip','overrides/resourcepacks/NoHUD_by_1qmik_fixed.zip')

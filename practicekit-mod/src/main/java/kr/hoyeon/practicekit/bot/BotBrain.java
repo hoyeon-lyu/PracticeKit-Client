@@ -117,9 +117,18 @@ public final class BotBrain {
 	final HumanWatch humanWatch = new HumanWatch();
 	/** 2.7.0: decision indexes of the policy's own random numbers (PolicyRng), per layer. */
 	final PolicyRng.Counter intentRng = new PolicyRng.Counter(), footRng = new PolicyRng.Counter();
+	/** 2.8.0: the learners' reward intervals and option returns (SMDP). */
+	final OptionClock clock = new OptionClock();
+	// 2.8.0: what each learning layer executed this tick (same tests as Instrument's)
+	private boolean smBlock, smMoveApplied;
+	private IntentMask smMask = IntentMask.FREE;
+	private float smMoveF, smMoveS;
 
 	public void tick(Mannequin self, BotSettings s) {
 		ins.begin(self, s, self.level().getGameTime(), target);
+		clock.begin(self, target);
+		smBlock = smMoveApplied = false;
+		smMask = IntentMask.FREE;
 		if (combatPrev) {
 			float ys = Mth.wrapDegrees(self.getYRot() - prevYaw) * 20F, ps = (self.getXRot() - prevPitch) * 20F;
 			stats.yaw(ys);
@@ -132,6 +141,7 @@ public final class BotBrain {
 		if (self.level() instanceof ServerLevel lv && s.enabled && self.isAlive() && breakoutTick(lv, self, s)) {
 			voidGuard(lv, self);
 			ins.exit(Instrument.Exit.BREAKOUT);
+			endTick(self, s);
 			ins.end(self, target, lv.getGameTime());
 			return;
 		}
@@ -146,7 +156,42 @@ public final class BotBrain {
 			hunger.tick(level, self, s, stats);
 			mending.absorb(level, self, stats);
 		}
+		endTick(self, s);
 		ins.end(self, target, self.level().getGameTime());
+	}
+
+	/**
+	 * 2.8.0: what the learning layers executed this tick, from the tick's final input: the intent if its stage ran and
+	 * the final input keeps its rule; the footwork if its pick was written and nothing changed it after. Then the
+	 * player watching closes its tick (the swap check needs the tick's moves).
+	 */
+	private void endTick(Mannequin self, BotSettings s) {
+		boolean iExe = false, fExe = false;
+		if (target != null && (smBlock || smMoveApplied)) {
+			float fz = self.zza, fx = self.xxa;
+			int dir = IntentMask.direction(fz, fx, self.getYRot(), target.getX() - self.getX(), target.getZ() - self.getZ());
+			iExe = smBlock && !smMask.forbids(dir);
+			fExe = smMoveApplied && Math.abs(fz - smMoveF) < 1e-3F && Math.abs(fx - smMoveS) < 1e-3F;
+		}
+		clock.end(iExe, fExe);
+		if (s.learn) humanWatch.afterTick(self, swingReady(self, s), ins);
+	}
+
+	/**
+	 * 2.8.0: the bot dies (LivingEntity#die; it is removed after and never ticks dead). The interval since its last
+	 * tick goes to what that tick executed, then both layers' options end with no bootstrap.
+	 */
+	public void onDeath(Mannequin self, BotSettings s) {
+		try {
+			clock.settleDeath(self, target);
+			if (s != null && s.learn) {
+				endIntent(self, s, "self_dead");
+				endFootwork(self, s, target);
+			}
+			ins.deathHook(self, target, self.level().getGameTime());
+		} catch (RuntimeException ignored) {
+			// learning must never get in the way of dying
+		}
 	}
 
 	private void tickInner(Mannequin self, BotSettings s) {
@@ -232,14 +277,23 @@ public final class BotBrain {
 		// 1.18: whom to fight comes from the bot's target spec (BotTargets); "most/least" picks are looked at again once a second
 		LivingEntity found = BotTargets.choose(level, self, s, target, self.tickCount % 20 == 0);
 		if (found != target) {
-			endFootwork(self, s, target); // 2.7.1: scored on the old target, before anything moves on
+			// 2.7.1/2.8.0: both layers' options end on the old target (no bootstrap from the new one), before anything moves on
+			if (s.learn) {
+				endFootwork(self, s, target);
+				endIntent(self, s, "target_change");
+			} else {
+				moveEpisode.reset();
+				episode.reset();
+				clock.foot.close();
+				clock.intent.close();
+			}
+			clock.targetChange(self, found);
 			ins.targetChange(target, found, level.getGameTime(), self);
 			target = found;
 			reactionLeft = sampleReaction(s, self.getRandom());
 			walker.reset();
 			tactic.reset();
 			crossbow.reset();
-			episode.reset();
 		}
 		if (target != null) ins.add(Instrument.C.WITH_TARGET);
 		if (blasts(level, self, s)) {
@@ -824,6 +878,8 @@ public final class BotBrain {
 						projected = true;
 					}
 					ins.intentBlock(intent, mask, insF0, insS0, forward, side, projected);
+					smBlock = true;
+					smMask = mask;
 				}
 				if (!special && s.learn && sTap <= 0 && stillJump <= 0 && reach < 5) {
 					// learned footwork (MoveLearner): in a share of the plain moments, more as it learns, only what the
@@ -838,16 +894,20 @@ public final class BotBrain {
 							float f = MoveLearner.MOVES[a][0], sd = MoveLearner.MOVES[a][1] * (side != 0F ? Math.abs(side) : 1F);
 							allowed[a] = !mask.forbids(IntentMask.direction(f, sd, self.getYRot(), toX, toZ));
 						}
+						// 2.8.0, SMDP: the last pick is paid with its return over the ticks it was applied (OptionClock), and
+						// bootstraps with 0.6^(k/6); a pick never applied (the mask expired it at once) is not learned from
 						if (me.state >= 0 && me.action >= 0) {
-							float dealt = me.targetHp - (t.getHealth() + t.getAbsorptionAmount());
-							float taken = me.selfHp - (self.getHealth() + self.getAbsorptionAmount());
-							boolean insApplied = MoveLearner.update(s.style, me.state, me.action, Mth.clamp(dealt - taken, -10F, 10F), st, allowed);
-							ins.moveUpdate(Mth.clamp(dealt - taken, -10F, 10F), insApplied);
+							OptionClock.Ret o = clock.foot;
+							if (o.k > 0) {
+								float disc = o.bootstrap();
+								boolean insApplied = MoveLearner.update(s.style, me.state, me.action, (float) o.r, disc, st, allowed);
+								ins.moveUpdate((float) o.r, insApplied, o.k, disc, false);
+							} else {
+								ins.moveSkipped();
+							}
 						}
 						me.state = st;
 						me.timer = MoveLearner.DECIDE_EVERY;
-						me.targetHp = t.getHealth() + t.getAbsorptionAmount();
-						me.selfHp = self.getHealth() + self.getAbsorptionAmount();
 						// none at all while it is still watching (the 1.13 footwork as it was), then a growing share
 						// 2.7.1: the share of learned picks is apart from the human prior: a style never watched still tries
 						// its own footwork a little (bot against bot), so its own learning can start
@@ -861,7 +921,9 @@ public final class BotBrain {
 						}
 						me.intent = intent;
 						if (me.action >= 0) stats.inc("footwork_" + MoveLearner.NAMES[me.action]);
-						ins.moveDecision(human, own, share, me.action, st, self.level().getGameTime(), self, t, intent, allowed, fallback);
+						clock.foot.start();
+						ins.moveDecision(human, own, share, MoveLearner.priorWeight(s.style), me.action, st, self.level().getGameTime(), self, t,
+							intent, allowed, fallback);
 					}
 					if (me.action >= 0) {
 						float nf = MoveLearner.MOVES[me.action][0], ns = MoveLearner.MOVES[me.action][1] * (side != 0F ? Math.abs(side) : 1F);
@@ -872,6 +934,9 @@ public final class BotBrain {
 							forward = nf;
 							side = ns;
 							ins.moveTick(insF0, insS0, forward, side);
+							smMoveApplied = true;
+							smMoveF = forward;
+							smMoveS = side;
 						}
 					}
 				}
@@ -1139,45 +1204,63 @@ public final class BotBrain {
 	}
 
 	/**
-	 * 2.7.1: the target changes: the footwork decision in progress ends here. It is scored on the old target (its
-	 * health against the old target's, never the new one's) as a last step without a next state (no bootstrap from
-	 * the new target), and nothing of it - state, pick, health baselines - carries over to the new target.
+	 * 2.7.1: the target changes (2.8.0: or the bot dies): the footwork decision in progress ends here, as a last step
+	 * without a next state (no bootstrap from the new target), paid with its return over its executed ticks so far
+	 * (2.8.0, OptionClock: never the new target's health); nothing of it - state, pick - carries over. A pick with no
+	 * executed tick is not learned from.
 	 */
 	private void endFootwork(Mannequin self, BotSettings s, LivingEntity old) {
 		MoveLearner.Episode me = moveEpisode;
 		if (s.learn && old != null && me.state >= 0 && me.action >= 0) {
-			float dealt = me.targetHp - (old.getHealth() + old.getAbsorptionAmount());
-			float taken = me.selfHp - (self.getHealth() + self.getAbsorptionAmount());
-			float r = Mth.clamp(dealt - taken, -10F, 10F);
-			ins.moveUpdate(r, MoveLearner.update(s.style, me.state, me.action, r, 0, null));
+			OptionClock.Ret o = clock.foot;
+			if (o.k > 0) ins.moveUpdate((float) o.r, MoveLearner.update(s.style, me.state, me.action, (float) o.r, 0F, 0, null), o.k, 0F, true);
+			else ins.moveSkipped();
 		}
 		me.reset();
+		clock.foot.close();
 	}
 
-	/** Every half second: reward the last stance by the damage trade, then pick the next one. */
+	/** 2.8.0: the intent option in progress ends without a next state (target change, the bot's death). */
+	private void endIntent(Mannequin self, BotSettings s, String why) {
+		Learner.Episode ep = episode;
+		if (s.learn && ep.state >= 0) {
+			OptionClock.Ret o = clock.intent;
+			if (o.k > 0) ins.learnUpdate((float) o.r, Learner.update(s.style, ep.state, ep.action, (float) o.r, 0F, -1), o.k, 0F, true);
+			else ins.learnSkipped();
+		}
+		ep.reset();
+		clock.intent.close();
+	}
+
+	/**
+	 * Every half second of fighting: the last intent is paid, then the next one is picked. 2.8.0, SMDP: paid with its
+	 * return over the ticks it executed (OptionClock: the common reward, 0.7 per 10 executed ticks), bootstrapping
+	 * with 0.7^(k/10); an intent that never executed (other controllers had every tick) is not learned from.
+	 */
 	private void learnTick(Mannequin self, BotSettings s, LivingEntity t) {
 		Learner.Episode ep = episode;
 		if (ep.target != t) {
 			ep.reset();
+			clock.intent.close();
 			ep.target = t;
 		}
 		if (++ep.timer < Learner.DECIDE_EVERY && ep.state >= 0) return;
 		ep.timer = 0;
 		int state = Learner.state(self, t, reachTo(self, t));
-		float tHp = hp(t), sHp = hp(self);
 		if (ep.state >= 0) {
-			float dealt = Math.max(0F, ep.targetHp - tHp);
-			float taken = Math.max(0F, ep.selfHp - sHp);
-			float reward = (dealt - taken) * 0.5F;
-			if (!t.isAlive() || t.getHealth() <= 0F) reward += 10F;
-			boolean insApplied = Learner.update(s.style, ep.state, ep.action, reward, state);
-			ins.learnUpdate(reward, insApplied);
+			OptionClock.Ret o = clock.intent;
+			if (o.k > 0) {
+				float disc = o.bootstrap();
+				boolean insApplied = Learner.update(s.style, ep.state, ep.action, (float) o.r, disc, state);
+				ins.learnUpdate((float) o.r, insApplied, o.k, disc, false);
+			} else {
+				ins.learnSkipped();
+			}
 		}
 		ep.state = state;
 		ep.action = Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
+		clock.intent.start();
 		ins.learnDecision(ep.action, state, self.level().getGameTime(), self, t);
-		ep.targetHp = tHp;
-		ep.selfHp = sHp;
 	}
 
 	// ------------------------------------------------------------------ edge cases

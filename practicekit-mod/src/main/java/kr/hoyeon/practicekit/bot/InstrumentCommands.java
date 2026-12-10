@@ -208,7 +208,7 @@ final class InstrumentCommands {
 		long now = server.overworld().getGameTime();
 		String stamp = stamp(tag);
 		JsonObject root = new JsonObject();
-		root.addProperty("format", "practicekit-instrument-3"); // 2.7.0: "stances" became "intents", layer "intent"
+		root.addProperty("format", "practicekit-instrument-4"); // 2.8.0: SMDP learner fields, watch windows (3: 2.7.0 intents)
 		root.addProperty("definitions", Instrument.DEFINITIONS);
 		JsonObject exp = new JsonObject();
 		exp.addProperty("id", Instrument.experimentId);
@@ -247,6 +247,28 @@ final class InstrumentCommands {
 			check.addProperty("footwork_unassigned", b.ins.rs[Instrument.R.UNASSIGNED_FOOTWORK.ordinal()]);
 			check.addProperty("footwork_diff", total - footSum - b.ins.rs[Instrument.R.UNASSIGNED_FOOTWORK.ordinal()]);
 			check.addProperty("options_dropped", Instrument.optionsDropped());
+			// 2.8.0: the learners' own SMDP returns (OptionClock) against the measured ones, option by option
+			int learned = 0, kMismatch = 0, rMismatch = 0, dMismatch = 0, skipped = 0, skippedWithExec = 0;
+			for (Instrument.Opt op : options) {
+				if (!op.bot.equals(b.id)) continue;
+				if (op.learnerSkipped) {
+					skipped++;
+					if (op.executed > 0) skippedWithExec++;
+				}
+				if (op.learnerReward == null || op.learnerK == null) continue;
+				learned++;
+				if (op.learnerK != op.executed) kMismatch++;
+				if (Math.abs(op.learnerReward - op.rExecDisc) > 1e-3 * Math.max(1.0, Math.abs(op.rExecDisc))) rMismatch++;
+				int period = op.isIntent() ? 10 : 6;
+				double disc = Boolean.TRUE.equals(op.learnerTerminal) ? 0.0 : Math.pow(op.isIntent() ? 0.7 : 0.6, op.executed / (double) period);
+				if (op.learnerDiscount != null && Math.abs(op.learnerDiscount - disc) > 1e-4) dMismatch++;
+			}
+			check.addProperty("learner_updates", learned);
+			check.addProperty("learner_k_mismatch", kMismatch);
+			check.addProperty("learner_return_mismatch", rMismatch);
+			check.addProperty("learner_discount_mismatch", dMismatch);
+			check.addProperty("learner_skipped_not_executed", skipped);
+			check.addProperty("learner_skipped_but_executed", skippedWithExec);
 			o.add("reward_check", check);
 			o.addProperty("name", b.name);
 			o.addProperty("uuid", b.id.toString());
@@ -281,6 +303,12 @@ final class InstrumentCommands {
 		opt.addProperty("count", options.size());
 		opt.addProperty("dropped_oldest", Instrument.optionsDropped());
 		root.add("options", opt);
+		List<JsonObject> windows = Instrument.windows();
+		JsonObject win = new JsonObject();
+		win.addProperty("file", "windows-" + stamp + ".jsonl");
+		win.addProperty("count", windows.size());
+		win.addProperty("dropped_oldest", Instrument.windowsDropped());
+		root.add("watch_windows", win);
 		try {
 			Path d = dir(server);
 			Path f = d.resolve("stats-" + stamp + ".json");
@@ -289,6 +317,9 @@ final class InstrumentCommands {
 			var gson = new GsonBuilder().create();
 			for (Instrument.Opt o : options) lines.append(gson.toJson(o.toJson())).append('\n');
 			Files.writeString(d.resolve("options-" + stamp + ".jsonl"), lines.toString(), StandardCharsets.UTF_8);
+			StringBuilder wl = new StringBuilder();
+			for (JsonObject w : windows) wl.append(gson.toJson(w)).append('\n');
+			Files.writeString(d.resolve("windows-" + stamp + ".jsonl"), wl.toString(), StandardCharsets.UTF_8);
 			return say(ctx, "계측 내보내기: " + server.getWorldPath(LevelResource.ROOT).relativize(f) + " (봇 " + bots.size() + ", 키트 "
 				+ kits.size() + ", 스타일 " + styles.size() + ", 옵션 " + options.size() + ")");
 		} catch (IOException e) {

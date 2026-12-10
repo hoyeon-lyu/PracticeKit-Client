@@ -28,10 +28,12 @@ import java.util.TreeMap;
  * <li>OPEN: don't go in while the own swing is not ready (going in is allowed once it is);</li>
  * <li>MECH: no rule (the coded footwork, the baseline).</li>
  * </ul>
- * Learned online with tabular Q-learning, unchanged from the stances so far (this version only changes what is
- * learned, not how): state = distance band x own health x target health x target's swing charged x target blocking
- * (180 states), a decision every half second of fighting, reward = damage dealt minus damage taken over it (x0.5),
- * +10 for a kill. Ties between the best values are broken uniformly at random, and every random number comes from
+ * Learned online with tabular Q-learning: state = distance band x own health x target health x target's swing
+ * charged x target blocking (180 states), a decision every half second of fighting. 2.8.0, SMDP (see OptionClock):
+ * an intent is paid only for the ticks it executed (the intent stage ran and the final input kept its rule), with
+ * the common reward discounted 0.7 per 10 executed ticks, and bootstraps with 0.7^(k/10); an option with no
+ * executed tick is not learned from; a target change, the target's or the bot's death end it with no bootstrap.
+ * (Before: damage dealt minus taken over the half second, x0.5, +10 for a kill, gamma 0.7 per decision.) Ties between the best values are broken uniformly at random, and every random number comes from
  * the policy's own generator (PolicyRng), not Minecraft's.
  * <p>
  * One table per fighting style, shared by all bots of that style, saved in the world (practicekit/learning.txt) under
@@ -45,7 +47,7 @@ public final class Learner {
 	static final int STATES = 5 * 3 * 3 * 2 * 2;
 	static final int ACTIONS = Intent.values().length;
 	static final int DECIDE_EVERY = 10;
-	private static final float ALPHA = 0.15F, GAMMA = 0.7F;
+	private static final float ALPHA = 0.15F; // 2.8.0: gamma 0.7 per 10 executed ticks (OptionClock)
 	static final float TIE = 1e-4F;
 
 	/** Keyed by NS + style. */
@@ -103,14 +105,22 @@ public final class Learner {
 		return Intent.values()[ties[rng.nextInt(n)]];
 	}
 
-	/** @return whether the table changed (false while frozen, for the measurement counters). */
-	static synchronized boolean update(String style, int state, Intent action, float reward, int next) {
+	/**
+	 * 2.8.0, SMDP: Q(s,a) += alpha (R + discount max Q(next) - Q(s,a)), with R the option's discounted return over its
+	 * executed ticks and discount = gamma^(k/period) (OptionClock). next &lt; 0: the option ended without a next state
+	 * (target changed or died, the bot died): no bootstrap.
+	 * @return whether the table changed (false while frozen, for the measurement counters).
+	 */
+	static synchronized boolean update(String style, int state, Intent action, float reward, float discount, int next) {
 		if (frozen) return false;
 		float[][] q = table(style);
-		float maxNext = q[next][0];
-		for (int a = 1; a < ACTIONS; a++) maxNext = Math.max(maxNext, q[next][a]);
+		float maxNext = 0F;
+		if (next >= 0) {
+			maxNext = q[next][0];
+			for (int a = 1; a < ACTIONS; a++) maxNext = Math.max(maxNext, q[next][a]);
+		}
 		float[] row = q[state];
-		row[action.ordinal()] += ALPHA * (reward + GAMMA * maxNext - row[action.ordinal()]);
+		row[action.ordinal()] += ALPHA * (reward + discount * maxNext - row[action.ordinal()]);
 		UPDATES.merge(NS + style, 1, Integer::sum);
 		dirty = true;
 		return true;
@@ -234,7 +244,6 @@ public final class Learner {
 	static final class Episode {
 		int state = -1;
 		Intent action = Intent.MECH;
-		float targetHp, selfHp;
 		int timer;
 		LivingEntity target;
 
