@@ -91,7 +91,7 @@ import java.util.UUID;
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.8.4";
+	public static final String DEFINITIONS = "2.8.5";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -153,6 +153,9 @@ public final class Instrument {
 	final double[] rs = new double[R.values().length];
 	final long[][] real = new long[LAGS][RL.values().length];
 	final long[] band = new long[4];
+	/** 2.8.5, resume check experiment: per suspension length 1-4, 5-9, 10-59, 60+: resumes, checks, switches. */
+	final long[][] rv = new long[4][3];
+	static final String[] RV_BANDS = {"gap_1_4", "gap_5_9", "gap_10_59", "gap_60_plus"};
 	final double[] bandRadial = new double[4], bandAbs = new double[4];
 
 	// ------------------------------------------------------------------ registries (static, one world)
@@ -507,6 +510,10 @@ public final class Instrument {
 		real[lag - 1][k.ordinal()]++;
 		if (kitAgg != null) kitAgg.real[lag - 1][k.ordinal()]++;
 		if (styleAgg != null) styleAgg.real[lag - 1][k.ordinal()]++;
+	}
+
+	void resumeBand(int b, int kind) {
+		for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) if (i != null) i.rv[b][kind]++;
 	}
 
 	/** 2.7.1: one watched tick by the player's hurtTime band, with its radial speed. */
@@ -917,6 +924,7 @@ public final class Instrument {
 		java.util.Arrays.fill(band, 0);
 		java.util.Arrays.fill(bandRadial, 0);
 		java.util.Arrays.fill(bandAbs, 0);
+		for (long[] r : rv) java.util.Arrays.fill(r, 0);
 	}
 
 	/** 2.6.6: nothing measured before a reset reaches the next experiment (intervals, flags, pending checks, target). */
@@ -1201,6 +1209,15 @@ public final class Instrument {
 			hb.add(BANDS[i], r);
 		}
 		o.add("watch_by_hurt_time", hb);
+		JsonObject rvj = new JsonObject();
+		for (int i = 0; i < 4; i++) {
+			JsonObject r = new JsonObject();
+			r.addProperty("resumes", rv[i][0]);
+			r.addProperty("checks", rv[i][1]);
+			r.addProperty("switches", rv[i][2]);
+			rvj.add(RV_BANDS[i], r);
+		}
+		o.add("resume_check_by_gap", rvj); // 2.8.5
 		JsonObject inv = new JsonObject();
 		inv.addProperty("mask_violations", mask());
 		inv.addProperty("unknown_exits", exits[Exit.UNKNOWN.ordinal()]);

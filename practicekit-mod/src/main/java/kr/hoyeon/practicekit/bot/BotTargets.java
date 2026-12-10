@@ -114,6 +114,8 @@ public final class BotTargets {
 	static LivingEntity choose(ServerLevel level, Mannequin self, BotSettings s, LivingEntity current, boolean recheck) {
 		LivingEntity e = chooseSpec(level, self, s, current, recheck);
 		if (e != null) return e;
+		// 2.8.5: an evaluation bot fights only the opponent it was given (EvalRunner), never a fallback
+		if (self.entityTags().contains(EvalRunner.TAG)) return null;
 		// the fallback, too, keeps its pick between looks
 		if (self.tickCount % 10 != 0 && stillValid(self, s, current)) return current;
 		// 2.2: nobody left that fits the target spec (the one it was told to fight is gone, offline or dead): the

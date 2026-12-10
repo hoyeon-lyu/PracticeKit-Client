@@ -121,12 +121,14 @@ public final class BotBrain {
 	final OptionClock clock = new OptionClock();
 	// 2.8.0: what each learning layer executed this tick (same tests as Instrument's)
 	private boolean smBlock, smMoveApplied, smFootPick;
-	// 2.8.4, resume check experiment (BotSettings.resumeCheck): the health bands at the intent's last executed tick
-	private boolean rvHadExec, rvGap;
+	// 2.8.4, resume check experiment (BotSettings.resumeMinGap): the health bands at the intent's last executed tick
+	private boolean rvHadExec;
+	private int rvGapTicks; // 2.8.5: the suspension's not-executed ticks so far
 	private int rvSelfBand = -1, rvTargetBand = -1;
 
 	private void rvReset() {
-		rvHadExec = rvGap = false;
+		rvHadExec = false;
+		rvGapTicks = 0;
 		rvSelfBand = rvTargetBand = -1;
 	}
 	private IntentMask smMask = IntentMask.FREE;
@@ -183,7 +185,7 @@ public final class BotBrain {
 		}
 		clock.end(iExe, fExe);
 		// 2.8.4: the resume check experiment keeps the health bands of the intent's last executed tick (off: nothing)
-		if (s.resumeCheck && s.learn && clock.intent.open) {
+		if (s.resumeMinGap > 0 && s.learn && clock.intent.open) {
 			if (iExe) {
 				if (target != null && target.isAlive() && target.level() == self.level()) {
 					int st = Learner.state(self, target, reachTo(self, target));
@@ -191,9 +193,9 @@ public final class BotBrain {
 					rvTargetBand = (st / 4) % 3;
 					rvHadExec = true;
 				}
-				rvGap = false;
+				rvGapTicks = 0;
 			} else if (rvHadExec) {
-				rvGap = true;
+				rvGapTicks++;
 			}
 		}
 		// 2.8.2: the footwork block ran with a pick open: executed (applied and kept to the final input) or not - the
@@ -896,7 +898,7 @@ public final class BotBrain {
 					side = -side;
 				}
 				// 2.8.4 experiment: the intent resumes after a suspension - check the health bands first
-				if (!special && s.learn && sTap <= 0 && s.resumeCheck && rvGap && rvHadExec && episode.state >= 0) resumeCheck(self, s, t);
+				if (!special && s.learn && sTap <= 0 && s.resumeMinGap > 0 && rvGapTicks > 0 && rvHadExec && episode.state >= 0) resumeCheck(self, s, t);
 				// 2.7.0: the Learner's intent (see IntentMask) rules which radial direction the footwork may take
 				Learner.Intent intent = episode.action;
 				IntentMask mask = IntentMask.of(intent, ready, reach, s.reach);
@@ -1315,18 +1317,25 @@ public final class BotBrain {
 	}
 
 	/**
-	 * 2.8.4, experiment (BotSettings.resumeCheck, off by default): the intent is about to run again after a suspension
+	 * 2.8.4, experiment (BotSettings.resumeMinGap, off by default): the intent is about to run again after a suspension
 	 * (other controllers had the bot). If the own or the target's health band (Learner.state) is not what it was at
 	 * the intent's last executed tick, the option ends here - paid as usual with its executed ticks only (k &gt; 0;
 	 * k = 0 skips) and bootstrapping from the state now - and a new intent is picked for the state now. Same bands:
 	 * the intent goes on. Measured: intent_resume_checks / intent_resume_switches, end reason resume_hp_change.
 	 */
 	private void resumeCheck(Mannequin self, BotSettings s, LivingEntity t) {
-		rvGap = false; // one check per resume
+		// 2.8.5: every resume is counted by its suspension's length (1-4, 5-9, 10-59, 60+ ticks); only those at least
+		// resumeMinGap long are checked
+		int gap = rvGapTicks, band = gap < 5 ? 0 : gap < 10 ? 1 : gap < 60 ? 2 : 3;
+		rvGapTicks = 0; // one look per resume
+		ins.resumeBand(band, 0);
+		if (gap < s.resumeMinGap) return;
 		ins.add(Instrument.C.INTENT_RESUME_CHECKS);
+		ins.resumeBand(band, 1);
 		int state = Learner.state(self, t, reachTo(self, t));
 		if ((state / 12) % 3 == rvSelfBand && (state / 4) % 3 == rvTargetBand) return;
 		ins.add(Instrument.C.INTENT_RESUME_SWITCHES);
+		ins.resumeBand(band, 2);
 		Learner.Episode ep = episode;
 		OptionClock.Ret o = clock.intent;
 		if (o.k > 0) {

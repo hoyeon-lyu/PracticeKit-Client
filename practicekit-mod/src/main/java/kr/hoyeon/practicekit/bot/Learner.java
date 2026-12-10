@@ -213,6 +213,17 @@ public final class Learner {
 		MoveLearner.evalLoad(lines);
 	}
 
+	/**
+	 * 2.8.5: only the Q of the model in memory now set to 0 (intent and footwork); own decision counts (the share of
+	 * learned footwork), watched ticks, the human prior and rhythm all stay: Q's own contribution, nothing else.
+	 */
+	static synchronized void evalZeroQ(String source) {
+		evalModel = true;
+		evalSource = source;
+		TABLES.clear();
+		MoveLearner.evalZeroQ();
+	}
+
 	/** Back to the world's own files. */
 	static synchronized void evalRestore(MinecraftServer server) {
 		evalModel = false;

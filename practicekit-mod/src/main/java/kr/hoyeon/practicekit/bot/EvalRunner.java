@@ -42,7 +42,12 @@ import java.util.Locale;
  * alternating; a round ends when one dies or after the time limit. Per round: winner, length, both sides' H, A's
  * intent decisions and executed ticks per intent, footwork decisions and picks; written to
  * instrument/eval-&lt;time&gt;-&lt;tag&gt;.jsonl with the model hash and source, then a summary.</li>
- * <li>/practicebot eval stop</li>
+ * <li>/practicebot eval stop (every run)</li>
+ * <li>2.8.5: eval model zero-q-of &lt;file&gt; (only the Q 0: own decision counts, prior, rhythm stay - the pure Q control);
+ * policy learned_rv5 (the resume check only after suspensions of 5+ ticks; learned_rv checks from 1 tick); the two
+ * bots of a round target each other by unique names (Ev&lt;run&gt;A&lt;round&gt; / ...B...) and never fall back to another
+ * target; several runs at once in arenas apart; freeze off is refused while any run goes. The arena reset puts back
+ * block states only: block entity contents (chests...) and anything outside the box are not reset.</li>
  * </ul>
  * The three policies to compare: nolearn; zero + learned; a trained snapshot + learned. 2.8.4: before every round
  * the arena (the blocks within 24 blocks of the start point, 3 below to 12 above) is put back as it was when the run
@@ -52,9 +57,20 @@ public final class EvalRunner {
 	private EvalRunner() {
 	}
 
-	private static Run run;
+	/** 2.8.5: several runs may go at once (separate arenas); each pair fights only by name. */
+	private static final List<Run> RUNS = new ArrayList<>();
+	/** Evaluation bots carry this: they never fall back to another target (BotTargets). */
+	public static final String TAG = "practicekit.eval_bot";
+	private static int nextId;
+
+	/** Whether any evaluation runs (the learning stays frozen and the model stays as it is meanwhile). */
+	public static boolean running() {
+		return !RUNS.isEmpty();
+	}
 
 	private static final class Run {
+		int id;
+		int resumeMinGap;
 		MinecraftServer server;
 		ServerLevel level;
 		Vec3 center;
@@ -72,6 +88,7 @@ public final class EvalRunner {
 		final long[] intentDecided = new long[Learner.ACTIONS];
 		final long[] picks = new long[MoveLearner.ACTIONS];
 		long footDecisions, footCoded;
+		final long[][] rv = new long[4][3];
 	}
 
 	static LiteralArgumentBuilder<CommandSourceStack> node() {
@@ -84,7 +101,9 @@ public final class EvalRunner {
 				.then(Commands.literal("snapshot").then(Commands.argument("file", StringArgumentType.greedyString())
 					.executes(ctx -> model(ctx, "snapshot", StringArgumentType.getString(ctx, "file")))))
 				.then(Commands.literal("zero-of").then(Commands.argument("file", StringArgumentType.greedyString())
-					.executes(ctx -> model(ctx, "zero-of", StringArgumentType.getString(ctx, "file"))))))
+					.executes(ctx -> model(ctx, "zero-of", StringArgumentType.getString(ctx, "file")))))
+				.then(Commands.literal("zero-q-of").then(Commands.argument("file", StringArgumentType.greedyString())
+					.executes(ctx -> model(ctx, "zero-q-of", StringArgumentType.getString(ctx, "file"))))))
 			.then(Commands.literal("run").then(Commands.argument("kit", StringArgumentType.word())
 				.then(Commands.argument("rounds", IntegerArgumentType.integer(1, 1000))
 					.then(Commands.argument("policy", StringArgumentType.word())
@@ -93,9 +112,20 @@ public final class EvalRunner {
 							.executes(ctx -> start(ctx, IntegerArgumentType.getInteger(ctx, "seconds"), ""))
 							.then(Commands.argument("tag", StringArgumentType.word())
 								.executes(ctx -> start(ctx, IntegerArgumentType.getInteger(ctx, "seconds"), StringArgumentType.getString(ctx, "tag")))))))))
+			.then(Commands.literal("train")
+				.then(Commands.literal("stop").executes(ctx -> {
+					if (trainer == null) return say(ctx, "진행 중인 학습이 없습니다.");
+					trainerEnd(trainer, "중지");
+					return 1;
+				}))
+				.then(Commands.argument("kit", StringArgumentType.word())
+					.then(Commands.argument("pairs", IntegerArgumentType.integer(1, 8))
+						.then(Commands.argument("minutes", IntegerArgumentType.integer(1, 600))
+							.then(Commands.argument("checkpoint", IntegerArgumentType.integer(1, 120))
+								.then(Commands.argument("tag", StringArgumentType.word()).executes(EvalRunner::train)))))))
 			.then(Commands.literal("stop").executes(ctx -> {
-				if (run == null) return say(ctx, "진행 중인 평가가 없습니다.");
-				finish("중지");
+				if (RUNS.isEmpty()) return say(ctx, "진행 중인 평가가 없습니다.");
+				for (Run r : new ArrayList<>(RUNS)) finish(r, "중지");
 				return 1;
 			}));
 	}
@@ -112,7 +142,7 @@ public final class EvalRunner {
 	}
 
 	private static int model(CommandContext<CommandSourceStack> ctx, String what, String file) {
-		if (run != null) {
+		if (running()) {
 			ctx.getSource().sendFailure(Component.literal("평가가 진행 중입니다 (/practicebot eval stop)."));
 			return 0;
 		}
@@ -138,6 +168,7 @@ public final class EvalRunner {
 				}
 				Learner.evalLoad(Files.readAllLines(f, StandardCharsets.UTF_8), "snapshot " + file);
 				if (what.equals("zero-of")) Learner.evalZero("zero-of " + file);
+				if (what.equals("zero-q-of")) Learner.evalZeroQ("zero-q-of " + file);
 			} catch (IOException | RuntimeException e) {
 				ctx.getSource().sendFailure(Component.literal("스냅샷을 읽지 못했습니다: " + e.getMessage()));
 				return 0;
@@ -149,10 +180,6 @@ public final class EvalRunner {
 
 	private static int start(CommandContext<CommandSourceStack> ctx, int seconds, String tag) {
 		CommandSourceStack src = ctx.getSource();
-		if (run != null) {
-			src.sendFailure(Component.literal("이미 평가가 진행 중입니다."));
-			return 0;
-		}
 		if (!Learner.frozen) {
 			src.sendFailure(Component.literal("평가는 학습 고정 중에만 합니다: /practicebot instrument freeze on"));
 			return 0;
@@ -163,11 +190,13 @@ public final class EvalRunner {
 			src.sendFailure(Component.literal("기본 키트만 평가합니다: " + kit));
 			return 0;
 		}
-		if (!policy.equals("learned") && !policy.equals("learned_rv") && !policy.equals("nolearn")) {
-			src.sendFailure(Component.literal("정책은 learned, learned_rv 또는 nolearn"));
+		if (!policy.equals("learned") && !policy.equals("learned_rv") && !policy.equals("learned_rv5") && !policy.equals("nolearn")) {
+			src.sendFailure(Component.literal("정책은 learned, learned_rv, learned_rv5 또는 nolearn"));
 			return 0;
 		}
 		Run r = new Run();
+		r.id = ++nextId;
+		r.resumeMinGap = policy.equals("learned_rv") ? 1 : policy.equals("learned_rv5") ? 5 : 0;
 		r.server = src.getServer();
 		r.level = src.getLevel();
 		r.center = src.getPosition();
@@ -185,28 +214,39 @@ public final class EvalRunner {
 			src.sendFailure(Component.literal(e.toString()));
 			return 0;
 		}
+		for (Run o : RUNS) {
+			if (o.level == r.level && o.center.distanceTo(r.center) < 2 * ARENA_R + 16) {
+				src.sendFailure(Component.literal("다른 평가의 경기장과 너무 가깝습니다 (" + (int) o.center.distanceTo(r.center) + "칸)."));
+				return 0;
+			}
+		}
 		captureArena(r);
-		run = r;
+		RUNS.add(r);
 		r.wait = 20;
-		return say(ctx, "평가 시작: " + kit + " " + r.rounds + "판, 정책 " + policy + " (상대: 학습 끔), 판당 최대 " + seconds + "초, 모델 "
+		return say(ctx, "평가 #" + r.id + " 시작: " + kit + " " + r.rounds + "판, 정책 " + policy + " (상대: 학습 끔), 판당 최대 " + seconds + "초, 모델 "
 			+ r.model.substring(0, 12) + " (" + r.source + ")");
 	}
 
-	private static Mannequin spawn(Run r, String name, boolean learn, Vec3 pos, float yaw) {
-		Mannequin bot = EntityTypes.MANNEQUIN.create(r.level, EntitySpawnReason.COMMAND);
+	private static Mannequin spawn(Run r, String name, String opponent, boolean learn, Vec3 pos, float yaw) {
+		return spawnBot(r.level, r.kit, r.level900, name, opponent, learn, pos, yaw, "eval " + (learn ? r.policy : "nolearn"));
+	}
+
+	private static Mannequin spawnBot(ServerLevel level, String kit, int lv, String name, String opponent, boolean learn, Vec3 pos, float yaw, String label) {
+		Mannequin bot = EntityTypes.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
 		if (bot == null) return null;
 		bot.snapTo(pos.x, pos.y, pos.z, yaw, 0F);
 		bot.setYHeadRot(yaw);
 		bot.setYBodyRot(yaw);
-		BotSettings settings = BotSettings.forLevel(r.level900);
-		Kits.apply(r.level, bot, settings, r.kit);
+		BotSettings settings = BotSettings.forLevel(lv);
+		Kits.apply(level, bot, settings, kit);
 		settings.learn = learn;
-		settings.targetMode = "nearest_bot";
+		settings.targetMode = opponent; // 2.8.5: the other bot of this round by its name, nobody else
+		bot.addTag(TAG);
 		settings.name = name;
 		((PracticeBotHolder) bot).practicekit$setSettings(settings);
-		bot.setCustomName(Component.literal(name + " [eval " + (learn ? r.policy : "nolearn") + "]"));
+		bot.setCustomName(Component.literal(name + " [" + label + "]"));
 		bot.setCustomNameVisible(true);
-		return r.level.addFreshEntity(bot) ? bot : null;
+		return level.addFreshEntity(bot) ? bot : null;
 	}
 
 	private static void clearBots(Run r) {
@@ -222,26 +262,183 @@ public final class EvalRunner {
 		return m == null || m.isRemoved() || !m.isAlive();
 	}
 
+	// ------------------------------------------------------------------ 2.8.5: the trainer
+
+	/**
+	 * /practicebot eval train &lt;kit&gt; &lt;pairs&gt; &lt;minutes&gt; &lt;checkpoint minutes&gt; &lt;tag&gt;: self-play with the learning on,
+	 * run by the server instead of typed commands. Pairs on platforms 90 blocks apart from where the player stands
+	 * (pair i at +90*(i%2), +90*(i/2)); the two bots of a pair target each other by name (no fallback); a pair with
+	 * a bot down is replaced 2 s later, and a pair more than 32 blocks apart (or 16 up or down) for 30 s at once. Every checkpoint (game minutes): instrument export and model snapshot
+	 * &lt;tag&gt;-segN, then a new experiment &lt;tag&gt;-segN+1. Minutes are game minutes (1200 ticks); the exports record the
+	 * wall time and the server's tick time.
+	 */
+	private static final class Trainer {
+		MinecraftServer server;
+		ServerLevel level;
+		Vec3 origin;
+		String kit, tag;
+		int pairs, seg = 1;
+		long end, nextCheckpoint, checkpointTicks;
+		Mannequin[][] bots;
+		int[] wait, spawned, apart, separated;
+	}
+
+	private static Trainer trainer;
+
+	public static boolean training() {
+		return trainer != null;
+	}
+
+	private static int train(CommandContext<CommandSourceStack> ctx) {
+		CommandSourceStack src = ctx.getSource();
+		if (trainer != null || running()) {
+			src.sendFailure(Component.literal("이미 학습이나 평가가 진행 중입니다."));
+			return 0;
+		}
+		if (Learner.frozen || Learner.evalModel) {
+			src.sendFailure(Component.literal("학습은 학습 고정을 끄고 월드 저장 모델로 합니다 (/practicebot eval model restore, freeze off)."));
+			return 0;
+		}
+		String kit = StringArgumentType.getString(ctx, "kit").toLowerCase(Locale.ROOT);
+		if (!Kits.exists(kit)) {
+			src.sendFailure(Component.literal("기본 키트만: " + kit));
+			return 0;
+		}
+		Trainer t = new Trainer();
+		t.server = src.getServer();
+		t.level = src.getLevel();
+		t.origin = src.getPosition();
+		t.kit = kit;
+		t.tag = StringArgumentType.getString(ctx, "tag").replaceAll("[^A-Za-z0-9_.-]", "");
+		t.pairs = IntegerArgumentType.getInteger(ctx, "pairs");
+		long now = t.level.getGameTime();
+		t.end = now + IntegerArgumentType.getInteger(ctx, "minutes") * 1200L;
+		t.checkpointTicks = IntegerArgumentType.getInteger(ctx, "checkpoint") * 1200L;
+		t.nextCheckpoint = now + t.checkpointTicks;
+		t.bots = new Mannequin[t.pairs][2];
+		t.wait = new int[t.pairs];
+		t.spawned = new int[t.pairs];
+		t.apart = new int[t.pairs];
+		t.separated = new int[t.pairs];
+		for (int i = 0; i < t.pairs; i++) platform(t, i);
+		Instrument.resetAll(t.tag + "-seg1", InstrumentCommands.modelHash());
+		trainer = t;
+		return say(ctx, "학습 시작: " + kit + " " + t.pairs + "쌍, " + IntegerArgumentType.getInteger(ctx, "minutes") + "분(게임 시간), 체크포인트 "
+			+ IntegerArgumentType.getInteger(ctx, "checkpoint") + "분, 태그 " + t.tag + ", 모델 " + InstrumentCommands.modelHash().substring(0, 12));
+	}
+
+	private static Vec3 pairCenter(Trainer t, int i) {
+		return t.origin.add((i % 2) * 90, 0, (i / 2) * 90);
+	}
+
+	/** A 51 x 51 smooth stone floor under the pair's spot, with 6 blocks of air above it. */
+	private static void platform(Trainer t, int i) {
+		net.minecraft.core.BlockPos c = net.minecraft.core.BlockPos.containing(pairCenter(t, i));
+		var stone = net.minecraft.world.level.block.Blocks.SMOOTH_STONE.defaultBlockState();
+		var air = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+		for (int x = -25; x <= 25; x++) for (int z = -25; z <= 25; z++) {
+			t.level.setBlock(c.offset(x, -1, z), stone, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+			for (int y = 0; y < 6; y++) {
+				net.minecraft.core.BlockPos p = c.offset(x, y, z);
+				if (!t.level.getBlockState(p).isAir()) t.level.setBlock(p, air, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+			}
+		}
+	}
+
+	private static void trainerTick(Trainer t) {
+		long now = t.level.getGameTime();
+		for (int i = 0; i < t.pairs; i++) {
+			Mannequin a = t.bots[i][0], b = t.bots[i][1];
+			boolean alive = a != null && b != null && !down(a) && !down(b);
+			if (alive) {
+				// a pair that lost each other (one fell off the platform, flew away...) for 30 s is replaced too
+				double dy = Math.abs(a.getY() - b.getY()), dxz = Math.hypot(a.getX() - b.getX(), a.getZ() - b.getZ());
+				t.apart[i] = dxz > 32 || dy > 16 ? t.apart[i] + 1 : 0;
+				if (t.apart[i] < 600) continue;
+				t.separated[i]++;
+				t.apart[i] = 0;
+				a.discard();
+				b.discard();
+				t.bots[i][0] = t.bots[i][1] = null;
+			}
+			if (a != null || b != null) {
+				if (t.wait[i] == 0) t.wait[i] = 40; // 2 s after a bot is down
+				if (--t.wait[i] > 0) continue;
+				for (Mannequin m : t.bots[i]) if (m != null && !m.isRemoved()) m.discard();
+			}
+			t.spawned[i]++;
+			String na = "Tr" + (char) ('A' + i) + "a" + t.spawned[i], nb = "Tr" + (char) ('A' + i) + "b" + t.spawned[i];
+			Vec3 c = pairCenter(t, i);
+			t.bots[i][0] = spawnBot(t.level, t.kit, 900, na, nb, true, c.add(3, 0, 0), 90F, "train " + (char) ('A' + i));
+			t.bots[i][1] = spawnBot(t.level, t.kit, 900, nb, na, true, c.add(-3, 0, 0), -90F, "train " + (char) ('A' + i));
+			t.wait[i] = 0;
+			t.apart[i] = 0;
+		}
+		if (now >= t.nextCheckpoint || now >= t.end) {
+			checkpoint(t);
+			if (now >= t.end) {
+				trainerEnd(t, "완료");
+				return;
+			}
+			t.nextCheckpoint = now + t.checkpointTicks;
+		}
+	}
+
+	private static void checkpoint(Trainer t) {
+		String seg = t.tag + "-seg" + t.seg;
+		try {
+			String e = InstrumentCommands.exportTo(t.server, seg);
+			String m = InstrumentCommands.snapshotTo(t.server, seg);
+			t.server.getPlayerList().broadcastSystemMessage(Component.literal("학습 체크포인트 " + seg + ": " + e + " · " + m), false);
+		} catch (IOException ex) {
+			t.server.getPlayerList().broadcastSystemMessage(Component.literal("체크포인트 실패: " + ex.getMessage()), false);
+		}
+		t.seg++;
+		Instrument.resetAll(t.tag + "-seg" + t.seg, InstrumentCommands.modelHash());
+	}
+
+	private static void trainerEnd(Trainer t, String why) {
+		trainer = null;
+		for (Mannequin[] p : t.bots) for (Mannequin m : p) if (m != null && !m.isRemoved()) m.discard();
+		StringBuilder b = new StringBuilder("학습 " + why + ": " + t.kit + " " + t.pairs + "쌍, 쌍별 소환 횟수");
+		for (int i = 0; i < t.pairs; i++) b.append(' ').append((char) ('A' + i)).append('=').append(t.spawned[i]).append(" (떨어져서 교체 ")
+			.append(t.separated[i]).append(')');
+		t.server.getPlayerList().broadcastSystemMessage(Component.literal(b.toString()), false);
+	}
+
 	/** Every server tick. */
 	public static void tick(MinecraftServer server) {
-		Run r = run;
-		if (r == null || r.server != server) return;
+		Trainer tr = trainer;
+		if (tr != null && tr.server == server) {
+			try {
+				trainerTick(tr);
+			} catch (RuntimeException e) {
+				kr.hoyeon.practicekit.PracticeKit.LOGGER.error("Training stopped", e);
+				trainerEnd(tr, "오류: " + e);
+			}
+		}
+		for (Run r : new ArrayList<>(RUNS)) if (r.server == server) tick(r);
+	}
+
+	private static void tick(Run r) {
 		try {
 			if (r.a == null) {
 				if (--r.wait > 0) return;
 				if (r.round >= r.rounds) {
-					finish("완료");
+					finish(r, "완료");
 					return;
 				}
 				boolean flip = r.round % 2 == 1;
 				Vec3 pa = r.center.add(flip ? 3 : -3, 0, 0), pb = r.center.add(flip ? -3 : 3, 0, 0);
 				restoreArena(r);
-				r.a = spawn(r, "EvalA", !r.policy.equals("nolearn"), pa, flip ? 90F : -90F);
-				if (r.a != null && r.policy.equals("learned_rv")) ((PracticeBotHolder) r.a).practicekit$getSettings().resumeCheck = true;
-				r.b = spawn(r, "EvalB", false, pb, flip ? -90F : 90F);
+				// 2.8.5: names unique to this run and round; each targets the other by name
+				String na = "Ev" + r.id + "A" + (r.round + 1), nb = "Ev" + r.id + "B" + (r.round + 1);
+				r.a = spawn(r, na, nb, !r.policy.equals("nolearn"), pa, flip ? 90F : -90F);
+				if (r.a != null) ((PracticeBotHolder) r.a).practicekit$getSettings().resumeMinGap = r.resumeMinGap;
+				r.b = spawn(r, nb, na, false, pb, flip ? -90F : 90F);
 				r.start = r.level.getGameTime();
 				if (r.a == null || r.b == null) {
-					finish("봇을 만들지 못함");
+					finish(r, "봇을 만들지 못함");
 				}
 				return;
 			}
@@ -251,7 +448,7 @@ public final class EvalRunner {
 			roundEnd(r, aDown, bDown, len);
 		} catch (RuntimeException e) {
 			kr.hoyeon.practicekit.PracticeKit.LOGGER.error("Evaluation stopped", e);
-			finish("오류: " + e);
+			finish(r, "오류: " + e);
 		}
 	}
 
@@ -264,7 +461,10 @@ public final class EvalRunner {
 		r.hpDiffSum += ha - hb;
 		r.lengthSum += len;
 		JsonObject o = new JsonObject();
+		o.addProperty("run", r.id);
 		o.addProperty("round", r.round + 1);
+		o.addProperty("resume_min_gap", r.resumeMinGap);
+		o.addProperty("avg_tick_ms_last_100", r.server.getAverageTickTimeNanos() / 1e6);
 		o.addProperty("kit", r.kit);
 		o.addProperty("policy", r.policy);
 		o.addProperty("reference", "nolearn");
@@ -299,6 +499,16 @@ public final class EvalRunner {
 			long fd = rec.ins.c[Instrument.C.MOVE_DECISIONS.ordinal()], fc = rec.ins.c[Instrument.C.MOVE_NONE.ordinal()];
 			o.addProperty("intent_resume_checks", rec.ins.c[Instrument.C.INTENT_RESUME_CHECKS.ordinal()]);
 			o.addProperty("intent_resume_switches", rec.ins.c[Instrument.C.INTENT_RESUME_SWITCHES.ordinal()]);
+			JsonObject rvj = new JsonObject();
+			for (int i = 0; i < 4; i++) {
+				JsonObject x = new JsonObject();
+				x.addProperty("resumes", rec.ins.rv[i][0]);
+				x.addProperty("checks", rec.ins.rv[i][1]);
+				x.addProperty("switches", rec.ins.rv[i][2]);
+				rvj.add(Instrument.RV_BANDS[i], x);
+				for (int k = 0; k < 3; k++) r.rv[i][k] += rec.ins.rv[i][k];
+			}
+			o.add("resume_check_by_gap", rvj);
 			o.addProperty("footwork_decisions", fd);
 			o.addProperty("footwork_coded", fc);
 			r.footDecisions += fd;
@@ -317,14 +527,14 @@ public final class EvalRunner {
 		r.wait = 40;
 	}
 
-	private static void finish(String why) {
-		Run r = run;
-		run = null;
-		if (r == null) return;
+	private static void finish(Run r, String why) {
+		RUNS.remove(r);
 		clearBots(r);
 		int n = r.winsA + r.winsB + r.draws;
 		JsonObject s = new JsonObject();
 		s.addProperty("summary", true);
+		s.addProperty("run", r.id);
+		s.addProperty("resume_min_gap", r.resumeMinGap);
 		s.addProperty("end", why);
 		s.addProperty("kit", r.kit);
 		s.addProperty("policy", r.policy);
@@ -344,12 +554,21 @@ public final class EvalRunner {
 		s.addProperty("footwork_decisions", r.footDecisions);
 		s.addProperty("footwork_coded", r.footCoded);
 		s.add("footwork_picks", picks);
+		JsonObject rvj = new JsonObject();
+		for (int i = 0; i < 4; i++) {
+			JsonObject x = new JsonObject();
+			x.addProperty("resumes", r.rv[i][0]);
+			x.addProperty("checks", r.rv[i][1]);
+			x.addProperty("switches", r.rv[i][2]);
+			rvj.add(Instrument.RV_BANDS[i], x);
+		}
+		s.add("resume_check_by_gap", rvj);
 		try {
 			Files.writeString(r.file, new GsonBuilder().serializeNulls().create().toJson(s) + "\n", StandardCharsets.UTF_8,
 				StandardOpenOption.CREATE, StandardOpenOption.APPEND);
 		} catch (IOException ignored) {
 		}
-		String msg = String.format(Locale.ROOT, "평가 %s: %s %s %d판 · A %d승 B %d승 무 %d · 승률(무=0.5) %s · 끝 체력차 평균 %s · 평균 %s틱 · %s",
+		String msg = String.format(Locale.ROOT, "평가 #" + r.id + " %s: %s %s %d판 · A %d승 B %d승 무 %d · 승률(무=0.5) %s · 끝 체력차 평균 %s · 평균 %s틱 · %s",
 			why, r.kit, r.policy, n, r.winsA, r.winsB, r.draws,
 			n == 0 ? "-" : String.format(Locale.ROOT, "%.2f", (r.winsA + 0.5 * r.draws) / n),
 			n == 0 ? "-" : String.format(Locale.ROOT, "%.2f", r.hpDiffSum / n),
@@ -395,6 +614,7 @@ public final class EvalRunner {
 
 	/** The world goes away: nothing of a run carries over. */
 	public static void clear() {
-		run = null;
+		RUNS.clear();
+		trainer = null;
 	}
 }

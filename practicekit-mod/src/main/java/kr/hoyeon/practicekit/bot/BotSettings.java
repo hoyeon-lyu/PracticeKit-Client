@@ -101,8 +101,10 @@ public final class BotSettings {
 	/**
 	 * 2.8.4, experiment (default off): when the intent resumes after other controllers had the bot and the own or the
 	 * target's health band changed meanwhile, the intent option ends and a new intent is picked (BotBrain#resumeCheck).
+	 * 2.8.5: resumeMinGap = the shortest suspension (not-executed ticks) that is checked; 0 = off. NBT ResumeMinGap
+	 * (2.8.4's ResumeCheck:1b reads as 1).
 	 */
-	public boolean resumeCheck;
+	public int resumeMinGap;
 	public boolean enabled = true;     // set to false to freeze the bot
 
 	// combat feel, all derived from level
@@ -340,7 +342,7 @@ public final class BotSettings {
 		if (owner != null) o.putString("Owner", owner.toString());
 		if (!BotTargets.DEFAULT.equals(targetMode)) o.putString("Target", targetMode);
 		if (!learn) o.putBoolean("Learn", false);
-		if (resumeCheck) o.putBoolean("ResumeCheck", true);
+		if (resumeMinGap > 0) o.putInt("ResumeMinGap", resumeMinGap);
 		o.putBoolean("Enabled", enabled);
 		if (reach != p.reach) o.putFloat("Reach", reach);
 		if (hitChance != p.hitChance) o.putFloat("HitChance", hitChance);
@@ -403,7 +405,7 @@ public final class BotSettings {
 			s.applyLevel(lv); // the same techniques as before the save
 		}
 		s.learn = i.getBooleanOr("Learn", true);
-		s.resumeCheck = i.getBooleanOr("ResumeCheck", false);
+		s.resumeMinGap = Math.max(0, i.getIntOr("ResumeMinGap", i.getBooleanOr("ResumeCheck", false) ? 1 : 0));
 		String nm = i.getStringOr("Name", "");
 		s.name = nm.isEmpty() ? null : nm;
 		try {

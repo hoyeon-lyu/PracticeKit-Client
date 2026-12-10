@@ -114,6 +114,14 @@ final class InstrumentCommands {
 	}
 
 	private static int freeze(CommandContext<CommandSourceStack> ctx, boolean on) {
+		if (on && EvalRunner.training()) {
+			ctx.getSource().sendFailure(Component.literal("학습 실행 중에는 고정할 수 없습니다: /practicebot eval train stop"));
+			return 0;
+		}
+		if (!on && EvalRunner.running()) {
+			ctx.getSource().sendFailure(Component.literal("평가가 진행 중에는 학습 고정을 끌 수 없습니다: /practicebot eval stop"));
+			return 0;
+		}
 		if (!on && Learner.evalModel) {
 			ctx.getSource().sendFailure(Component.literal("평가 모델을 쓰는 중에는 학습 고정을 끌 수 없습니다: 먼저 /practicebot eval model restore"));
 			return 0;
@@ -151,19 +159,23 @@ final class InstrumentCommands {
 	}
 
 	private static int snapshot(CommandContext<CommandSourceStack> ctx, String tag) {
-		MinecraftServer server = ctx.getSource().getServer();
 		try {
-			List<String> lines = new ArrayList<>();
-			String hash = modelHash();
-			lines.add("# PracticeKit model snapshot " + LocalDateTime.now() + " sha256 " + hash + " frozen " + Learner.frozen);
-			lines.addAll(Learner.modelLines());
-			Path f = dir(server).resolve("model-" + stamp(tag) + ".txt");
-			Files.write(f, lines, StandardCharsets.UTF_8);
-			return say(ctx, "모델 스냅샷: " + server.getWorldPath(LevelResource.ROOT).relativize(f) + " (sha256 " + hash.substring(0, 12) + ")");
+			return say(ctx, snapshotTo(ctx.getSource().getServer(), tag));
 		} catch (IOException e) {
 			ctx.getSource().sendFailure(Component.literal("스냅샷을 쓰지 못했습니다: " + e.getMessage()));
 			return 0;
 		}
+	}
+
+	/** 2.8.5: also for the trainer's checkpoints. */
+	static String snapshotTo(MinecraftServer server, String tag) throws IOException {
+		List<String> lines = new ArrayList<>();
+		String hash = modelHash();
+		lines.add("# PracticeKit model snapshot " + LocalDateTime.now() + " sha256 " + hash + " frozen " + Learner.frozen);
+		lines.addAll(Learner.modelLines());
+		Path f = dir(server).resolve("model-" + stamp(tag) + ".txt");
+		Files.write(f, lines, StandardCharsets.UTF_8);
+		return "모델 스냅샷: " + server.getWorldPath(LevelResource.ROOT).relativize(f) + " (sha256 " + hash.substring(0, 12) + ")";
 	}
 
 	// ------------------------------------------------------------------ build identity (computed once)
@@ -208,7 +220,16 @@ final class InstrumentCommands {
 	}
 
 	private static int export(CommandContext<CommandSourceStack> ctx, String tag) {
-		MinecraftServer server = ctx.getSource().getServer();
+		try {
+			return say(ctx, exportTo(ctx.getSource().getServer(), tag));
+		} catch (IOException e) {
+			ctx.getSource().sendFailure(Component.literal("내보내지 못했습니다: " + e.getMessage()));
+			return 0;
+		}
+	}
+
+	/** 2.8.5: also for the trainer's checkpoints. */
+	static String exportTo(MinecraftServer server, String tag) throws IOException {
 		long now = server.overworld().getGameTime();
 		String stamp = stamp(tag);
 		JsonObject root = new JsonObject();
@@ -228,6 +249,16 @@ final class InstrumentCommands {
 		exp.addProperty("model_sha256_at_end", modelHash());
 		root.add("experiment", exp);
 		root.add("build", build());
+		// 2.8.5: how fast the server ran: the last 100 ticks, and game ticks per wall second over the experiment
+		JsonObject srv = new JsonObject();
+		srv.addProperty("avg_tick_ms_last_100", server.getAverageTickTimeNanos() / 1e6);
+		srv.addProperty("smoothed_tick_ms", server.getCurrentSmoothedTickTime());
+		long ticks = Instrument.experimentStartTick < 0 ? 0 : server.overworld().getGameTime() - Instrument.experimentStartTick;
+		double secs = (System.currentTimeMillis() - Instrument.experimentStart) / 1000.0;
+		srv.addProperty("experiment_game_ticks", ticks);
+		srv.addProperty("experiment_wall_seconds", secs);
+		srv.addProperty("effective_tps", secs > 0 ? ticks / secs : null);
+		root.add("server", srv);
 		JsonObject mig = new JsonObject();
 		MoveLearner.migrations().forEach(mig::addProperty);
 		root.add("prior_migration", mig); // 2.8.1
@@ -328,11 +359,9 @@ final class InstrumentCommands {
 			StringBuilder wl = new StringBuilder();
 			for (JsonObject w : windows) wl.append(gson.toJson(w)).append('\n');
 			Files.writeString(d.resolve("windows-" + stamp + ".jsonl"), wl.toString(), StandardCharsets.UTF_8);
-			return say(ctx, "계측 내보내기: " + server.getWorldPath(LevelResource.ROOT).relativize(f) + " (봇 " + bots.size() + ", 키트 "
+			return ("계측 내보내기: " + server.getWorldPath(LevelResource.ROOT).relativize(f) + " (봇 " + bots.size() + ", 키트 "
 				+ kits.size() + ", 스타일 " + styles.size() + ", 옵션 " + options.size() + ")");
-		} catch (IOException e) {
-			ctx.getSource().sendFailure(Component.literal("내보내지 못했습니다: " + e.getMessage()));
-			return 0;
+		} finally {
 		}
 	}
 

@@ -386,6 +386,11 @@ public final class MoveLearner {
 		return lines();
 	}
 
+	/** 2.8.5, evaluation: footwork Q 0 only (counts, prior and rhythm stay). */
+	static synchronized void evalZeroQ() {
+		Q.clear();
+	}
+
 	/** 2.8.3, evaluation: footwork Q 0 and own decisions 0; the human prior, watched ticks and rhythm stay. */
 	static synchronized void evalZero() {
 		Q.clear();
