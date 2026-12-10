@@ -120,14 +120,14 @@ public final class BotBrain {
 	/** 2.8.0: the learners' reward intervals and option returns (SMDP). */
 	final OptionClock clock = new OptionClock();
 	// 2.8.0: what each learning layer executed this tick (same tests as Instrument's)
-	private boolean smBlock, smMoveApplied;
+	private boolean smBlock, smMoveApplied, smFootPick;
 	private IntentMask smMask = IntentMask.FREE;
 	private float smMoveF, smMoveS;
 
 	public void tick(Mannequin self, BotSettings s) {
 		ins.begin(self, s, self.level().getGameTime(), target);
 		clock.begin(self, target);
-		smBlock = smMoveApplied = false;
+		smBlock = smMoveApplied = smFootPick = false;
 		smMask = IntentMask.FREE;
 		if (combatPrev) {
 			float ys = Mth.wrapDegrees(self.getYRot() - prevYaw) * 20F, ps = (self.getXRot() - prevPitch) * 20F;
@@ -174,6 +174,17 @@ public final class BotBrain {
 			fExe = smMoveApplied && Math.abs(fz - smMoveF) < 1e-3F && Math.abs(fx - smMoveS) < 1e-3F;
 		}
 		clock.end(iExe, fExe);
+		// 2.8.2: the footwork block ran with a pick open: executed (applied and kept to the final input) or not - the
+		// mask held it back, or later code changed the input after it was applied. Ticks another controller had never
+		// get here (no footwork block) and don't count either way.
+		if (smFootPick) {
+			MoveLearner.Episode me = moveEpisode;
+			if (fExe) me.expiredRun = 0;
+			else {
+				me.expiredRun++;
+				if (smMoveApplied) ins.add(Instrument.C.MOVE_PICK_OVERWRITTEN_TICKS);
+			}
+		}
 		if (s.learn) humanWatch.afterTick(self, swingReady(self, s), ins);
 	}
 
@@ -888,8 +899,9 @@ public final class BotBrain {
 					MoveLearner.Episode me = moveEpisode;
 					// 2.8.1: when the footwork option ends. A learned pick runs for 6 ticks it was actually applied
 					// (OptionClock k, the SMDP time); it ends early when the intent above it changed (its reward under the
-					// new intent is not the old state's), or after 6 block ticks in a row the mask kept it expired (else a
-					// pick the mask forbids for good would hold the slot). The coded footwork (no pick) gets its next chance
+					// new intent is not the old state's), or after 6 footwork-block ticks in a row it was not executed
+					// (2.8.2: held back by the mask, or applied and changed by later code; else a pick the mask forbids for
+					// good would hold the slot). Not a penalty: k > 0 updates with the executed return, k = 0 skips. The coded footwork (no pick) gets its next chance
 					// after 6 block ticks.
 					boolean intentChanged = me.state >= 0 && me.intent != intent;
 					String endWhy = me.state < 0 ? "decision" : intentChanged ? "intent_change"
@@ -936,12 +948,11 @@ public final class BotBrain {
 							intent, allowed, fallback, endWhy);
 					}
 					if (me.action >= 0) {
+						smFootPick = true; // counted at the end of the tick (endTick): executed or not
 						float nf = MoveLearner.MOVES[me.action][0], ns = MoveLearner.MOVES[me.action][1] * (side != 0F ? Math.abs(side) : 1F);
 						if (mask.forbids(IntentMask.direction(nf, ns, self.getYRot(), toX, toZ))) {
 							ins.moveExpired(intent); // the mask changed since the pick (the swing got ready...): coded this tick
-							me.expiredRun++;
 						} else {
-							me.expiredRun = 0;
 							float insF0 = forward, insS0 = side; // 2.6.4 measurement only
 							forward = nf;
 							side = ns;

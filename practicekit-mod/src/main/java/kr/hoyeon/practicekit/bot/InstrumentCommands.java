@@ -306,6 +306,7 @@ final class InstrumentCommands {
 		opt.addProperty("count", options.size());
 		opt.addProperty("dropped_oldest", Instrument.optionsDropped());
 		root.add("options", opt);
+		root.add("intent_option_duration", intentDurations(options)); // 2.8.2
 		List<JsonObject> windows = Instrument.windows();
 		JsonObject win = new JsonObject();
 		win.addProperty("file", "windows-" + stamp + ".jsonl");
@@ -329,5 +330,85 @@ final class InstrumentCommands {
 			ctx.getSource().sendFailure(Component.literal("내보내지 못했습니다: " + e.getMessage()));
 			return 0;
 		}
+	}
+
+	/** 2.8.2: n, mean, median, p90, p95, max (nearest rank). */
+	private static JsonObject dist(List<Double> v) {
+		JsonObject o = new JsonObject();
+		List<Double> x = new ArrayList<>(v);
+		x.removeIf(d -> d == null || d.isNaN());
+		java.util.Collections.sort(x);
+		o.addProperty("n", x.size());
+		if (x.isEmpty()) return o;
+		double sum = 0;
+		for (double d : x) sum += d;
+		o.addProperty("mean", sum / x.size());
+		o.addProperty("median", rank(x, 0.5));
+		o.addProperty("p90", rank(x, 0.9));
+		o.addProperty("p95", rank(x, 0.95));
+		o.addProperty("max", x.get(x.size() - 1));
+		return o;
+	}
+
+	private static double rank(List<Double> sorted, double q) {
+		int i = (int) Math.ceil(q * sorted.size()) - 1;
+		return sorted.get(Math.max(0, Math.min(sorted.size() - 1, i)));
+	}
+
+	/**
+	 * 2.8.2: how long intent options last on the wall clock against their executed ticks, and what changed meanwhile,
+	 * per style over the finished intent options (open / removed ones left out): wall ticks, wall per executed tick,
+	 * |reach change|, |change of (own H - target H)|, the share whose state changed, and the ticks per controller.
+	 */
+	private static JsonObject intentDurations(List<Instrument.Opt> options) {
+		Map<String, List<Instrument.Opt>> byStyle = new java.util.TreeMap<>();
+		Map<java.util.UUID, String> styleOf = new java.util.HashMap<>();
+		for (Instrument.Bot b : Instrument.bots()) styleOf.put(b.id, b.style);
+		for (Instrument.Opt o : options) {
+			if (!o.isIntent() || o.reason == null || o.reason.equals("bot_removed")) continue;
+			byStyle.computeIfAbsent(styleOf.getOrDefault(o.bot, "?"), k -> new ArrayList<>()).add(o);
+		}
+		JsonObject out = new JsonObject();
+		byStyle.forEach((style, list) -> {
+			List<Double> wall = new ArrayList<>(), ratio = new ArrayList<>(), exec = new ArrayList<>(), reach = new ArrayList<>(),
+				hp = new ArrayList<>(), notExec = new ArrayList<>();
+			int changed = 0, known = 0;
+			long[] exits = new long[Instrument.Exit.values().length];
+			long noStage = 0, violates = 0;
+			for (Instrument.Opt o : list) {
+				wall.add((double) o.wallTicks);
+				exec.add((double) o.executed);
+				if (o.executed > 0) ratio.add(o.wallTicks / (double) o.executed);
+				notExec.add((double) (o.wallTicks - o.executed));
+				if (!Double.isNaN(o.reachStart) && !Double.isNaN(o.reachEnd)) reach.add(Math.abs(o.reachEnd - o.reachStart));
+				if (!Float.isNaN(o.selfStart) && !Float.isNaN(o.selfEnd) && !Float.isNaN(o.targetStart) && !Float.isNaN(o.targetEnd)) {
+					hp.add((double) Math.abs((o.selfEnd - o.targetEnd) - (o.selfStart - o.targetStart)));
+				}
+				if (o.endState != null) {
+					known++;
+					if (o.endState != o.state) changed++;
+				}
+				for (int i = 0; i < exits.length; i++) exits[i] += o.exitTicks[i];
+				noStage += o.meleeNoStage;
+				violates += o.meleeViolates;
+			}
+			JsonObject st = new JsonObject();
+			st.addProperty("options", list.size());
+			st.add("wall_ticks", dist(wall));
+			st.add("executed_ticks", dist(exec));
+			st.add("wall_per_executed", dist(ratio));
+			st.add("not_executed_ticks", dist(notExec));
+			st.add("abs_reach_change", dist(reach));
+			st.add("abs_hp_diff_change", dist(hp));
+			st.addProperty("state_changed", changed);
+			st.addProperty("state_known", known);
+			JsonObject ct = new JsonObject();
+			for (Instrument.Exit e : Instrument.Exit.values()) if (exits[e.ordinal()] > 0) ct.addProperty(e.name().toLowerCase(java.util.Locale.ROOT), exits[e.ordinal()]);
+			st.add("controller_ticks", ct);
+			st.addProperty("melee_no_intent_stage", noStage);
+			st.addProperty("melee_final_violates", violates);
+			out.add(style, st);
+		});
+		return out;
 	}
 }

@@ -436,7 +436,10 @@ public final class MoveLearner {
 	/** Per-bot bookkeeping of the footwork decision in progress. */
 	static final class Episode {
 		int state = -1, action = -1, timer;
-		/** 2.8.1: block ticks in a row the mask kept the pick from being applied. */
+		/**
+		 * 2.8.1/2.8.2: footwork-block ticks in a row the pick was not executed (the mask held it back, or it was applied
+		 * and later code changed the input); ticks without the footwork block (other controllers) don't count.
+		 */
 		int expiredRun;
 		/** 2.7.0: the intent the pick was made under (its mask is checked again every tick it is applied). */
 		Learner.Intent intent = Learner.Intent.MECH;

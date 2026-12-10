@@ -75,13 +75,18 @@ import java.util.UUID;
  * the export compares them with the measured executed ticks and reward_executed_discounted (reward_check.learner_*).
  * Footwork options record prior_weight (the human prior's weight in the pick); move_no_human_prior counts decisions
  * with prior_weight 0, move_prior_weight_partial those between 0 and 1.</li>
+ * <li><b>Intent option duration</b> (2.8.2): per intent option wall_per_executed, start and end state, reach,
+ * both sides' H and their difference, the ticks of the option per exit path (controller_ticks) and the melee ticks
+ * without an intent stage or with a violating final input; the export summarizes them per style (n, mean, median,
+ * p90, p95, max: intent_option_duration). Footwork: move_pick_overwritten_ticks = a pick applied then changed by
+ * later code (not executed); the "expired" end = 6 footwork-block ticks in a row with the pick not executed.</li>
  * <li><b>Watch windows</b> (2.8.0): every HumanWatch window with each tick (hurtTime, radial and lateral speed, item
  * use, the bot's readiness at the watch and at the end of the tick, main-hand swap), exported as windows-*.jsonl;
  * swap ticks and readiness changes counted.</li>
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.8.1";
+	public static final String DEFINITIONS = "2.8.2";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -103,6 +108,7 @@ public final class Instrument {
 		MOVE_DECISIONS, MOVE_NO_HUMAN_PRIOR, MOVE_NONE, MOVE_PICK, MOVE_ACTION_APPLIED_TICKS, MOVE_FORWARD_CHANGED, MOVE_SIDE_CHANGED,
 		MOVE_UPDATE_ATTEMPTS, MOVE_UPDATES_APPLIED, MOVE_UPDATE_WITHOUT_OPEN_OPTION, MOVE_UPDATE_AFTER_TARGET_CHANGE,
 		MOVE_SKIPPED_NOT_EXECUTED, MOVE_TERMINAL_UPDATES, MOVE_PRIOR_WEIGHT_PARTIAL, MOVE_END_INTENT_CHANGE, MOVE_END_EXPIRED,
+		MOVE_PICK_OVERWRITTEN_TICKS,
 		WATCH_TICKS_VALID, WATCH_TICKS_HURT, WATCH_TICKS_ITEM_USE, WATCH_TICKS_NO_DIRECTION,
 		WATCH_WINDOWS_COMMITTED, WATCH_WINDOWS_DISCARDED, WATCH_WINDOWS_FROZEN, WATCH_RESETS_TARGET, WATCH_RESETS_RANGE,
 		WATCH_LABEL_CLOSE, WATCH_LABEL_HOLD_EDGE, WATCH_LABEL_OPEN, WATCH_SAMPLES_ADDED,
@@ -206,6 +212,12 @@ public final class Instrument {
 		int intent = -1, masked = -1, remaining = -1;
 		boolean fallback;
 		float human = -1, own = -1, share = -1, priorWeight = -1;
+		// intent only (2.8.2): what changed over the option, and who had the bot in its ticks
+		Integer endState;
+		double reachStart = Double.NaN, reachEnd = Double.NaN;
+		float selfStart = Float.NaN, targetStart = Float.NaN, selfEnd = Float.NaN, targetEnd = Float.NaN;
+		final long[] exitTicks = new long[Exit.values().length];
+		long meleeNoStage, meleeViolates;
 
 		Opt(String layer, UUID bot, long start, int state, int action, String target, String arena) {
 			this.layer = layer;
@@ -265,11 +277,35 @@ public final class Instrument {
 			o.addProperty("totem_pops_self", totemSelf);
 			o.addProperty("totem_pops_target", totemTarget);
 			if (arenaEnd != null) o.addProperty("arena_end", arenaEnd);
+			if (isIntent()) {
+				o.addProperty("wall_per_executed", executed > 0 ? wallTicks / (double) executed : null);
+				o.addProperty("state_end", endState);
+				o.addProperty("state_changed", endState == null ? null : endState != state);
+				o.addProperty("reach_start", num(reachStart));
+				o.addProperty("reach_end", num(reachEnd));
+				o.addProperty("reach_change", num(reachEnd - reachStart));
+				o.addProperty("hp_self_start", num(selfStart));
+				o.addProperty("hp_target_start", num(targetStart));
+				o.addProperty("hp_self_end", num(selfEnd));
+				o.addProperty("hp_target_end", num(targetEnd));
+				o.addProperty("hp_diff_start", num(selfStart - targetStart));
+				o.addProperty("hp_diff_end", num(selfEnd - targetEnd));
+				o.addProperty("hp_diff_change", num((selfEnd - targetEnd) - (selfStart - targetStart)));
+				JsonObject ct = new JsonObject();
+				for (Exit e : Exit.values()) if (exitTicks[e.ordinal()] > 0) ct.addProperty(e.name().toLowerCase(Locale.ROOT), exitTicks[e.ordinal()]);
+				o.add("controller_ticks", ct);
+				o.addProperty("melee_no_intent_stage", meleeNoStage);
+				o.addProperty("melee_final_violates", meleeViolates);
+			}
 			o.addProperty("end_reason", reason == null ? "open" : reason);
 			o.addProperty("self_alive_end", selfAliveEnd);
 			o.addProperty("target_alive_end", targetAliveEnd);
 			return o;
 		}
+	}
+
+	private static Double num(double v) {
+		return Double.isNaN(v) || Double.isInfinite(v) ? null : Math.round(v * 1000) / 1000.0;
 	}
 
 	// ------------------------------------------------------------------ this bot
@@ -517,6 +553,11 @@ public final class Instrument {
 		addIntent(a.ordinal(), S.DECIDED);
 		close(intentOpt, "decision", gameTime, selfEntity, target);
 		intentOpt = new Opt("intent", self, gameTime, state, a.ordinal(), target == null ? "-" : target.getStringUUID(), arena());
+		if (target != null) {
+			intentOpt.reachStart = BotBrain.reachTo(selfEntity, target);
+			intentOpt.selfStart = effective(selfEntity);
+			intentOpt.targetStart = effective(target);
+		}
 	}
 
 	void intentActive(Learner.Intent a) {
@@ -662,6 +703,13 @@ public final class Instrument {
 				intentExecuted = !violates;
 			}
 			if (moveApplied) footExecuted = same(fz, postMoveF) && same(fx, postMoveS);
+			if (intentOpt != null) {
+				intentOpt.exitTicks[e.ordinal()]++;
+				if (e == Exit.MELEE) {
+					if (!block) intentOpt.meleeNoStage++;
+					else if (!intentExecuted) intentOpt.meleeViolates++;
+				}
+			}
 			int slot = (int) (tickNo & 3);
 			ringUsed[slot] = true;
 			ringMask[slot] = block && blockMask.any() ? blockMask : null;
@@ -751,6 +799,19 @@ public final class Instrument {
 	private void close(Opt o, String reason, long gameTime, Mannequin selfEntity, LivingEntity target) {
 		if (o == null) return;
 		o.end = gameTime;
+		if (o.isIntent()) {
+			try {
+				if (selfEntity != null) o.selfEnd = effective(selfEntity);
+				if (target != null) {
+					o.targetEnd = effective(target);
+					if (selfEntity != null && target.level() == selfEntity.level()) {
+						o.reachEnd = BotBrain.reachTo(selfEntity, target);
+						if (target.isAlive() && selfEntity.isAlive()) o.endState = Learner.state(selfEntity, target, o.reachEnd);
+					}
+				}
+			} catch (RuntimeException ignored) {
+			}
+		}
 		o.reason = reason;
 		o.selfAliveEnd = selfEntity == null || selfEntity.isAlive();
 		o.targetAliveEnd = target == null || target.isAlive();
