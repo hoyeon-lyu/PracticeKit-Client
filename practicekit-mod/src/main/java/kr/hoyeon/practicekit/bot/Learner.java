@@ -69,8 +69,14 @@ public final class Learner {
 	}
 
 	/** Epsilon-greedy pick; lower levels explore (play randomly) more. */
+	/** All zeros, never written: what a style without a table yet reads (2.6.5: reading no longer creates one). */
+	private static final float[] NO_ROW = new float[ACTIONS];
+
 	static synchronized Stance choose(String style, int state, BotSettings s) {
-		float[] q = table(style)[state];
+		// 2.6.5: a style never learned reads zeros without creating its table (same pick as an empty table; the
+		// table is made by the first update), so the model only changes through learning
+		float[][] table = TABLES.get(style);
+		float[] q = table == null ? NO_ROW : table[state];
 		float t = BotSettings.skill(s.power());
 		float eps = 0.05F + 0.3F * (1F - t);
 		ThreadLocalRandom r = ThreadLocalRandom.current();
@@ -80,8 +86,9 @@ public final class Learner {
 		return Stance.values()[best];
 	}
 
-	static synchronized void update(String style, int state, Stance action, float reward, int next) {
-		if (frozen) return;
+	/** @return whether the table changed (2.6.5: false while frozen, for the measurement counters). */
+	static synchronized boolean update(String style, int state, Stance action, float reward, int next) {
+		if (frozen) return false;
 		float[][] q = table(style);
 		float maxNext = q[next][0];
 		for (int a = 1; a < ACTIONS; a++) maxNext = Math.max(maxNext, q[next][a]);
@@ -89,13 +96,14 @@ public final class Learner {
 		row[action.ordinal()] += ALPHA * (reward + GAMMA * maxNext - row[action.ordinal()]);
 		UPDATES.merge(style, 1, Integer::sum);
 		dirty = true;
+		return true;
 	}
 
 	// ------------------------------------------------------------------ persistence
 
 	public static synchronized void load(MinecraftServer server) {
 		MoveLearner.load(server); // 1.13: the learned footwork lives next to the stances
-		Instrument.clearKits(); // 2.6.4: kit totals belong to one world
+		Instrument.clearAll(); // 2.6.4: measurements belong to one world
 		frozen = false;
 		TABLES.clear();
 		UPDATES.clear();

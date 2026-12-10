@@ -2,38 +2,64 @@ package kr.hoyeon.practicekit.bot;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 
 /**
- * 2.6.4: measurement only. Counts what the brain actually did each tick, so the learned layers (Learner, MoveLearner)
- * can be judged by how much of the play they really control. Nothing here is read by the bot: every method only
- * reads the bot's state and adds to counters (no random numbers drawn, no field of the brain written, never throws).
+ * Measurement only (2.6.4, definitions reworked in 2.6.5). Counts what the brain actually did each tick, so the
+ * learned layers (Learner, MoveLearner) can be judged by how much of the play they really control. Nothing here is
+ * read by the bot: every method only reads the bot's state and writes its own counters (no random numbers drawn, no
+ * field of the brain written, never throws).
  * <p>
- * Kept per bot (in its BotBrain) and per kit (all bots of a kit added up, kept until /practicebot instrument reset or
- * a world change). Shown by /practicebot instrument, written as JSON by /practicebot instrument export.
- * <p>
- * Definitions:
+ * Kept per bot (also after the bot is gone, until reset), per kit and per style. Shown by /practicebot instrument,
+ * written as JSON (and the options as JSON Lines) by /practicebot instrument export.
+ *
+ * <h2>Definitions (DEFINITIONS)</h2>
  * <ul>
- * <li>tick: one BotBrain#tick. exit: the one path that ended it (every tick has exactly one; UNKNOWN would mean a
- * path was missed). engaged: target in follow range and the reaction delay over - the ticks where Learner runs;
- * the exits after that point add up to exactly the engaged ticks.</li>
- * <li>stance: active = engaged ticks with that stance current; block = ticks the stance switch in melee() ran;
- * intent = block ticks where the stance set the movement (every stance but MECH, and SPACE only while the swing is
- * not ready); kept = the final input of the tick is the stance's own; byMove = MoveLearner replaced it;
- * later = something after it changed it (crit jumps, jump reset, unstick, ...); opposite = the final forward input
- * points the other way.</li>
- * <li>realized: the tick after a stance intent, the bot's own horizontal velocity along the line to the target
- * (toward = +), compared with the intent's sign; ticks right after a hit taken (hurtTime &gt; 0: knockback) are
- * counted apart.</li>
+ * <li><b>tick</b>: one BotBrain#tick. <b>exit</b>: the one path that ended it (UNKNOWN would mean a missed path).
+ * <b>engaged</b>: target in follow range and the reaction delay over (where Learner runs). Invariants: the exits add
+ * up to the ticks, the engaged exits to the engaged ticks, the four stance outcomes to the stance block ticks.</li>
+ * <li><b>Input direction</b>: an input (forward = zza, side = xxa) becomes a world direction the way vanilla does
+ * (Entity#getInputVector with the yaw at the end of the tick), and is compared with the line to the target:
+ * cosine above 0.3 = toward, below -0.3 = away, between = tangential, no input = none.</li>
+ * <li><b>Stance</b> (per Learner stance): decided; active = engaged ticks it was current; block = ticks the stance
+ * switch in melee() ran; every block tick ends in exactly one of kept (the tick's final input is what the switch
+ * left = the stance was executed), by_move (MoveLearner replaced it and nothing after), later_after_move (MoveLearner
+ * replaced it, then other code changed it again), later (other code changed it, no MoveLearner). intent = block ticks
+ * where the stance itself set the movement (all but MECH, SPACE only while the swing is not ready); intent_kept,
+ * intent_tangential (the intent has no radial direction), opposite_forward (final forward sign against the intent's),
+ * opposite_radial (final input's radial direction against the intent's).</li>
+ * <li><b>MoveLearner</b>: decisions (warmup = confidence 0, none = no pick this time, pick); action_applied_ticks =
+ * ticks its pick was written to the movement (whether or not the values changed); forward/side_changed; the update
+ * and watch attempts apart from what really changed the model (applied, samples, and why a watch added nothing).
+ * update_after_target_change = an update made after the target changed (its reward mixes two targets' health).</li>
+ * <li><b>Realized</b>: on the next tick, the bot's own horizontal velocity along the line to the target (|v| above
+ * 0.02 blocks/tick = toward or away, else neutral) against the expected radial direction, for the stance intent
+ * and for the final input of every engaged tick. Ticks right after a hit taken (hurtTime &gt; 0, knockback) apart.</li>
+ * <li><b>Reward per tick</b> r = (target health lost) - (own health lost), health + absorption, same target as the
+ * tick before, no scaling (Learner scales by 0.5 and adds 10 for a kill; MoveLearner clamps a window to +-10).</li>
+ * <li><b>Option</b> (SMDP record, one per decision of either layer): start/end game tick, state, action; active
+ * ticks (stance: engaged ticks current; footwork: ticks its block ran), executed ticks (final input = the layer's
+ * own), stalled = active - executed; rewards summed over all ticks open (wall), active ticks, executed ticks, and
+ * executed ticks discounted gamma^(j/period) with j the executed tick's index (stance gamma 0.7 per 10, footwork 0.6
+ * per 6); the reward the learner itself used and whether its update applied; end reason (decision, target_change,
+ * target_dead, self_dead, disabled, open).</li>
  * </ul>
  */
 public final class Instrument {
+	public static final String DEFINITIONS = "2.6.5";
+
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
 		IDLE_EAT, IDLE_MEND, IDLE, FAR_PEARL, CHASE, REACTION,
@@ -47,75 +73,226 @@ public final class Instrument {
 		}
 	}
 
-	static final int TICKS = 0, WITH_TARGET = 1, IN_RANGE = 2, ENGAGED = 3, TACTIC_DECLINED = 4, LEARN_DECISIONS = 5,
-		LEARN_UPDATES = 6, MOVE_DECISIONS = 7, MOVE_WARMUP = 8, MOVE_NONE = 9, MOVE_PICK = 10, MOVE_TICKS = 11,
-		MOVE_FWD_CHANGED = 12, MOVE_SIDE_CHANGED = 13, MOVE_AGAINST_STANCE = 14, MOVE_UPDATES = 15, REAL_AGREE = 16,
-		REAL_OPPOSITE = 17, REAL_NEUTRAL = 18, REAL_HURT = 19, WATCH_CALLS = 20, WATCH_TICKS = 21, WATCH_MULTI = 22, N = 23;
-	static final String[] NAMES = {"ticks", "with_target", "in_range", "engaged", "tactic_declined", "learn_decisions",
-		"learn_updates", "move_decisions", "move_warmup", "move_none", "move_pick", "move_ticks", "move_forward_changed",
-		"move_side_changed", "move_against_stance", "move_updates", "realized_agree", "realized_opposite",
-		"realized_neutral", "realized_hurt", "watch_calls", "watch_ticks", "watch_multi"};
+	/** Counters (JSON: lower case). */
+	public enum C {
+		TICKS, WITH_TARGET, IN_RANGE, ENGAGED, TACTIC_DECLINED,
+		LEARN_DECISIONS, LEARN_UPDATE_ATTEMPTS, LEARN_UPDATES_APPLIED,
+		MOVE_DECISIONS, MOVE_WARMUP, MOVE_NONE, MOVE_PICK, MOVE_ACTION_APPLIED_TICKS, MOVE_FORWARD_CHANGED, MOVE_SIDE_CHANGED,
+		MOVE_AGAINST_STANCE_RADIAL, MOVE_UPDATE_ATTEMPTS, MOVE_UPDATES_APPLIED, MOVE_UPDATE_AFTER_TARGET_CHANGE,
+		WATCH_ATTEMPTS, WATCH_SAMPLES, WATCH_REJECT_FROZEN, WATCH_REJECT_FAR, WATCH_REJECT_NO_DIRECTION,
+		WATCH_ATTEMPT_TICKS, WATCH_MULTI_ATTEMPT_TICKS,
+		REAL_INTENT_AGREE, REAL_INTENT_OPPOSITE, REAL_INTENT_NEUTRAL, REAL_INTENT_TANGENTIAL, REAL_INTENT_HURT,
+		REAL_FINAL_AGREE, REAL_FINAL_OPPOSITE, REAL_FINAL_NEUTRAL, REAL_FINAL_TANGENTIAL, REAL_FINAL_NO_INPUT, REAL_FINAL_HURT
+	}
 
-	static final int S_DECIDE = 0, S_ACTIVE = 1, S_BLOCK = 2, S_INTENT = 3, S_KEPT = 4, S_BY_MOVE = 5, S_LATER = 6,
-		S_OPPOSITE = 7, SN = 8;
-	static final String[] S_NAMES = {"decided", "active", "block", "intent", "kept", "by_move", "later", "opposite"};
+	/** Per-stance counters (JSON: lower case). kept + by_move + later_after_move + later = block. */
+	public enum S {
+		DECIDED, ACTIVE, BLOCK, KEPT, BY_MOVE, LATER_AFTER_MOVE, LATER, INTENT, INTENT_KEPT, INTENT_TANGENTIAL,
+		OPPOSITE_FORWARD, OPPOSITE_RADIAL
+	}
+
 	private static final int STANCES = Learner.Stance.values().length;
+	static final int TOWARD = 1, AWAY = -1, TANGENTIAL = 0, NONE = 2;
 
-	final long[] c = new long[N];
-	final long[][] st = new long[STANCES][SN];
+	final long[] c = new long[C.values().length];
+	final long[][] st = new long[STANCES][S.values().length];
 	final long[] exits = new long[Exit.values().length];
 
-	/** Every kit's totals (all bots of that kit). */
-	private static final Map<String, Instrument> KITS = new TreeMap<>();
+	// ------------------------------------------------------------------ registries (static, one world)
 
-	// per bot: where its numbers are added up too
-	private Instrument kit;
-	private String kitKey;
+	private static final Map<String, Instrument> KITS = new TreeMap<>(), STYLES = new TreeMap<>();
+	/** Every bot seen since the last reset (also those gone since): uuid -> its record. */
+	private static final Map<UUID, Bot> BOTS = new LinkedHashMap<>();
+	/** Finished options of every bot, oldest first; capped. */
+	private static final ArrayDeque<Opt> OPTIONS = new ArrayDeque<>();
+	static final int OPTION_CAP = 200_000;
+	private static long optionsDropped;
+	// the experiment: from a reset (or the world load) to an export
+	static String experimentId = newId();
+	static long experimentStart = System.currentTimeMillis(), experimentStartTick = -1;
+	static int freezeChanges;
+
+	static final class Bot {
+		final UUID id;
+		String name = "?", kit = "?", style = "?";
+		int level;
+		final Instrument ins;
+		Mannequin entity;
+
+		Bot(UUID id, Instrument ins) {
+			this.id = id;
+			this.ins = ins;
+		}
+	}
+
+	/** One decision of a layer, followed until the next decision (or the target / the bot is gone). */
+	static final class Opt {
+		final String layer;     // "stance" or "footwork"
+		final UUID bot;
+		final long start;
+		long end = -1;
+		final int state, action;
+		final String target, arena;
+		long active, executed, wallTicks;
+		double rWall, rActive, rExec, rExecDisc;
+		int execIndex;
+		Float learnerReward;
+		Boolean updateApplied;
+		String reason;
+		boolean selfAliveEnd = true, targetAliveEnd = true;
+
+		Opt(String layer, UUID bot, long start, int state, int action, String target, String arena) {
+			this.layer = layer;
+			this.bot = bot;
+			this.start = start;
+			this.state = state;
+			this.action = action;
+			this.target = target;
+			this.arena = arena;
+		}
+
+		JsonObject toJson() {
+			JsonObject o = new JsonObject();
+			o.addProperty("layer", layer);
+			o.addProperty("bot", bot.toString());
+			o.addProperty("start_tick", start);
+			o.addProperty("end_tick", end);
+			o.addProperty("state", state);
+			o.addProperty("action", layer.equals("stance") ? Learner.Stance.values()[action].name()
+				: action < 0 ? "coded" : MoveLearner.NAMES[action]);
+			o.addProperty("target", target);
+			if (arena != null) o.addProperty("arena", arena);
+			o.addProperty("wall_ticks", wallTicks);
+			o.addProperty("active_ticks", active);
+			o.addProperty("executed_ticks", executed);
+			o.addProperty("stalled_ticks", active - executed);
+			o.addProperty("reward_wall", rWall);
+			o.addProperty("reward_active", rActive);
+			o.addProperty("reward_executed", rExec);
+			o.addProperty("reward_executed_discounted", rExecDisc);
+			int period = layer.equals("stance") ? 10 : 6;
+			o.addProperty("discount_gamma", layer.equals("stance") ? 0.7 : 0.6);
+			o.addProperty("discount_period", period);
+			o.addProperty("discount_steps", executed / (double) period);
+			if (learnerReward != null) o.addProperty("learner_reward", learnerReward);
+			if (updateApplied != null) o.addProperty("update_applied", updateApplied);
+			o.addProperty("end_reason", reason == null ? "open" : reason);
+			o.addProperty("self_alive_end", selfAliveEnd);
+			o.addProperty("target_alive_end", targetAliveEnd);
+			return o;
+		}
+	}
+
+	// ------------------------------------------------------------------ this bot
+
+	private Instrument kitAgg, styleAgg;
+	private String kitKey, styleKey;
+	private UUID self;
+	private Bot record;
 	// this tick
 	private Exit exit;
-	private boolean intent, movedThisTick;
-	private int intentStance, watchCalls;
-	private float intentF, intentS;
-	// the tick before: the intent to compare with what the bot really did
-	private int pendingSign;
+	private boolean block, moveApplied, footBlock;
+	private int blockStance, watchAttempts;
+	private boolean intent;
+	private float postStanceF, postStanceS, postMoveF, postMoveS;
+	// the tick before
+	private int pendingIntent = NONE, pendingFinal = NONE;
+	private boolean pendingEngaged;
 	private LivingEntity pendingTarget;
+	// health for the per-tick reward
+	private LivingEntity hpTarget;
+	private float hpTargetLast, hpSelfLast;
+	// open options
+	private Opt stanceOpt, footOpt;
+	private boolean engagedThisTick;
 
-	// ------------------------------------------------------------------ recording (called from BotBrain)
+	private static String newId() {
+		return "exp-" + java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+	}
 
 	/** Start of BotBrain#tick. */
-	void begin(Mannequin self, BotSettings s) {
+	void begin(Mannequin selfEntity, BotSettings s, long gameTime) {
 		try {
-			String k = s.kit == null ? "?" : s.kit;
-			if (!k.equals(kitKey)) {
-				kitKey = k;
-				synchronized (KITS) {
-					kit = KITS.computeIfAbsent(k, x -> new Instrument());
+			if (experimentStartTick < 0) experimentStartTick = gameTime;
+			if (self == null) self = selfEntity.getUUID();
+			String k = s.kit == null ? "?" : s.kit, y = s.style == null ? "?" : s.style;
+			synchronized (KITS) {
+				if (!k.equals(kitKey) || kitAgg == null) {
+					kitKey = k;
+					kitAgg = KITS.computeIfAbsent(k, x -> new Instrument());
+				}
+				if (!y.equals(styleKey) || styleAgg == null) {
+					styleKey = y;
+					styleAgg = STYLES.computeIfAbsent(y, x -> new Instrument());
+				}
+				if (record == null || BOTS.get(self) != record) {
+					Bot old = BOTS.get(self);
+					// a bot loaded again gets a new brain: its record starts over (the kit and style totals keep all)
+					record = old != null && old.ins == this ? old : new Bot(self, this);
+					BOTS.put(self, record);
 				}
 			}
+			record.name = selfEntity.getName().getString();
+			record.kit = k;
+			record.style = y;
+			record.level = s.level;
+			record.entity = selfEntity;
 			exit = null;
-			intent = false;
-			movedThisTick = false;
-			watchCalls = 0;
-			add(TICKS);
-			// what the last tick's stance intent did: the bot's own velocity along the line to the target
-			if (pendingSign != 0 && pendingTarget != null && pendingTarget.isAlive() && pendingTarget.level() == self.level()) {
-				if (self.hurtTime > 0) add(REAL_HURT);
-				else {
-					Vec3 to = pendingTarget.position().subtract(self.position());
-					Vec3 flat = new Vec3(to.x, 0, to.z);
-					if (flat.lengthSqr() > 1e-6) {
-						Vec3 v = self.getDeltaMovement();
-						double radial = (v.x * flat.x + v.z * flat.z) / Math.sqrt(flat.lengthSqr());
-						int sign = radial > 0.02 ? 1 : radial < -0.02 ? -1 : 0;
-						add(sign == 0 ? REAL_NEUTRAL : sign == pendingSign ? REAL_AGREE : REAL_OPPOSITE);
-					}
+			block = moveApplied = footBlock = intent = engagedThisTick = false;
+			watchAttempts = 0;
+			add(C.TICKS);
+			// what last tick's inputs did: the bot's own velocity along the line to the target
+			if (pendingTarget != null && pendingTarget.isAlive() && pendingTarget.level() == selfEntity.level()
+				&& (pendingIntent != NONE || pendingEngaged)) {
+				boolean hurt = selfEntity.hurtTime > 0;
+				int real = realized(selfEntity, pendingTarget);
+				if (pendingIntent != NONE) {
+					if (hurt) add(C.REAL_INTENT_HURT);
+					else if (pendingIntent == TANGENTIAL) add(C.REAL_INTENT_TANGENTIAL);
+					else add(real == 0 ? C.REAL_INTENT_NEUTRAL : real == pendingIntent ? C.REAL_INTENT_AGREE : C.REAL_INTENT_OPPOSITE);
+				}
+				if (pendingEngaged) {
+					if (hurt) add(C.REAL_FINAL_HURT);
+					else if (pendingFinal == NONE) add(C.REAL_FINAL_NO_INPUT);
+					else if (pendingFinal == TANGENTIAL) add(C.REAL_FINAL_TANGENTIAL);
+					else add(real == 0 ? C.REAL_FINAL_NEUTRAL : real == pendingFinal ? C.REAL_FINAL_AGREE : C.REAL_FINAL_OPPOSITE);
 				}
 			}
-			pendingSign = 0;
+			pendingIntent = pendingFinal = NONE;
+			pendingEngaged = false;
 			pendingTarget = null;
 		} catch (RuntimeException ignored) {
 			// measurement must never stop a bot
 		}
+	}
+
+	/** Sign of the bot's own horizontal velocity along the line to the target: 1 toward, -1 away, 0 neither. */
+	private static int realized(Mannequin self, LivingEntity t) {
+		double tx = t.getX() - self.getX(), tz = t.getZ() - self.getZ();
+		double len = Math.sqrt(tx * tx + tz * tz);
+		if (len < 1e-3) return 0;
+		Vec3 v = self.getDeltaMovement();
+		double radial = (v.x * tx + v.z * tz) / len;
+		return radial > 0.02 ? TOWARD : radial < -0.02 ? AWAY : 0;
+	}
+
+	/**
+	 * Radial class of an input: the input turned into a world direction like vanilla's Entity#getInputVector
+	 * (x = side, z = forward, normalized above length 1, rotated by the yaw), against the line to the target.
+	 */
+	static int inputDirection(float forward, float side, float yRot, double tx, double tz) {
+		double len2 = forward * forward + side * side, tl = Math.sqrt(tx * tx + tz * tz);
+		if (len2 < 1e-4 || tl < 1e-3) return NONE;
+		double x = side, z = forward;
+		if (len2 > 1) {
+			double l = Math.sqrt(len2);
+			x /= l;
+			z /= l;
+		}
+		float sin = Mth.sin(yRot * Mth.DEG_TO_RAD), cos = Mth.cos(yRot * Mth.DEG_TO_RAD);
+		double wx = x * cos - z * sin, wz = z * cos + x * sin;
+		double cosAngle = (wx * tx + wz * tz) / (Math.sqrt(wx * wx + wz * wz) * tl);
+		return cosAngle > 0.3 ? TOWARD : cosAngle < -0.3 ? AWAY : TANGENTIAL;
 	}
 
 	/** The path that ends this tick (the first one named wins). */
@@ -123,78 +300,225 @@ public final class Instrument {
 		if (exit == null) exit = e;
 	}
 
-	void add(int i) {
-		c[i]++;
-		if (kit != null) kit.c[i]++;
+	void add(C i) {
+		int k = i.ordinal();
+		c[k]++;
+		if (kitAgg != null) kitAgg.c[k]++;
+		if (styleAgg != null) styleAgg.c[k]++;
 	}
 
-	private void addStance(int a, int f) {
-		st[a][f]++;
-		if (kit != null) kit.st[a][f]++;
+	private void addStance(int a, S f) {
+		st[a][f.ordinal()]++;
+		if (kitAgg != null) kitAgg.st[a][f.ordinal()]++;
+		if (styleAgg != null) styleAgg.st[a][f.ordinal()]++;
 	}
 
-	void learnDecision(Learner.Stance a) {
-		add(LEARN_DECISIONS);
-		addStance(a.ordinal(), S_DECIDE);
+	void engaged() {
+		add(C.ENGAGED);
+		engagedThisTick = true;
+	}
+
+	/** The target is about to change (BotBrain sets the new one right after): open options end here. */
+	void targetChange(LivingEntity old, long gameTime, Mannequin selfEntity) {
+		String reason = old != null && !old.isAlive() ? "target_dead" : "target_change";
+		close(stanceOpt, reason, gameTime, selfEntity, old);
+		close(footOpt, reason, gameTime, selfEntity, old);
+		stanceOpt = footOpt = null;
+	}
+
+	void learnUpdate(float reward, boolean applied) {
+		add(C.LEARN_UPDATE_ATTEMPTS);
+		if (applied) add(C.LEARN_UPDATES_APPLIED);
+		if (stanceOpt != null) {
+			stanceOpt.learnerReward = reward;
+			stanceOpt.updateApplied = applied;
+		}
+	}
+
+	/** A Learner decision: the open stance option ends, the new one starts. */
+	void learnDecision(Learner.Stance a, int state, long gameTime, Mannequin selfEntity, LivingEntity target) {
+		add(C.LEARN_DECISIONS);
+		addStance(a.ordinal(), S.DECIDED);
+		close(stanceOpt, "decision", gameTime, selfEntity, target);
+		stanceOpt = new Opt("stance", self, gameTime, state, a.ordinal(), target == null ? "-" : target.getStringUUID(), arena());
 	}
 
 	void stanceActive(Learner.Stance a) {
-		addStance(a.ordinal(), S_ACTIVE);
+		addStance(a.ordinal(), S.ACTIVE);
+		if (stanceOpt != null && stanceOpt.action == a.ordinal()) stanceOpt.active++;
 	}
 
 	/** The stance switch in melee() ran: the movement before and after it. */
 	void stanceBlock(Learner.Stance a, boolean ready, float f0, float s0, float f1, float s1) {
-		addStance(a.ordinal(), S_BLOCK);
-		boolean sets = a != Learner.Stance.MECH && !(a == Learner.Stance.SPACE && ready);
-		if (!sets) return;
-		addStance(a.ordinal(), S_INTENT);
-		intent = true;
-		intentStance = a.ordinal();
-		intentF = f1;
-		intentS = s1;
+		addStance(a.ordinal(), S.BLOCK);
+		block = true;
+		blockStance = a.ordinal();
+		postStanceF = f1;
+		postStanceS = s1;
+		intent = a != Learner.Stance.MECH && !(a == Learner.Stance.SPACE && ready);
+		if (intent) addStance(a.ordinal(), S.INTENT);
 	}
 
-	/** A MoveLearner decision: confidence 0 (still watching), no pick this time (-1), or a pick. */
-	void moveDecision(float confidence, int action) {
-		add(MOVE_DECISIONS);
-		add(confidence <= 0F ? MOVE_WARMUP : action < 0 ? MOVE_NONE : MOVE_PICK);
+	/** The MoveLearner block of melee() ran this tick (a plain moment it may fill). */
+	void footBlock() {
+		footBlock = true;
+		if (footOpt != null) footOpt.active++;
 	}
 
-	/** A tick MoveLearner set the movement: before and after. */
+	void moveUpdate(float reward, boolean applied) {
+		add(C.MOVE_UPDATE_ATTEMPTS);
+		if (applied) add(C.MOVE_UPDATES_APPLIED);
+		if (footOpt == null) add(C.MOVE_UPDATE_AFTER_TARGET_CHANGE);
+		else {
+			footOpt.learnerReward = reward;
+			footOpt.updateApplied = applied;
+		}
+	}
+
+	/** A MoveLearner decision; the open footwork option ends, the new one starts. */
+	void moveDecision(float confidence, int action, int state, long gameTime, Mannequin selfEntity, LivingEntity target) {
+		add(C.MOVE_DECISIONS);
+		add(confidence <= 0F ? C.MOVE_WARMUP : action < 0 ? C.MOVE_NONE : C.MOVE_PICK);
+		close(footOpt, "decision", gameTime, selfEntity, target);
+		footOpt = new Opt("footwork", self, gameTime, state, action, target == null ? "-" : target.getStringUUID(), arena());
+	}
+
+	/** A tick MoveLearner wrote its pick to the movement: before and after. */
 	void moveTick(float f0, float s0, float f1, float s1) {
-		add(MOVE_TICKS);
-		movedThisTick = true;
-		if (Math.abs(f1 - f0) > 1e-3F) add(MOVE_FWD_CHANGED);
-		if (Math.abs(s1 - s0) > 1e-3F) add(MOVE_SIDE_CHANGED);
-		if (intent && sign(intentF) != 0 && sign(f1) != 0 && sign(f1) != sign(intentF)) add(MOVE_AGAINST_STANCE);
+		add(C.MOVE_ACTION_APPLIED_TICKS);
+		moveApplied = true;
+		postMoveF = f1;
+		postMoveS = s1;
+		if (Math.abs(f1 - f0) > 1e-3F) add(C.MOVE_FORWARD_CHANGED);
+		if (Math.abs(s1 - s0) > 1e-3F) add(C.MOVE_SIDE_CHANGED);
 	}
 
-	void watchCall() {
-		add(WATCH_CALLS);
-		watchCalls++;
+	/** One watch() call and what it did (MoveLearner.WATCH_*). */
+	void watch(int result) {
+		add(C.WATCH_ATTEMPTS);
+		watchAttempts++;
+		add(switch (result) {
+			case MoveLearner.WATCH_SAMPLE -> C.WATCH_SAMPLES;
+			case MoveLearner.WATCH_FROZEN -> C.WATCH_REJECT_FROZEN;
+			case MoveLearner.WATCH_FAR -> C.WATCH_REJECT_FAR;
+			default -> C.WATCH_REJECT_NO_DIRECTION;
+		});
 	}
 
-	/** End of BotBrain#tick: the final input of the tick (what vanilla movement uses) against the stance intent. */
-	void end(Mannequin self, LivingEntity target) {
+	private static boolean same(float a, float b) {
+		return Math.abs(a - b) < 1e-3F;
+	}
+
+	private static int sign(float v) {
+		return v > 0.05F ? 1 : v < -0.05F ? -1 : 0;
+	}
+
+	/** End of BotBrain#tick: the final input of the tick (what vanilla movement uses this tick). */
+	void end(Mannequin selfEntity, LivingEntity target, long gameTime) {
 		try {
 			Exit e = exit == null ? Exit.UNKNOWN : exit;
 			exits[e.ordinal()]++;
-			if (kit != null) kit.exits[e.ordinal()]++;
-			if (watchCalls > 0) add(WATCH_TICKS);
-			if (watchCalls > 1) add(WATCH_MULTI);
-			if (intent) {
-				boolean kept = Math.abs(self.zza - intentF) < 1e-3F && Math.abs(self.xxa - intentS) < 1e-3F;
-				addStance(intentStance, kept ? S_KEPT : movedThisTick ? S_BY_MOVE : S_LATER);
-				if (sign(intentF) != 0 && sign(self.zza) != 0 && sign(self.zza) != sign(intentF)) addStance(intentStance, S_OPPOSITE);
-				pendingSign = sign(intentF);
-				pendingTarget = target;
+			if (kitAgg != null) kitAgg.exits[e.ordinal()]++;
+			if (styleAgg != null) styleAgg.exits[e.ordinal()]++;
+			if (watchAttempts > 0) add(C.WATCH_ATTEMPT_TICKS);
+			if (watchAttempts > 1) add(C.WATCH_MULTI_ATTEMPT_TICKS);
+			float fz = selfEntity.zza, fx = selfEntity.xxa, yaw = selfEntity.getYRot();
+			double tx = target == null ? 0 : target.getX() - selfEntity.getX(), tz = target == null ? 0 : target.getZ() - selfEntity.getZ();
+			int finalDir = target == null ? NONE : inputDirection(fz, fx, yaw, tx, tz);
+			boolean stanceExecuted = false, footExecuted = false;
+			if (block) {
+				boolean kept = same(fz, postStanceF) && same(fx, postStanceS);
+				stanceExecuted = kept;
+				S out = kept ? S.KEPT : moveApplied ? (same(fz, postMoveF) && same(fx, postMoveS) ? S.BY_MOVE : S.LATER_AFTER_MOVE) : S.LATER;
+				addStance(blockStance, out);
+				if (intent) {
+					int intentDir = inputDirection(postStanceF, postStanceS, yaw, tx, tz);
+					if (kept) addStance(blockStance, S.INTENT_KEPT);
+					if (intentDir == TANGENTIAL) addStance(blockStance, S.INTENT_TANGENTIAL);
+					if (sign(postStanceF) != 0 && sign(fz) != 0 && sign(fz) != sign(postStanceF)) addStance(blockStance, S.OPPOSITE_FORWARD);
+					if ((intentDir == TOWARD || intentDir == AWAY) && (finalDir == TOWARD || finalDir == AWAY) && finalDir != intentDir) {
+						addStance(blockStance, S.OPPOSITE_RADIAL);
+					}
+					if (moveApplied) {
+						int moveDir = inputDirection(postMoveF, postMoveS, yaw, tx, tz);
+						if ((intentDir == TOWARD || intentDir == AWAY) && (moveDir == TOWARD || moveDir == AWAY) && moveDir != intentDir) {
+							add(C.MOVE_AGAINST_STANCE_RADIAL);
+						}
+					}
+					pendingIntent = intentDir;
+				}
+			}
+			if (moveApplied) footExecuted = same(fz, postMoveF) && same(fx, postMoveS);
+			if (engagedThisTick) {
+				pendingEngaged = true;
+				pendingFinal = finalDir;
+			}
+			pendingTarget = target;
+			// reward of this tick (same target as the tick before), added to the open options
+			if (target != null) {
+				float th = Math.max(0F, target.getHealth()) + target.getAbsorptionAmount();
+				float sh = Math.max(0F, selfEntity.getHealth()) + selfEntity.getAbsorptionAmount();
+				if (target == hpTarget) {
+					double r = Math.max(0F, hpTargetLast - th) - Math.max(0F, hpSelfLast - sh);
+					credit(stanceOpt, r, engagedThisTick && stanceOpt != null, stanceExecuted, 0.7, 10);
+					credit(footOpt, r, footBlock, footExecuted, 0.6, 6);
+				}
+				hpTarget = target;
+				hpTargetLast = th;
+				hpSelfLast = sh;
+			}
+			if (stanceOpt != null) stanceOpt.wallTicks++;
+			if (footOpt != null) footOpt.wallTicks++;
+			if (!selfEntity.isAlive()) {
+				close(stanceOpt, "self_dead", gameTime, selfEntity, target);
+				close(footOpt, "self_dead", gameTime, selfEntity, target);
+				stanceOpt = footOpt = null;
 			}
 		} catch (RuntimeException ignored) {
 		}
 	}
 
-	private static int sign(float v) {
-		return v > 0.05F ? 1 : v < -0.05F ? -1 : 0;
+	/** The bot is switched off: open options end. */
+	void disabled(Mannequin selfEntity, LivingEntity target, long gameTime) {
+		close(stanceOpt, "disabled", gameTime, selfEntity, target);
+		close(footOpt, "disabled", gameTime, selfEntity, target);
+		stanceOpt = footOpt = null;
+	}
+
+	private static void credit(Opt o, double r, boolean active, boolean executed, double gamma, int period) {
+		if (o == null) return;
+		o.rWall += r;
+		if (active) o.rActive += r;
+		if (executed) {
+			o.rExec += r;
+			o.rExecDisc += Math.pow(gamma, o.execIndex / (double) period) * r;
+			o.execIndex++;
+			o.executed++;
+		}
+	}
+
+	private void close(Opt o, String reason, long gameTime, Mannequin selfEntity, LivingEntity target) {
+		if (o == null) return;
+		o.end = gameTime;
+		o.reason = reason;
+		o.selfAliveEnd = selfEntity == null || selfEntity.isAlive();
+		o.targetAliveEnd = target == null || target.isAlive();
+		synchronized (OPTIONS) {
+			OPTIONS.addLast(o);
+			while (OPTIONS.size() > OPTION_CAP) {
+				OPTIONS.removeFirst();
+				optionsDropped++;
+			}
+		}
+	}
+
+	private String arena() {
+		try {
+			JsonObject a = kr.hoyeon.practicekit.battlefield.Battlefields.describeFor(self);
+			return a == null ? null : a.get("name").getAsString() + "#" + a.get("round").getAsInt();
+		} catch (RuntimeException e) {
+			return null;
+		}
 	}
 
 	// ------------------------------------------------------------------ reading
@@ -205,18 +529,42 @@ public final class Instrument {
 		for (long[] r : st) java.util.Arrays.fill(r, 0);
 	}
 
-	/** All kit totals back to zero, in place: the bots keep adding to the same objects. */
-	static void resetKits() {
+	/** A new experiment: every counter to zero in place (bots keep their objects), options and gone bots dropped. */
+	static void resetAll(String id) {
 		synchronized (KITS) {
 			for (Instrument i : KITS.values()) i.reset();
+			for (Instrument i : STYLES.values()) i.reset();
+			BOTS.values().removeIf(b -> b.entity == null || !b.entity.isAlive() || b.entity.isRemoved());
+			for (Bot b : BOTS.values()) {
+				b.ins.reset();
+				b.ins.stanceOpt = b.ins.footOpt = null;
+			}
 		}
+		synchronized (OPTIONS) {
+			OPTIONS.clear();
+			optionsDropped = 0;
+		}
+		experimentId = id == null || id.isBlank() ? newId() : id;
+		experimentStart = System.currentTimeMillis();
+		experimentStartTick = -1;
+		freezeChanges = 0;
 	}
 
-	/** A new world: the kit totals start empty (its bots are new brains and look their kit up again). */
-	static void clearKits() {
+	/** A new world: everything starts empty (its bots are new brains and register again). */
+	static void clearAll() {
 		synchronized (KITS) {
 			KITS.clear();
+			STYLES.clear();
+			BOTS.clear();
 		}
+		synchronized (OPTIONS) {
+			OPTIONS.clear();
+			optionsDropped = 0;
+		}
+		experimentId = newId();
+		experimentStart = System.currentTimeMillis();
+		experimentStartTick = -1;
+		freezeChanges = 0;
 	}
 
 	static Map<String, Instrument> kits() {
@@ -225,14 +573,53 @@ public final class Instrument {
 		}
 	}
 
-	/** Every tick has one exit, and the engaged exits add up to the engaged ticks. */
+	static Map<String, Instrument> styles() {
+		synchronized (KITS) {
+			return new TreeMap<>(STYLES);
+		}
+	}
+
+	static List<Bot> bots() {
+		synchronized (KITS) {
+			return new ArrayList<>(BOTS.values());
+		}
+	}
+
+	/** Finished options, then the ones still open (end_reason "open"). */
+	static List<Opt> options() {
+		List<Opt> out;
+		synchronized (OPTIONS) {
+			out = new ArrayList<>(OPTIONS);
+		}
+		for (Bot b : bots()) {
+			if (b.ins.stanceOpt != null) out.add(b.ins.stanceOpt);
+			if (b.ins.footOpt != null) out.add(b.ins.footOpt);
+		}
+		return out;
+	}
+
+	static long optionsDropped() {
+		synchronized (OPTIONS) {
+			return optionsDropped;
+		}
+	}
+
+	/** Every tick has one exit, the engaged exits add up to the engaged ticks, and every stance block one outcome. */
 	boolean consistent() {
 		long all = 0, eng = 0;
 		for (Exit e : Exit.values()) {
 			all += exits[e.ordinal()];
 			if (e.engaged()) eng += exits[e.ordinal()];
 		}
-		return all == c[TICKS] && eng == c[ENGAGED] && exits[Exit.UNKNOWN.ordinal()] == 0;
+		boolean stances = true;
+		for (long[] r : st) {
+			stances &= r[S.KEPT.ordinal()] + r[S.BY_MOVE.ordinal()] + r[S.LATER_AFTER_MOVE.ordinal()] + r[S.LATER.ordinal()] == r[S.BLOCK.ordinal()];
+		}
+		return all == c[C.TICKS.ordinal()] && eng == c[C.ENGAGED.ordinal()] && exits[Exit.UNKNOWN.ordinal()] == 0 && stances;
+	}
+
+	long get(C k) {
+		return c[k.ordinal()];
 	}
 
 	private static String pct(long a, long b) {
@@ -242,29 +629,39 @@ public final class Instrument {
 	/** A few lines for the chat. */
 	String summary() {
 		StringBuilder b = new StringBuilder();
-		long t = c[TICKS], eng = c[ENGAGED];
-		b.append("틱 ").append(t).append(" · 타겟 ").append(c[WITH_TARGET]).append(" · 범위 안 ").append(c[IN_RANGE])
-			.append(" · 교전 ").append(eng).append(consistent() ? "" : " · ⚠ 종료 경로 합계 불일치");
+		long t = get(C.TICKS), eng = get(C.ENGAGED);
+		b.append("틱 ").append(t).append(" · 타겟 ").append(get(C.WITH_TARGET)).append(" · 범위 안 ").append(get(C.IN_RANGE))
+			.append(" · 교전 ").append(eng).append(consistent() ? "" : " · ⚠ 합계 불일치");
 		b.append("\n   교전 틱 종료: ");
 		appendTop(b, true, eng);
 		b.append("\n   교전 전 종료(전체 대비): ");
 		appendTop(b, false, t);
-		b.append("\n   전술 사양(일반 근접으로 넘김) ").append(c[TACTIC_DECLINED]);
 		for (Learner.Stance a : Learner.Stance.values()) {
 			long[] r = st[a.ordinal()];
-			if (r[S_DECIDE] == 0 && r[S_ACTIVE] == 0) continue;
-			b.append("\n   ").append(a).append(": 결정 ").append(r[S_DECIDE]).append(" · 활성 ").append(r[S_ACTIVE])
-				.append(" · 블록 ").append(r[S_BLOCK]).append(" (").append(pct(r[S_BLOCK], r[S_ACTIVE])).append(")")
-				.append(" · 의도 ").append(r[S_INTENT]).append(" · 유지 ").append(r[S_KEPT]).append(" (").append(pct(r[S_KEPT], r[S_INTENT])).append(")")
-				.append(" · 무브덮음 ").append(r[S_BY_MOVE]).append(" · 이후변경 ").append(r[S_LATER]).append(" · 반대 ").append(r[S_OPPOSITE]);
+			if (r[S.DECIDED.ordinal()] == 0 && r[S.ACTIVE.ordinal()] == 0) continue;
+			b.append("\n   ").append(a).append(": 결정 ").append(r[S.DECIDED.ordinal()]).append(" · 활성 ").append(r[S.ACTIVE.ordinal()])
+				.append(" · 블록 ").append(r[S.BLOCK.ordinal()]).append(" · 실행(유지) ").append(r[S.KEPT.ordinal()])
+				.append(" (활성 대비 ").append(pct(r[S.KEPT.ordinal()], r[S.ACTIVE.ordinal()])).append(")")
+				.append(" · 무브 ").append(r[S.BY_MOVE.ordinal()]).append(" · 무브후변경 ").append(r[S.LATER_AFTER_MOVE.ordinal()])
+				.append(" · 이후변경 ").append(r[S.LATER.ordinal()]).append(" · 의도 ").append(r[S.INTENT.ordinal()])
+				.append(" (접선 ").append(r[S.INTENT_TANGENTIAL.ordinal()]).append(", 반경 반대 ").append(r[S.OPPOSITE_RADIAL.ordinal()]).append(")");
 		}
-		b.append("\n   MoveLearner: 결정 ").append(c[MOVE_DECISIONS]).append(" (워밍업 ").append(c[MOVE_WARMUP]).append(", 미선택 ")
-			.append(c[MOVE_NONE]).append(", 선택 ").append(c[MOVE_PICK]).append(") · 덮은 틱 ").append(c[MOVE_TICKS])
-			.append(" · 전진 변경 ").append(c[MOVE_FWD_CHANGED]).append(" · 스탠스와 반대 ").append(c[MOVE_AGAINST_STANCE])
-			.append(" · 관측 틱 ").append(c[WATCH_TICKS]).append(" (중복 ").append(c[WATCH_MULTI]).append(")");
-		b.append("\n   실제 반경 이동(다음 틱): 일치 ").append(c[REAL_AGREE]).append(" · 반대 ").append(c[REAL_OPPOSITE])
-			.append(" · 중립 ").append(c[REAL_NEUTRAL]).append(" · 넉백 제외 ").append(c[REAL_HURT])
-			.append(" · 학습 갱신 스탠스 ").append(c[LEARN_UPDATES]).append("/발놀림 ").append(c[MOVE_UPDATES]);
+		b.append("\n   MoveLearner: 결정 ").append(get(C.MOVE_DECISIONS)).append(" (워밍업 ").append(get(C.MOVE_WARMUP))
+			.append(", 미선택 ").append(get(C.MOVE_NONE)).append(", 선택 ").append(get(C.MOVE_PICK)).append(") · 적용 틱 ")
+			.append(get(C.MOVE_ACTION_APPLIED_TICKS)).append(" · 전진 변경 ").append(get(C.MOVE_FORWARD_CHANGED))
+			.append(" · 스탠스와 반경 반대 ").append(get(C.MOVE_AGAINST_STANCE_RADIAL))
+			.append(" · 갱신 ").append(get(C.MOVE_UPDATES_APPLIED)).append("/").append(get(C.MOVE_UPDATE_ATTEMPTS))
+			.append(" (타겟 변경 뒤 ").append(get(C.MOVE_UPDATE_AFTER_TARGET_CHANGE)).append(")");
+		b.append("\n   관측: 시도 ").append(get(C.WATCH_ATTEMPTS)).append(" · 표본 ").append(get(C.WATCH_SAMPLES))
+			.append(" · 거절(고정 ").append(get(C.WATCH_REJECT_FROZEN)).append(", 거리 ").append(get(C.WATCH_REJECT_FAR))
+			.append(", 방향 ").append(get(C.WATCH_REJECT_NO_DIRECTION)).append(") · 스탠스 갱신 ")
+			.append(get(C.LEARN_UPDATES_APPLIED)).append("/").append(get(C.LEARN_UPDATE_ATTEMPTS));
+		b.append("\n   실제 반경 이동 — 의도: 일치 ").append(get(C.REAL_INTENT_AGREE)).append(" · 반대 ").append(get(C.REAL_INTENT_OPPOSITE))
+			.append(" · 중립 ").append(get(C.REAL_INTENT_NEUTRAL)).append(" · 접선 ").append(get(C.REAL_INTENT_TANGENTIAL))
+			.append(" · 넉백 ").append(get(C.REAL_INTENT_HURT)).append(" / 최종 입력: 일치 ").append(get(C.REAL_FINAL_AGREE))
+			.append(" · 반대 ").append(get(C.REAL_FINAL_OPPOSITE)).append(" · 중립 ").append(get(C.REAL_FINAL_NEUTRAL))
+			.append(" · 접선 ").append(get(C.REAL_FINAL_TANGENTIAL)).append(" · 입력 없음 ").append(get(C.REAL_FINAL_NO_INPUT))
+			.append(" · 넉백 ").append(get(C.REAL_FINAL_HURT));
 		return b.toString();
 	}
 
@@ -286,7 +683,7 @@ public final class Instrument {
 	JsonObject toJson() {
 		JsonObject o = new JsonObject();
 		JsonObject cs = new JsonObject();
-		for (int i = 0; i < N; i++) cs.addProperty(NAMES[i], c[i]);
+		for (C k : C.values()) cs.addProperty(k.name().toLowerCase(Locale.ROOT), c[k.ordinal()]);
 		o.add("counters", cs);
 		JsonObject ex = new JsonObject();
 		for (Exit e : Exit.values()) ex.addProperty(e.name().toLowerCase(Locale.ROOT), exits[e.ordinal()]);
@@ -297,7 +694,7 @@ public final class Instrument {
 		JsonObject ss = new JsonObject();
 		for (Learner.Stance a : Learner.Stance.values()) {
 			JsonObject r = new JsonObject();
-			for (int f = 0; f < SN; f++) r.addProperty(S_NAMES[f], st[a.ordinal()][f]);
+			for (S f : S.values()) r.addProperty(f.name().toLowerCase(Locale.ROOT), st[a.ordinal()][f.ordinal()]);
 			ss.add(a.name(), r);
 		}
 		o.add("stances", ss);

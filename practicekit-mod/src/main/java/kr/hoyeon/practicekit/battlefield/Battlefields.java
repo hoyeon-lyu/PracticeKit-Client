@@ -203,6 +203,27 @@ public final class Battlefields {
 		return ALL.values().stream().filter(b -> b.owner.equals(id)).count();
 	}
 
+	/**
+	 * 2.6.5 (measurement, read only): the arena an entity fights in - a bot of its match or a player who joined -
+	 * as {name, type, phase, round, with_bots, roster size}; null when none.
+	 */
+	public static com.google.gson.@Nullable JsonObject describeFor(UUID id) {
+		for (Battlefield b : ALL.values()) {
+			boolean mine = b.joined.contains(id) || b.roster.contains(id);
+			if (!mine) for (net.minecraft.world.entity.decoration.Mannequin m : b.bots) if (m.getUUID().equals(id)) mine = true;
+			if (!mine) continue;
+			com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+			o.addProperty("name", b.name);
+			o.addProperty("type", b.type);
+			o.addProperty("phase", b.phase.name());
+			o.addProperty("round", b.roundNo);
+			o.addProperty("with_bots", b.withBots);
+			o.addProperty("roster", b.roster.size());
+			return o;
+		}
+		return null;
+	}
+
 	/** The battlefield the player has joined (waiting or fighting), if any. */
 	static @Nullable Battlefield joinedBy(UUID id) {
 		for (Battlefield b : ALL.values()) if (b.joined.contains(id)) return b;

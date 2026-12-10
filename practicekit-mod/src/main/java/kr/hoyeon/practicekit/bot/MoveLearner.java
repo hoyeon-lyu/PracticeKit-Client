@@ -80,7 +80,8 @@ public final class MoveLearner {
 
 	/** How much it has learned for this style: 0 (nothing, or still warming up) to 1 (plenty watched and tried). */
 	static synchronized float confidence(String style) {
-		long[] c = counts(style);
+		long[] c = COUNTS.get(style); // 2.6.5: reading creates nothing
+		if (c == null) return 0F;
 		if (c[0] < WARMUP) return 0F;
 		return (float) Math.min(1.0, (c[0] - WARMUP) / 3000.0 + c[1] / 1500.0);
 	}
@@ -97,13 +98,19 @@ public final class MoveLearner {
 		return new float[]{w, Math.max(4F, Math.min(60F, run)), Math.max(0F, Math.min(0.5F, (float) r[2] / r[0]))};
 	}
 
-	/** One tick of watching the player (their frame: toward the bot is forward). */
-	static synchronized void watch(String style, Player p, Mannequin bot, double reach, boolean playerReady, boolean botReady) {
-		if (Learner.frozen) return; // 2.6.4 measurement runs: the model stays as it is
+	/** 2.6.5 measurement: what watch() did with a tick. */
+	static final int WATCH_SAMPLE = 0, WATCH_FROZEN = 1, WATCH_FAR = 2, WATCH_NO_DIRECTION = 3;
+
+	/**
+	 * One tick of watching the player (their frame: toward the bot is forward).
+	 * @return WATCH_SAMPLE when the tick was added to the prior, else why not (2.6.5, for the measurement counters)
+	 */
+	static synchronized int watch(String style, Player p, Mannequin bot, double reach, boolean playerReady, boolean botReady) {
+		if (Learner.frozen) return WATCH_FROZEN; // 2.6.4 measurement runs: the model stays as it is
 		Vec3 v = p.getKnownMovement();
 		Vec3 to = bot.position().subtract(p.position());
 		Vec3 fwd = new Vec3(to.x, 0, to.z);
-		if (fwd.lengthSqr() < 1e-4 || reach > 5) return;
+		if (fwd.lengthSqr() < 1e-4 || reach > 5) return reach > 5 ? WATCH_FAR : WATCH_NO_DIRECTION;
 		fwd = fwd.normalize();
 		Vec3 right = new Vec3(-fwd.z, 0, fwd.x);
 		double f = v.dot(fwd) / 0.2, sd = v.dot(right) / 0.2;
@@ -121,11 +128,14 @@ public final class MoveLearner {
 			if (last != null && last != si) r[1]++;
 		}
 		dirty = true;
+		return WATCH_SAMPLE;
 	}
 
 	/** Picks the footwork for this situation: softmax over value + log human prior; lower levels pick looser. */
 	static synchronized int choose(String style, int state, BotSettings s) {
-		float[] qq = q(style)[state], pr = prior(style)[state];
+		// 2.6.5: a style without tables reads zeros (same pick) instead of creating them
+		float[][] qt = Q.get(style), pt = PRIOR.get(style);
+		float[] qq = qt == null ? new float[ACTIONS] : qt[state], pr = pt == null ? new float[ACTIONS] : pt[state];
 		float total = 0;
 		for (float v : pr) total += v;
 		float temp = 0.35F + 0.9F * (1F - BotSettings.skill(s.power()));
@@ -144,14 +154,16 @@ public final class MoveLearner {
 		return ACTIONS - 1;
 	}
 
-	static synchronized void update(String style, int state, int action, float reward, int next) {
-		if (Learner.frozen) return; // 2.6.4 measurement runs: the model stays as it is
+	/** @return whether the table changed (false while frozen). */
+	static synchronized boolean update(String style, int state, int action, float reward, int next) {
+		if (Learner.frozen) return false; // 2.6.4 measurement runs: the model stays as it is
 		float[][] qq = q(style);
 		float maxNext = qq[next][0];
 		for (int a = 1; a < ACTIONS; a++) maxNext = Math.max(maxNext, qq[next][a]);
 		qq[state][action] += ALPHA * (reward + GAMMA * maxNext - qq[state][action]);
 		counts(style)[1]++;
 		dirty = true;
+		return true;
 	}
 
 	// ------------------------------------------------------------------ persistence (with Learner's)

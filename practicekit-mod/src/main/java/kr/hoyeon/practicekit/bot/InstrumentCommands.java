@@ -34,8 +34,10 @@ import java.util.Map;
  * <pre>
  * /practicebot instrument              per kit (all bots of a kit added up)
  * /practicebot instrument bots         per bot
- * /practicebot instrument reset        all counters to zero (kits and bots)
- * /practicebot instrument export [tag] practicekit/instrument/stats-&lt;time&gt;[-tag].json (per bot, per kit, model hash)
+ * /practicebot instrument styles       per style
+ * /practicebot instrument reset [id]   a new experiment: all counters and options to zero (2.6.5: id names it)
+ * /practicebot instrument export [tag] practicekit/instrument/stats-&lt;time&gt;[-tag].json (experiment, build, per bot,
+ *                                      per kit, per style) and options-&lt;time&gt;[-tag].jsonl (one line per option)
  * /practicebot instrument snapshot [tag]  practicekit/instrument/model-&lt;time&gt;[-tag].txt (the learned tables now)
  * /practicebot instrument freeze on|off   while on, no learned table changes (for runs that must start alike)
  * </pre>
@@ -48,7 +50,9 @@ final class InstrumentCommands {
 		return Commands.literal("instrument")
 			.executes(InstrumentCommands::kits)
 			.then(Commands.literal("bots").executes(InstrumentCommands::bots))
-			.then(Commands.literal("reset").executes(InstrumentCommands::reset))
+			.then(Commands.literal("styles").executes(InstrumentCommands::styles))
+			.then(Commands.literal("reset").executes(ctx -> reset(ctx, ""))
+				.then(Commands.argument("experiment", StringArgumentType.word()).executes(ctx -> reset(ctx, StringArgumentType.getString(ctx, "experiment")))))
 			.then(Commands.literal("export").executes(ctx -> export(ctx, ""))
 				.then(Commands.argument("tag", StringArgumentType.word()).executes(ctx -> export(ctx, StringArgumentType.getString(ctx, "tag")))))
 			.then(Commands.literal("snapshot").executes(ctx -> snapshot(ctx, ""))
@@ -72,35 +76,45 @@ final class InstrumentCommands {
 		return 1;
 	}
 
+	private static String header(String what) {
+		return "계측 " + what + " · 실험 " + Instrument.experimentId + " · 학습 고정 " + (Learner.frozen ? "켜짐" : "꺼짐")
+			+ " · 모델 " + modelHash().substring(0, 12) + " · 정의 " + Instrument.DEFINITIONS;
+	}
+
 	private static int kits(CommandContext<CommandSourceStack> ctx) {
-		Map<String, Instrument> kits = Instrument.kits();
-		MutableComponent msg = Component.literal("계측 (키트별, 학습 고정 " + (Learner.frozen ? "켜짐" : "꺼짐") + ", 모델 " + modelHash().substring(0, 12) + ")");
-		if (kits.isEmpty()) msg.append("\n - 아직 기록이 없습니다");
-		kits.forEach((k, ins) -> msg.append(Component.literal("\n - " + k + ": " + ins.summary())));
+		return groups(ctx, "(키트별)", Instrument.kits());
+	}
+
+	private static int styles(CommandContext<CommandSourceStack> ctx) {
+		return groups(ctx, "(스타일별)", Instrument.styles());
+	}
+
+	private static int groups(CommandContext<CommandSourceStack> ctx, String what, Map<String, Instrument> map) {
+		MutableComponent msg = Component.literal(header(what));
+		if (map.isEmpty()) msg.append("\n - 아직 기록이 없습니다");
+		map.forEach((k, ins) -> msg.append(Component.literal("\n - " + k + ": " + ins.summary())));
 		ctx.getSource().sendSuccess(() -> msg, false);
-		return kits.size();
+		return map.size();
 	}
 
 	private static int bots(CommandContext<CommandSourceStack> ctx) {
-		List<Mannequin> list = allBots(ctx.getSource().getServer());
-		MutableComponent msg = Component.literal("계측 (봇별 " + list.size() + "개)");
-		for (Mannequin m : list) {
-			PracticeBotHolder h = (PracticeBotHolder) m;
-			BotSettings s = h.practicekit$getSettings();
-			msg.append(Component.literal("\n - " + m.getName().getString() + " (Lv" + s.level + " " + s.kit + "): " + h.practicekit$getBrain().ins.summary()));
+		List<Instrument.Bot> list = Instrument.bots();
+		MutableComponent msg = Component.literal(header("(봇별 " + list.size() + "개, 사라진 봇 포함)"));
+		for (Instrument.Bot b : list) {
+			boolean alive = b.entity != null && b.entity.isAlive() && !b.entity.isRemoved();
+			msg.append(Component.literal("\n - " + b.name + (alive ? "" : " (사라짐)") + " (Lv" + b.level + " " + b.kit + "): " + b.ins.summary()));
 		}
 		ctx.getSource().sendSuccess(() -> msg, false);
 		return list.size();
 	}
 
-	private static int reset(CommandContext<CommandSourceStack> ctx) {
-		List<Mannequin> list = allBots(ctx.getSource().getServer());
-		for (Mannequin m : list) ((PracticeBotHolder) m).practicekit$getBrain().ins.reset();
-		Instrument.resetKits();
-		return say(ctx, "계측을 초기화했습니다 (봇 " + list.size() + "개, 키트 합계 전부).");
+	private static int reset(CommandContext<CommandSourceStack> ctx, String id) {
+		Instrument.resetAll(id.replaceAll("[^A-Za-z0-9_.-]", ""));
+		return say(ctx, "계측을 초기화했습니다. 새 실험: " + Instrument.experimentId + " (모델 " + modelHash().substring(0, 12) + ")");
 	}
 
 	private static int freeze(CommandContext<CommandSourceStack> ctx, boolean on) {
+		if (Learner.frozen != on) Instrument.freezeChanges++;
 		Learner.frozen = on;
 		return say(ctx, on ? "학습 고정 켜짐: 스탠스·발놀림 표와 관측 기록이 바뀌지 않습니다 (봇의 선택 방식은 그대로). 모델 " + modelHash().substring(0, 12)
 			: "학습 고정 꺼짐: 다시 학습합니다.");
@@ -148,36 +162,113 @@ final class InstrumentCommands {
 		}
 	}
 
+	// ------------------------------------------------------------------ build identity (computed once)
+
+	private static JsonObject build;
+
+	/**
+	 * The mod and game versions and the mod jar itself: its SHA-256, and its git blob id - the committed jar in the
+	 * repository has the same blob id, so "git log --find-object=&lt;blob&gt;" names the commit it came with (a jar
+	 * can't carry the id of the commit it is committed in).
+	 */
+	static synchronized JsonObject build() {
+		if (build != null) return build.deepCopy();
+		JsonObject o = new JsonObject();
+		try {
+			var loader = net.fabricmc.loader.api.FabricLoader.getInstance();
+			loader.getModContainer("practicekit").ifPresent(m -> {
+				o.addProperty("mod_version", m.getMetadata().getVersion().getFriendlyString());
+				try {
+					for (Path p : m.getOrigin().getPaths()) {
+						if (!Files.isRegularFile(p)) continue;
+						byte[] bytes = Files.readAllBytes(p);
+						o.addProperty("jar_file", p.getFileName().toString());
+						o.addProperty("jar_sha256", HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
+						MessageDigest sha1 = MessageDigest.getInstance("SHA-1");
+						sha1.update(("blob " + bytes.length + "\0").getBytes(StandardCharsets.US_ASCII));
+						sha1.update(bytes);
+						o.addProperty("jar_git_blob", HexFormat.of().formatHex(sha1.digest()));
+					}
+				} catch (Exception e) {
+					o.addProperty("jar_error", e.toString());
+				}
+			});
+			loader.getModContainer("minecraft").ifPresent(m -> o.addProperty("minecraft_version", m.getMetadata().getVersion().getFriendlyString()));
+			loader.getModContainer("fabricloader").ifPresent(m -> o.addProperty("fabric_loader", m.getMetadata().getVersion().getFriendlyString()));
+		} catch (RuntimeException e) {
+			o.addProperty("error", e.toString());
+		}
+		o.addProperty("commit_note", "find the commit with: git log --all --find-object=<jar_git_blob>");
+		build = o;
+		return o.deepCopy();
+	}
+
 	private static int export(CommandContext<CommandSourceStack> ctx, String tag) {
 		MinecraftServer server = ctx.getSource().getServer();
+		long now = server.overworld().getGameTime();
+		String stamp = stamp(tag);
 		JsonObject root = new JsonObject();
-		root.addProperty("format", "practicekit-instrument-1");
-		root.addProperty("time", LocalDateTime.now().toString());
-		root.addProperty("tag", tag);
-		root.addProperty("model_sha256", modelHash());
-		root.addProperty("learning_frozen", Learner.frozen);
+		root.addProperty("format", "practicekit-instrument-2");
+		root.addProperty("definitions", Instrument.DEFINITIONS);
+		JsonObject exp = new JsonObject();
+		exp.addProperty("id", Instrument.experimentId);
+		exp.addProperty("tag", tag);
+		exp.addProperty("start_time", java.time.Instant.ofEpochMilli(Instrument.experimentStart).toString());
+		exp.addProperty("end_time", java.time.Instant.now().toString());
+		exp.addProperty("start_game_tick", Instrument.experimentStartTick);
+		exp.addProperty("end_game_tick", now);
+		exp.addProperty("learning_frozen_at_end", Learner.frozen);
+		exp.addProperty("freeze_changes_during", Instrument.freezeChanges);
+		exp.addProperty("model_sha256_at_end", modelHash());
+		root.add("experiment", exp);
+		root.add("build", build());
 		JsonArray bots = new JsonArray();
-		for (Mannequin m : allBots(server)) {
-			PracticeBotHolder h = (PracticeBotHolder) m;
-			BotSettings s = h.practicekit$getSettings();
-			JsonObject o = h.practicekit$getBrain().ins.toJson();
-			o.addProperty("name", m.getName().getString());
-			o.addProperty("uuid", m.getStringUUID());
-			o.addProperty("level", s.level);
-			o.addProperty("power", s.power());
-			o.addProperty("kit", s.kit);
-			o.addProperty("style", s.style);
-			o.addProperty("learn", s.learn);
+		for (Instrument.Bot b : Instrument.bots()) {
+			JsonObject o = b.ins.toJson();
+			o.addProperty("name", b.name);
+			o.addProperty("uuid", b.id.toString());
+			boolean alive = b.entity != null && b.entity.isAlive() && !b.entity.isRemoved();
+			o.addProperty("alive_at_export", alive);
+			o.addProperty("level", b.level);
+			o.addProperty("kit", b.kit);
+			o.addProperty("style", b.style);
+			if (b.entity instanceof PracticeBotHolder h && h.practicekit$getSettings() != null) {
+				BotSettings s = h.practicekit$getSettings();
+				o.addProperty("power", s.power());
+				o.addProperty("learn", s.learn);
+				o.addProperty("target_mode", s.targetMode);
+				o.addProperty("reach", s.reach);
+				o.addProperty("follow_range", s.followRange);
+				var t = h.practicekit$getBrain().target();
+				o.addProperty("target_uuid", t == null ? null : t.getStringUUID());
+				JsonObject arena = kr.hoyeon.practicekit.battlefield.Battlefields.describeFor(b.id);
+				if (arena != null) o.add("battlefield", arena);
+			}
 			bots.add(o);
 		}
 		root.add("bots", bots);
 		JsonObject kits = new JsonObject();
 		Instrument.kits().forEach((k, ins) -> kits.add(k, ins.toJson()));
 		root.add("kits", kits);
+		JsonObject styles = new JsonObject();
+		Instrument.styles().forEach((k, ins) -> styles.add(k, ins.toJson()));
+		root.add("styles", styles);
+		List<Instrument.Opt> options = Instrument.options();
+		JsonObject opt = new JsonObject();
+		opt.addProperty("file", "options-" + stamp + ".jsonl");
+		opt.addProperty("count", options.size());
+		opt.addProperty("dropped_oldest", Instrument.optionsDropped());
+		root.add("options", opt);
 		try {
-			Path f = dir(server).resolve("stats-" + stamp(tag) + ".json");
-			Files.writeString(f, new GsonBuilder().setPrettyPrinting().create().toJson(root), StandardCharsets.UTF_8);
-			return say(ctx, "계측 내보내기: " + server.getWorldPath(LevelResource.ROOT).relativize(f) + " (봇 " + bots.size() + ", 키트 " + kits.size() + ")");
+			Path d = dir(server);
+			Path f = d.resolve("stats-" + stamp + ".json");
+			Files.writeString(f, new GsonBuilder().setPrettyPrinting().serializeNulls().create().toJson(root), StandardCharsets.UTF_8);
+			StringBuilder lines = new StringBuilder();
+			var gson = new GsonBuilder().create();
+			for (Instrument.Opt o : options) lines.append(gson.toJson(o.toJson())).append('\n');
+			Files.writeString(d.resolve("options-" + stamp + ".jsonl"), lines.toString(), StandardCharsets.UTF_8);
+			return say(ctx, "계측 내보내기: " + server.getWorldPath(LevelResource.ROOT).relativize(f) + " (봇 " + bots.size() + ", 키트 "
+				+ kits.size() + ", 스타일 " + styles.size() + ", 옵션 " + options.size() + ")");
 		} catch (IOException e) {
 			ctx.getSource().sendFailure(Component.literal("내보내지 못했습니다: " + e.getMessage()));
 			return 0;

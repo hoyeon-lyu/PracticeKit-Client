@@ -115,7 +115,7 @@ public final class BotBrain {
 	public final Instrument ins = new Instrument();
 
 	public void tick(Mannequin self, BotSettings s) {
-		ins.begin(self, s);
+		ins.begin(self, s, self.level().getGameTime());
 		if (combatPrev) {
 			float ys = Mth.wrapDegrees(self.getYRot() - prevYaw) * 20F, ps = (self.getXRot() - prevPitch) * 20F;
 			stats.yaw(ys);
@@ -128,7 +128,7 @@ public final class BotBrain {
 		if (self.level() instanceof ServerLevel lv && s.enabled && self.isAlive() && breakoutTick(lv, self, s)) {
 			voidGuard(lv, self);
 			ins.exit(Instrument.Exit.BREAKOUT);
-			ins.end(self, target);
+			ins.end(self, target, lv.getGameTime());
 			return;
 		}
 		tickInner(self, s);
@@ -142,7 +142,7 @@ public final class BotBrain {
 			hunger.tick(level, self, s, stats);
 			mending.absorb(level, self, stats);
 		}
-		ins.end(self, target);
+		ins.end(self, target, self.level().getGameTime());
 	}
 
 	private void tickInner(Mannequin self, BotSettings s) {
@@ -165,6 +165,7 @@ public final class BotBrain {
 			self.setSprinting(false);
 			walker.stopMining(level, self);
 			ins.exit(Instrument.Exit.DISABLED);
+			ins.disabled(self, target, level.getGameTime());
 			return;
 		}
 		if (tactic == null || !s.style.equals(tacticKit)) {
@@ -225,6 +226,7 @@ public final class BotBrain {
 		// 1.18: whom to fight comes from the bot's target spec (BotTargets); "most/least" picks are looked at again once a second
 		LivingEntity found = BotTargets.choose(level, self, s, target, self.tickCount % 20 == 0);
 		if (found != target) {
+			ins.targetChange(target, level.getGameTime(), self);
 			target = found;
 			reactionLeft = sampleReaction(s, self.getRandom());
 			walker.reset();
@@ -232,7 +234,7 @@ public final class BotBrain {
 			crossbow.reset();
 			episode.reset();
 		}
-		if (target != null) ins.add(Instrument.WITH_TARGET);
+		if (target != null) ins.add(Instrument.C.WITH_TARGET);
 		if (blasts(level, self, s)) {
 			ins.exit(Instrument.Exit.BLASTS);
 			return;
@@ -281,7 +283,7 @@ public final class BotBrain {
 			ins.exit(Instrument.Exit.CHASE);
 			return;
 		}
-		ins.add(Instrument.IN_RANGE);
+		ins.add(Instrument.C.IN_RANGE);
 		farming.reset();
 		if (towerState == 0) walker.stopMining(level, self); // (a tower in progress may be digging)
 		pointTrackers(level, self, s);
@@ -294,7 +296,7 @@ public final class BotBrain {
 		}
 		stats.markStart(level.getGameTime());
 		combatPrev = true;
-		ins.add(Instrument.ENGAGED);
+		ins.engaged();
 		if (s.learn) learnTick(self, s, target);
 		if (s.learn) ins.stanceActive(episode.action);
 		// mid elytra dive the tactic flies the bot; it lands (chestplate back on) before healing or anything else
@@ -364,7 +366,7 @@ public final class BotBrain {
 			ins.exit(Instrument.Exit.TACTIC);
 			return;
 		}
-		ins.add(Instrument.TACTIC_DECLINED);
+		ins.add(Instrument.C.TACTIC_DECLINED);
 		if (crossbow.reload(this, level, self, s, target, dist)) {
 			ins.exit(Instrument.Exit.CROSSBOW_RELOAD);
 			return;
@@ -668,8 +670,8 @@ public final class BotBrain {
 		pickMelee(self, s, reachTo(self, t));
 		// watch how the player moves up close (MoveLearner's human prior)
 		if (s.learn && t instanceof Player tp) {
-			ins.watchCall();
-			MoveLearner.watch(s.style, tp, self, reachTo(self, t), chargeOf(t) > 0.9F, ticksSinceAttack >= cooldownTicks(self));
+			int insWatch = MoveLearner.watch(s.style, tp, self, reachTo(self, t), chargeOf(t) > 0.9F, ticksSinceAttack >= cooldownTicks(self));
+			ins.watch(insWatch);
 		}
 		int cooldown = cooldownTicks(self);
 		int needTicks = Math.max(1, Math.round(cooldown * s.swingTiming) + swingJitter);
@@ -828,14 +830,15 @@ public final class BotBrain {
 				}
 				if (!special && s.learn && sTap <= 0 && stillJump <= 0 && reach < 5) {
 					// learned footwork (MoveLearner): in a share of the plain moments, more as it learns
+					ins.footBlock();
 					MoveLearner.Episode me = moveEpisode;
 					if (--me.timer <= 0 || me.state < 0) {
 						int st = MoveLearner.state(reach, ready, targetCharged);
 						if (me.state >= 0 && me.action >= 0) {
 							float dealt = me.targetHp - (t.getHealth() + t.getAbsorptionAmount());
 							float taken = me.selfHp - (self.getHealth() + self.getAbsorptionAmount());
-							MoveLearner.update(s.style, me.state, me.action, Mth.clamp(dealt - taken, -10F, 10F), st);
-							ins.add(Instrument.MOVE_UPDATES);
+							boolean insApplied = MoveLearner.update(s.style, me.state, me.action, Mth.clamp(dealt - taken, -10F, 10F), st);
+							ins.moveUpdate(Mth.clamp(dealt - taken, -10F, 10F), insApplied);
 						}
 						me.state = st;
 						me.timer = MoveLearner.DECIDE_EVERY;
@@ -845,7 +848,7 @@ public final class BotBrain {
 						float conf = MoveLearner.confidence(s.style);
 						me.action = conf > 0F && random.nextFloat() < 0.15F + 0.55F * conf ? MoveLearner.choose(s.style, st, s) : -1;
 						if (me.action >= 0) stats.inc("footwork_" + MoveLearner.NAMES[me.action]);
-						ins.moveDecision(conf, me.action);
+						ins.moveDecision(conf, me.action, st, self.level().getGameTime(), self, t);
 					}
 					if (me.action >= 0) {
 						float insF0 = forward, insS0 = side; // 2.6.4 measurement only
@@ -1121,12 +1124,12 @@ public final class BotBrain {
 			float taken = Math.max(0F, ep.selfHp - sHp);
 			float reward = (dealt - taken) * 0.5F;
 			if (!t.isAlive() || t.getHealth() <= 0F) reward += 10F;
-			Learner.update(s.style, ep.state, ep.action, reward, state);
-			ins.add(Instrument.LEARN_UPDATES);
+			boolean insApplied = Learner.update(s.style, ep.state, ep.action, reward, state);
+			ins.learnUpdate(reward, insApplied);
 		}
 		ep.state = state;
 		ep.action = Learner.choose(s.style, state, s);
-		ins.learnDecision(ep.action);
+		ins.learnDecision(ep.action, state, self.level().getGameTime(), self, t);
 		ep.targetHp = tHp;
 		ep.selfHp = sHp;
 	}
