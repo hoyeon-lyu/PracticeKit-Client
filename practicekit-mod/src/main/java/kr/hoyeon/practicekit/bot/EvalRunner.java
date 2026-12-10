@@ -34,14 +34,19 @@ import java.util.Locale;
  * <li>/practicebot eval model zero | snapshot &lt;file&gt; | restore: the tables the bots use - initial values (intent and
  * footwork Q 0, own decision counts 0, the human prior kept), the current tables of a model snapshot
  * (instrument/model-*.txt), or the world's own files again. An evaluation model is never saved over the world's.</li>
- * <li>/practicebot eval run &lt;kit&gt; &lt;rounds&gt; &lt;learned|nolearn&gt; [seconds] [tag]: rounds of bot A (the policy) against
+ * <li>2.8.4: /practicebot eval model zero-of &lt;file&gt;: a snapshot's tables with Q and own decision counts 0 - the Q = 0
+ * control with exactly that snapshot's human prior and rhythm.</li>
+ * <li>/practicebot eval run &lt;kit&gt; &lt;rounds&gt; &lt;learned|learned_rv|nolearn&gt; [seconds] [tag]: rounds of bot A (the policy;
+ * learned_rv = learned with the resume check experiment, BotSettings.resumeCheck) against
  * bot B (the reference: same kit and level, learning off = the coded play) where the player stands, sides
  * alternating; a round ends when one dies or after the time limit. Per round: winner, length, both sides' H, A's
  * intent decisions and executed ticks per intent, footwork decisions and picks; written to
  * instrument/eval-&lt;time&gt;-&lt;tag&gt;.jsonl with the model hash and source, then a summary.</li>
  * <li>/practicebot eval stop</li>
  * </ul>
- * The three policies to compare: nolearn; zero + learned; a trained snapshot + learned.
+ * The three policies to compare: nolearn; zero + learned; a trained snapshot + learned. 2.8.4: before every round
+ * the arena (the blocks within 24 blocks of the start point, 3 below to 12 above) is put back as it was when the run
+ * started, and items, projectiles, crystals, TNT, minecarts... in it are removed (counted per round).
  */
 public final class EvalRunner {
 	private EvalRunner() {
@@ -57,6 +62,10 @@ public final class EvalRunner {
 		int level900 = 900, rounds, round, timeoutTicks, wait;
 		Mannequin a, b;
 		long start;
+		// 2.8.4: the arena as it was at the start
+		net.minecraft.core.BlockPos min;
+		net.minecraft.world.level.block.state.BlockState[] arena;
+		int sx, sy, sz, restoredBlocks, removedEntities;
 		Path file;
 		int winsA, winsB, draws;
 		double hpDiffSum, lengthSum;
@@ -73,7 +82,9 @@ public final class EvalRunner {
 				.then(Commands.literal("zero").executes(ctx -> model(ctx, "zero", null)))
 				.then(Commands.literal("restore").executes(ctx -> model(ctx, "restore", null)))
 				.then(Commands.literal("snapshot").then(Commands.argument("file", StringArgumentType.greedyString())
-					.executes(ctx -> model(ctx, "snapshot", StringArgumentType.getString(ctx, "file"))))))
+					.executes(ctx -> model(ctx, "snapshot", StringArgumentType.getString(ctx, "file")))))
+				.then(Commands.literal("zero-of").then(Commands.argument("file", StringArgumentType.greedyString())
+					.executes(ctx -> model(ctx, "zero-of", StringArgumentType.getString(ctx, "file"))))))
 			.then(Commands.literal("run").then(Commands.argument("kit", StringArgumentType.word())
 				.then(Commands.argument("rounds", IntegerArgumentType.integer(1, 1000))
 					.then(Commands.argument("policy", StringArgumentType.word())
@@ -126,6 +137,7 @@ public final class EvalRunner {
 					return 0;
 				}
 				Learner.evalLoad(Files.readAllLines(f, StandardCharsets.UTF_8), "snapshot " + file);
+				if (what.equals("zero-of")) Learner.evalZero("zero-of " + file);
 			} catch (IOException | RuntimeException e) {
 				ctx.getSource().sendFailure(Component.literal("스냅샷을 읽지 못했습니다: " + e.getMessage()));
 				return 0;
@@ -151,8 +163,8 @@ public final class EvalRunner {
 			src.sendFailure(Component.literal("기본 키트만 평가합니다: " + kit));
 			return 0;
 		}
-		if (!policy.equals("learned") && !policy.equals("nolearn")) {
-			src.sendFailure(Component.literal("정책은 learned 또는 nolearn"));
+		if (!policy.equals("learned") && !policy.equals("learned_rv") && !policy.equals("nolearn")) {
+			src.sendFailure(Component.literal("정책은 learned, learned_rv 또는 nolearn"));
 			return 0;
 		}
 		Run r = new Run();
@@ -173,6 +185,7 @@ public final class EvalRunner {
 			src.sendFailure(Component.literal(e.toString()));
 			return 0;
 		}
+		captureArena(r);
 		run = r;
 		r.wait = 20;
 		return say(ctx, "평가 시작: " + kit + " " + r.rounds + "판, 정책 " + policy + " (상대: 학습 끔), 판당 최대 " + seconds + "초, 모델 "
@@ -222,7 +235,9 @@ public final class EvalRunner {
 				}
 				boolean flip = r.round % 2 == 1;
 				Vec3 pa = r.center.add(flip ? 3 : -3, 0, 0), pb = r.center.add(flip ? -3 : 3, 0, 0);
-				r.a = spawn(r, "EvalA", r.policy.equals("learned"), pa, flip ? 90F : -90F);
+				restoreArena(r);
+				r.a = spawn(r, "EvalA", !r.policy.equals("nolearn"), pa, flip ? 90F : -90F);
+				if (r.a != null && r.policy.equals("learned_rv")) ((PracticeBotHolder) r.a).practicekit$getSettings().resumeCheck = true;
 				r.b = spawn(r, "EvalB", false, pb, flip ? -90F : 90F);
 				r.start = r.level.getGameTime();
 				if (r.a == null || r.b == null) {
@@ -264,6 +279,8 @@ public final class EvalRunner {
 		o.addProperty("hp_a_end", ha);
 		o.addProperty("hp_b_end", hb);
 		o.addProperty("hp_diff_end", ha - hb);
+		o.addProperty("arena_blocks_restored_before", r.restoredBlocks);
+		o.addProperty("arena_entities_removed_before", r.removedEntities);
 		Instrument.Bot rec = r.a == null ? null : Instrument.bots().stream().filter(x -> x.id.equals(r.a.getUUID())).findFirst().orElse(null);
 		JsonObject intents = new JsonObject(), executed = new JsonObject(), picks = new JsonObject();
 		if (rec != null) {
@@ -280,6 +297,8 @@ public final class EvalRunner {
 				r.picks[a] += n;
 			}
 			long fd = rec.ins.c[Instrument.C.MOVE_DECISIONS.ordinal()], fc = rec.ins.c[Instrument.C.MOVE_NONE.ordinal()];
+			o.addProperty("intent_resume_checks", rec.ins.c[Instrument.C.INTENT_RESUME_CHECKS.ordinal()]);
+			o.addProperty("intent_resume_switches", rec.ins.c[Instrument.C.INTENT_RESUME_SWITCHES.ordinal()]);
 			o.addProperty("footwork_decisions", fd);
 			o.addProperty("footwork_coded", fc);
 			r.footDecisions += fd;
@@ -337,6 +356,41 @@ public final class EvalRunner {
 			n == 0 ? "-" : String.format(Locale.ROOT, "%.0f", r.lengthSum / n),
 			r.server.getWorldPath(LevelResource.ROOT).relativize(r.file));
 		r.server.getPlayerList().broadcastSystemMessage(Component.literal(msg), false);
+	}
+
+	static final int ARENA_R = 24, ARENA_DOWN = 3, ARENA_UP = 12;
+
+	private static void captureArena(Run r) {
+		net.minecraft.core.BlockPos c = net.minecraft.core.BlockPos.containing(r.center);
+		r.min = c.offset(-ARENA_R, -ARENA_DOWN, -ARENA_R);
+		r.sx = 2 * ARENA_R + 1;
+		r.sy = ARENA_DOWN + ARENA_UP + 1;
+		r.sz = 2 * ARENA_R + 1;
+		r.arena = new net.minecraft.world.level.block.state.BlockState[r.sx * r.sy * r.sz];
+		int i = 0;
+		for (int x = 0; x < r.sx; x++) for (int y = 0; y < r.sy; y++) for (int z = 0; z < r.sz; z++) {
+			r.arena[i++] = r.level.getBlockState(r.min.offset(x, y, z));
+		}
+	}
+
+	/** The blocks back as they were at the start, and what lies about in the arena removed (not players or mannequins). */
+	private static void restoreArena(Run r) {
+		r.restoredBlocks = r.removedEntities = 0;
+		if (r.arena == null) return;
+		var aabb = new net.minecraft.world.phys.AABB(r.min.getX(), r.min.getY(), r.min.getZ(), r.min.getX() + r.sx, r.min.getY() + r.sy, r.min.getZ() + r.sz);
+		for (Entity e : r.level.getEntities((Entity) null, aabb, e -> !(e instanceof net.minecraft.world.entity.player.Player) && !(e instanceof Mannequin))) {
+			e.discard();
+			r.removedEntities++;
+		}
+		int i = 0;
+		for (int x = 0; x < r.sx; x++) for (int y = 0; y < r.sy; y++) for (int z = 0; z < r.sz; z++) {
+			net.minecraft.core.BlockPos p = r.min.offset(x, y, z);
+			var want = r.arena[i++];
+			if (r.level.getBlockState(p) != want) {
+				r.level.setBlock(p, want, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+				r.restoredBlocks++;
+			}
+		}
 	}
 
 	/** The world goes away: nothing of a run carries over. */

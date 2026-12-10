@@ -191,8 +191,13 @@ public final class Learner {
 
 	/** Initial values: every intent and footwork Q 0, own decisions 0 (the human prior stays). Frozen only. */
 	static synchronized void evalZero() {
+		evalZero("zero");
+	}
+
+	/** 2.8.4: zero the Q of the model in memory now (e.g. a snapshot just loaded), keeping its prior: a Q = 0 control. */
+	static synchronized void evalZero(String source) {
 		evalModel = true;
-		evalSource = "zero";
+		evalSource = source;
 		TABLES.clear();
 		UPDATES.clear();
 		MoveLearner.evalZero();

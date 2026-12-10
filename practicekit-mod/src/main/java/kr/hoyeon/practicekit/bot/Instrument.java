@@ -91,7 +91,7 @@ import java.util.UUID;
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.8.3";
+	public static final String DEFINITIONS = "2.8.4";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -113,7 +113,7 @@ public final class Instrument {
 		MOVE_DECISIONS, MOVE_NO_HUMAN_PRIOR, MOVE_NONE, MOVE_PICK, MOVE_ACTION_APPLIED_TICKS, MOVE_FORWARD_CHANGED, MOVE_SIDE_CHANGED,
 		MOVE_UPDATE_ATTEMPTS, MOVE_UPDATES_APPLIED, MOVE_UPDATE_WITHOUT_OPEN_OPTION, MOVE_UPDATE_AFTER_TARGET_CHANGE,
 		MOVE_SKIPPED_NOT_EXECUTED, MOVE_TERMINAL_UPDATES, MOVE_PRIOR_WEIGHT_PARTIAL, MOVE_END_INTENT_CHANGE, MOVE_END_EXPIRED,
-		MOVE_PICK_OVERWRITTEN_TICKS,
+		MOVE_PICK_OVERWRITTEN_TICKS, INTENT_RESUME_CHECKS, INTENT_RESUME_SWITCHES,
 		WATCH_TICKS_VALID, WATCH_TICKS_HURT, WATCH_TICKS_ITEM_USE, WATCH_TICKS_NO_DIRECTION,
 		WATCH_WINDOWS_COMMITTED, WATCH_WINDOWS_DISCARDED, WATCH_WINDOWS_FROZEN, WATCH_RESETS_TARGET, WATCH_RESETS_RANGE,
 		WATCH_LABEL_CLOSE, WATCH_LABEL_HOLD_EDGE, WATCH_LABEL_OPEN, WATCH_SAMPLES_ADDED,
@@ -592,10 +592,10 @@ public final class Instrument {
 	}
 
 	/** A Learner decision: the open intent option ends, the new one starts. */
-	void learnDecision(Learner.Intent a, int state, long gameTime, Mannequin selfEntity, LivingEntity target) {
+	void learnDecision(Learner.Intent a, int state, long gameTime, Mannequin selfEntity, LivingEntity target, String endWhy) {
 		add(C.LEARN_DECISIONS);
 		addIntent(a.ordinal(), S.DECIDED);
-		close(intentOpt, "decision", gameTime, selfEntity, target);
+		close(intentOpt, endWhy, gameTime, selfEntity, target);
 		intentOpt = new Opt("intent", self, gameTime, state, a.ordinal(), target == null ? "-" : target.getStringUUID(), arena());
 		if (target != null) {
 			intentOpt.reachStart = BotBrain.reachTo(selfEntity, target);

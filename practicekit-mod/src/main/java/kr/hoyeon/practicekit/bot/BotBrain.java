@@ -121,6 +121,14 @@ public final class BotBrain {
 	final OptionClock clock = new OptionClock();
 	// 2.8.0: what each learning layer executed this tick (same tests as Instrument's)
 	private boolean smBlock, smMoveApplied, smFootPick;
+	// 2.8.4, resume check experiment (BotSettings.resumeCheck): the health bands at the intent's last executed tick
+	private boolean rvHadExec, rvGap;
+	private int rvSelfBand = -1, rvTargetBand = -1;
+
+	private void rvReset() {
+		rvHadExec = rvGap = false;
+		rvSelfBand = rvTargetBand = -1;
+	}
 	private IntentMask smMask = IntentMask.FREE;
 	private float smMoveF, smMoveS;
 
@@ -174,6 +182,20 @@ public final class BotBrain {
 			fExe = smMoveApplied && Math.abs(fz - smMoveF) < 1e-3F && Math.abs(fx - smMoveS) < 1e-3F;
 		}
 		clock.end(iExe, fExe);
+		// 2.8.4: the resume check experiment keeps the health bands of the intent's last executed tick (off: nothing)
+		if (s.resumeCheck && s.learn && clock.intent.open) {
+			if (iExe) {
+				if (target != null && target.isAlive() && target.level() == self.level()) {
+					int st = Learner.state(self, target, reachTo(self, target));
+					rvSelfBand = (st / 12) % 3;
+					rvTargetBand = (st / 4) % 3;
+					rvHadExec = true;
+				}
+				rvGap = false;
+			} else if (rvHadExec) {
+				rvGap = true;
+			}
+		}
 		// 2.8.2: the footwork block ran with a pick open: executed (applied and kept to the final input) or not - the
 		// mask held it back, or later code changed the input after it was applied. Ticks another controller had never
 		// get here (no footwork block) and don't count either way.
@@ -873,6 +895,8 @@ public final class BotBrain {
 					strafeDir = -strafeDir;
 					side = -side;
 				}
+				// 2.8.4 experiment: the intent resumes after a suspension - check the health bands first
+				if (!special && s.learn && sTap <= 0 && s.resumeCheck && rvGap && rvHadExec && episode.state >= 0) resumeCheck(self, s, t);
 				// 2.7.0: the Learner's intent (see IntentMask) rules which radial direction the footwork may take
 				Learner.Intent intent = episode.action;
 				IntentMask mask = IntentMask.of(intent, ready, reach, s.reach);
@@ -1253,6 +1277,7 @@ public final class BotBrain {
 		}
 		ep.reset();
 		clock.intent.close();
+		rvReset();
 	}
 
 	/**
@@ -1265,6 +1290,7 @@ public final class BotBrain {
 		if (ep.target != t) {
 			ep.reset();
 			clock.intent.close();
+			rvReset();
 			ep.target = t;
 		}
 		// 2.8.1: the next intent after 10 ticks it actually executed (OptionClock k, the SMDP time): while a kit tactic,
@@ -1284,7 +1310,36 @@ public final class BotBrain {
 		ep.state = state;
 		ep.action = Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
 		clock.intent.start();
-		ins.learnDecision(ep.action, state, self.level().getGameTime(), self, t);
+		rvReset();
+		ins.learnDecision(ep.action, state, self.level().getGameTime(), self, t, "decision");
+	}
+
+	/**
+	 * 2.8.4, experiment (BotSettings.resumeCheck, off by default): the intent is about to run again after a suspension
+	 * (other controllers had the bot). If the own or the target's health band (Learner.state) is not what it was at
+	 * the intent's last executed tick, the option ends here - paid as usual with its executed ticks only (k &gt; 0;
+	 * k = 0 skips) and bootstrapping from the state now - and a new intent is picked for the state now. Same bands:
+	 * the intent goes on. Measured: intent_resume_checks / intent_resume_switches, end reason resume_hp_change.
+	 */
+	private void resumeCheck(Mannequin self, BotSettings s, LivingEntity t) {
+		rvGap = false; // one check per resume
+		ins.add(Instrument.C.INTENT_RESUME_CHECKS);
+		int state = Learner.state(self, t, reachTo(self, t));
+		if ((state / 12) % 3 == rvSelfBand && (state / 4) % 3 == rvTargetBand) return;
+		ins.add(Instrument.C.INTENT_RESUME_SWITCHES);
+		Learner.Episode ep = episode;
+		OptionClock.Ret o = clock.intent;
+		if (o.k > 0) {
+			float disc = o.bootstrap();
+			ins.learnUpdate((float) o.r, Learner.update(s.style, ep.state, ep.action, (float) o.r, disc, state), o.k, disc, false);
+		} else {
+			ins.learnSkipped();
+		}
+		ep.state = state;
+		ep.action = Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
+		clock.intent.start();
+		rvReset();
+		ins.learnDecision(ep.action, state, self.level().getGameTime(), self, t, "resume_hp_change");
 	}
 
 	// ------------------------------------------------------------------ edge cases
