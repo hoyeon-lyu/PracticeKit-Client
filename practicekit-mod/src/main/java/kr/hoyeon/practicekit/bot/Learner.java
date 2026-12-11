@@ -106,6 +106,17 @@ public final class Learner {
 	 * Epsilon-greedy pick (lower levels explore more). 2.7.0: the greedy pick is uniform among the intents within TIE
 	 * of the best value (an unlearned state picks any of the four alike), all from the given policy generator.
 	 */
+	/**
+	 * 2.8.8, measurement only (no RNG drawn, nothing changed): the Q row of a decision and the exploration rate choose()
+	 * uses, as {q0, q1, q2, q3, eps}.
+	 */
+	static synchronized float[] explain(String style, int state, BotSettings s) {
+		float[][] table = TABLES.get(NS + style);
+		float[] q = table == null ? NO_ROW : table[state];
+		float eps = 0.05F + 0.3F * (1F - BotSettings.skill(s.power()));
+		return new float[]{q[0], q[1], q[2], q[3], eps};
+	}
+
 	static synchronized Intent choose(String style, int state, BotSettings s, SplittableRandom rng) {
 		float[][] table = TABLES.get(NS + style);
 		float[] q = table == null ? NO_ROW : table[state];

@@ -91,7 +91,7 @@ import java.util.UUID;
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.8.7";
+	public static final String DEFINITIONS = "2.8.8";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -167,6 +167,21 @@ public final class Instrument {
 	final long[][] rv = new long[4][3];
 	/** 2.8.6: melee ticks without the intent stage, by reason (MR; STAGE_RAN is never counted here). */
 	final long[] noStage = new long[MR.values().length];
+	/** 2.8.8: ticks whose intent stage ran, by the tick's exit path (MELEE = this[MELEE] + noStage, exactly). */
+	final long[] stageByExit = new long[Exit.values().length];
+	/**
+	 * 2.8.8, policy influence: intent decisions - n, with a non-zero Q row, total variation between the pick
+	 * distribution with Q and with Q = 0, a greedy pick; footwork decisions - n, learned gate passed, TV over the
+	 * allowed actions (gate passed), argmax with Q differs from argmax with Q = 0.
+	 */
+	final double[] polI = new double[4], polF = new double[5];
+	BotSettings lastSettings;
+	/** 2.8.8: on NAV_NO_LOS ticks, what the eye-to-eye ray hit first (block id; "eye_inside:" when it starts in it). */
+	final java.util.Map<String, Long> noLosHits = new java.util.TreeMap<>();
+
+	void noLosHit(String what) {
+		for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) if (i != null) i.noLosHits.merge(what, 1L, Long::sum);
+	}
 	static final String[] RV_BANDS = {"gap_1_4", "gap_5_9", "gap_10_59", "gap_60_plus"};
 	final double[] bandRadial = new double[4], bandAbs = new double[4];
 
@@ -246,6 +261,7 @@ public final class Instrument {
 		float lastExecSelf = Float.NaN, lastExecTarget = Float.NaN;
 		final long[] gapExits = new long[Exit.values().length];
 		final long[] noStageBy = new long[MR.values().length];
+		JsonObject policy; // 2.8.8: the decision's policy with and without Q
 		final JsonArray resumes = new JsonArray();
 		JsonObject unresumed;
 
@@ -307,6 +323,7 @@ public final class Instrument {
 				o.addProperty("self_confidence", own);
 				o.addProperty("learned_share", share);
 				o.addProperty("prior_weight", priorWeight);
+				if (policy != null) o.add("policy", policy); // 2.8.8
 			}
 			o.addProperty("target", target);
 			if (arena != null) o.addProperty("arena", arena);
@@ -357,6 +374,7 @@ public final class Instrument {
 				for (MR m : MR.values()) if (noStageBy[m.ordinal()] > 0) nb.addProperty(m.name().toLowerCase(Locale.ROOT), noStageBy[m.ordinal()]);
 				o.add("melee_no_intent_stage_by_reason", nb); // 2.8.6
 				o.add("resumes", resumes);
+				if (policy != null) o.add("policy", policy);
 				o.addProperty("suspensions", resumes.size() + (unresumed != null ? 1 : 0));
 				if (unresumed != null) o.add("unresumed", unresumed);
 			}
@@ -407,6 +425,7 @@ public final class Instrument {
 
 	/** Start of BotBrain#tick. */
 	void begin(Mannequin selfEntity, BotSettings s, long gameTime, LivingEntity target) {
+		lastSettings = s;
 		try {
 			if (experimentStartTick < 0) experimentStartTick = gameTime;
 			if (modelAtStart == null) {
@@ -627,6 +646,10 @@ public final class Instrument {
 		addIntent(a.ordinal(), S.DECIDED);
 		close(intentOpt, endWhy, gameTime, selfEntity, target);
 		intentOpt = new Opt("intent", self, gameTime, state, a.ordinal(), target == null ? "-" : target.getStringUUID(), arena());
+		try {
+			intentPolicy(intentOpt, state, a.ordinal());
+		} catch (RuntimeException ignored) {
+		}
 		if (target != null) {
 			intentOpt.reachStart = BotBrain.reachTo(selfEntity, target);
 			intentOpt.selfStart = effective(selfEntity);
@@ -711,6 +734,111 @@ public final class Instrument {
 		footOpt.own = own;
 		footOpt.share = share;
 		footOpt.priorWeight = priorWeight;
+		try {
+			footPolicy(footOpt, state, allowed, action, fallback);
+		} catch (RuntimeException ignored) {
+		}
+	}
+
+	private static double tv(double[] a, double[] b) {
+		double d = 0;
+		for (int i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]);
+		return d / 2;
+	}
+
+	private static JsonArray arr(double[] v) {
+		JsonArray a = new JsonArray();
+		for (double x : v) a.add(Math.round(x * 10000) / 10000.0);
+		return a;
+	}
+
+	private static int argmax(double[] v) {
+		int k = 0;
+		for (int i = 1; i < v.length; i++) if (v[i] > v[k]) k = i;
+		return k;
+	}
+
+	/**
+	 * 2.8.8: what the intent pick would have been drawn from with this Q row and with Q = 0 (Learner.choose: with
+	 * probability eps uniform, else uniform over the actions within 1e-4 of the best; with Q = 0 every action ties, so
+	 * uniform). TV = how much of the pick distribution Q moves; greedy = the pick is one of Q's best.
+	 */
+	private void intentPolicy(Opt o, int state, int chosen) {
+		if (lastSettings == null || styleKey == null) return;
+		float[] e = Learner.explain(lastSettings.style, state, lastSettings);
+		int n = Learner.ACTIONS;
+		double best = e[0];
+		for (int a = 1; a < n; a++) best = Math.max(best, e[a]);
+		int ties = 0;
+		boolean nonzero = false;
+		for (int a = 0; a < n; a++) {
+			if (e[a] >= best - 1e-4) ties++;
+			if (e[a] != 0F) nonzero = true;
+		}
+		double eps = e[n];
+		double[] pq = new double[n], p0 = new double[n], q = new double[n];
+		boolean greedy = false;
+		for (int a = 0; a < n; a++) {
+			q[a] = e[a];
+			boolean t = e[a] >= best - 1e-4;
+			pq[a] = eps / n + (t ? (1 - eps) / ties : 0);
+			p0[a] = 1.0 / n;
+			if (a == chosen && t) greedy = true;
+		}
+		double d = tv(pq, p0);
+		JsonObject j = new JsonObject();
+		j.add("q", arr(q));
+		j.addProperty("eps", Math.round(eps * 10000) / 10000.0);
+		j.add("pi_q", arr(pq));
+		j.add("pi_q0", arr(p0));
+		j.addProperty("tv_q_vs_q0", Math.round(d * 10000) / 10000.0);
+		j.addProperty("chosen_greedy", greedy);
+		j.addProperty("q_row_nonzero", nonzero);
+		o.policy = j;
+		for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) {
+			if (i == null) continue;
+			i.polI[0]++;
+			if (nonzero) i.polI[1]++;
+			i.polI[2] += d;
+			if (greedy) i.polI[3]++;
+		}
+	}
+
+	/**
+	 * 2.8.8: the footwork decision with Q and with Q = 0 over the allowed actions (MoveLearner.choose: masked softmax of
+	 * q / temp + lambda log prior). The learned-or-coded gate (share) does not depend on Q, so Q can change the pick
+	 * only when the gate passed: expected changed share = TV on gate-passed decisions, 0 otherwise.
+	 */
+	private void footPolicy(Opt o, int state, boolean[] allowed, int action, boolean fallback) {
+		if (lastSettings == null || styleKey == null) return;
+		boolean gate = action >= 0 || fallback;
+		double[][] x = MoveLearner.explain(lastSettings.style, state, lastSettings, allowed);
+		JsonObject j = new JsonObject();
+		j.addProperty("gate_passed", gate);
+		double d = 0;
+		boolean argDiff = false;
+		if (x != null) {
+			d = tv(x[2], x[3]);
+			argDiff = argmax(x[2]) != argmax(x[3]);
+			j.add("q", arr(x[0]));
+			j.add("prior_share", arr(x[1]));
+			j.add("pi_q", arr(x[2]));
+			j.add("pi_q0", arr(x[3]));
+			j.addProperty("tv_q_vs_q0", Math.round(d * 10000) / 10000.0);
+			j.addProperty("argmax_q", MoveLearner.NAMES[argmax(x[2])]);
+			j.addProperty("argmax_q0", MoveLearner.NAMES[argmax(x[3])]);
+		}
+		j.addProperty("chosen", action >= 0 ? MoveLearner.NAMES[action] : "coded");
+		o.policy = j;
+		for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) {
+			if (i == null) continue;
+			i.polF[0]++;
+			if (gate) {
+				i.polF[1]++;
+				i.polF[2] += d;
+				if (argDiff) i.polF[3]++;
+			}
+		}
 	}
 
 	/** A tick MoveLearner wrote its pick to the movement: before and after. */
@@ -779,6 +907,9 @@ public final class Instrument {
 			if (moveApplied) footExecuted = same(fz, postMoveF) && same(fx, postMoveS);
 			if (e == Exit.MELEE && !block) {
 				for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) if (i != null) i.noStage[meleeReason.ordinal()]++;
+			}
+			if (block) {
+				for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) if (i != null) i.stageByExit[e.ordinal()]++;
 			}
 			if (intentOpt != null) {
 				Opt io = intentOpt;
@@ -954,6 +1085,10 @@ public final class Instrument {
 		java.util.Arrays.fill(bandAbs, 0);
 		for (long[] r : rv) java.util.Arrays.fill(r, 0);
 		java.util.Arrays.fill(noStage, 0);
+		java.util.Arrays.fill(stageByExit, 0);
+		noLosHits.clear();
+		java.util.Arrays.fill(polI, 0);
+		java.util.Arrays.fill(polF, 0);
 	}
 
 	/** 2.6.6: nothing measured before a reset reaches the next experiment (intervals, flags, pending checks, target). */
@@ -1250,6 +1385,23 @@ public final class Instrument {
 		JsonObject ns = new JsonObject();
 		for (MR m : MR.values()) ns.addProperty(m.name().toLowerCase(Locale.ROOT), noStage[m.ordinal()]);
 		o.add("melee_no_intent_stage_by_reason", ns); // 2.8.6
+		JsonObject sbe = new JsonObject();
+		for (Exit x : Exit.values()) if (stageByExit[x.ordinal()] > 0) sbe.addProperty(x.name().toLowerCase(Locale.ROOT), stageByExit[x.ordinal()]);
+		o.add("intent_stage_by_exit", sbe); // 2.8.8
+		JsonObject nl = new JsonObject();
+		noLosHits.forEach(nl::addProperty);
+		o.add("nav_no_los_ray_hit", nl); // 2.8.8
+		JsonObject pol = new JsonObject();
+		pol.addProperty("intent_decisions", (long) polI[0]);
+		pol.addProperty("intent_q_row_nonzero", (long) polI[1]);
+		pol.addProperty("intent_mean_tv_q_vs_q0", polI[0] > 0 ? polI[2] / polI[0] : null);
+		pol.addProperty("intent_greedy_picks", (long) polI[3]);
+		pol.addProperty("footwork_decisions", (long) polF[0]);
+		pol.addProperty("footwork_gate_passed", (long) polF[1]);
+		pol.addProperty("footwork_mean_tv_q_vs_q0_gate_passed", polF[1] > 0 ? polF[2] / polF[1] : null);
+		pol.addProperty("footwork_expected_q_changed_share", polF[0] > 0 ? polF[2] / polF[0] : null);
+		pol.addProperty("footwork_argmax_differs_gate_passed", (long) polF[3]);
+		o.add("policy_influence", pol); // 2.8.8
 		JsonObject inv = new JsonObject();
 		inv.addProperty("mask_violations", mask());
 		inv.addProperty("unknown_exits", exits[Exit.UNKNOWN.ordinal()]);

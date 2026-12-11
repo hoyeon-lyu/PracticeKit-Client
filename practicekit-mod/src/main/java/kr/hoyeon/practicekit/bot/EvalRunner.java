@@ -88,6 +88,15 @@ public final class EvalRunner {
 		long wallStart, lastProgress, longestStall;
 		boolean stallLogged; // 2.8.7: the round's first 60 s stall written as an event
 		JsonObject stallFirst;
+		// 2.8.8: the three kinds of progress apart - either health, A's executed intent ticks, movement (either bot 0.5
+		// blocks from where it was, or their distance 0.5 different) - with the counters at the last health change and
+		// at the last combined progress, so a stall reports what happened during it only
+		long lastHp, lastExec, lastMove, longestHp, longestExec, longestMove;
+		boolean hpLogged, moveLogged;
+		JsonObject hpStallFirst, moveStallFirst;
+		Vec3 refA, refB;
+		double refDist;
+		long[][] nsAtHp = new long[2][], exAtHp = new long[2][], nsAtProg = new long[2][], exAtProg = new long[2][], nsAtMove = new long[2][], exAtMove = new long[2][];
 		float pa = -1, pb = -1;
 		long pe = -1;
 		Path file;
@@ -308,24 +317,60 @@ public final class EvalRunner {
 		Path events;
 	}
 
-	/** 2.8.7: where both bots are, whether their chunks tick, how long their brains have not run, and the stall so far. */
-	private static JsonObject stallState(Run r, long now) {
+	/**
+	 * 2.8.7/2.8.8: where both bots are, whether their chunks tick, how long their brains have not run; the time since
+	 * each kind of progress; and the melee reasons and exit paths counted since the given reference (2.8.8: the
+	 * stall's own ticks, not the whole round).
+	 */
+	private static JsonObject stallState(Run r, long now, long since, long[][] ns, long[][] ex) {
 		JsonObject o = new JsonObject();
 		o.addProperty("game_tick", now);
 		o.addProperty("round_tick", now - r.start);
-		o.addProperty("stall_ticks", now - r.lastProgress);
+		o.addProperty("stall_ticks", now - since);
+		o.addProperty("since_hp_change_ticks", now - r.lastHp);
+		o.addProperty("since_a_intent_executed_ticks", r.policy.equals("nolearn") ? null : now - r.lastExec);
+		o.addProperty("since_movement_ticks", now - r.lastMove);
 		int k = 0;
 		for (Mannequin m : new Mannequin[]{r.a, r.b}) {
-			String x = k++ == 0 ? "a" : "b";
+			int idx = k++;
+			String x = idx == 0 ? "a" : "b";
 			Instrument.Bot rec = record(m);
 			o.addProperty("pos_" + x, String.format(Locale.ROOT, "%.1f %.1f %.1f", m.getX(), m.getY(), m.getZ()));
 			o.addProperty("entity_ticking_" + x, r.level.isPositionEntityTicking(m.blockPosition()));
 			o.addProperty("ticks_since_brain_" + x, rec == null ? null : now - rec.lastTick);
 			o.addProperty("hp_" + x, h(m));
-			if (rec != null) o.add("no_stage_by_reason_" + x, delta(rec.ins.noStage, null, Instrument.MR.values()));
+			if (rec != null) {
+				o.add("no_stage_by_reason_" + x, delta(rec.ins.noStage, ns[idx], Instrument.MR.values()));
+				o.add("exits_" + x, delta(rec.ins.exits, ex[idx], Instrument.Exit.values()));
+				BotSettings bs = rec.ins.lastSettings;
+				if (bs != null) {
+					// 2.8.8: beyond followRange a bot without a Player Tracker gathers for one (Farming) instead of chasing
+					o.addProperty("follow_range_" + x, bs.followRange);
+					o.addProperty("has_tracker_" + x, Farming.hasTracker(bs.inventory, m));
+				}
+			}
 		}
 		o.addProperty("distance", r.a.distanceTo(r.b));
 		return o;
+	}
+
+	private static void snap(Run r, long[][] ns, long[][] ex) {
+		int k = 0;
+		for (Mannequin m : new Mannequin[]{r.a, r.b}) {
+			Instrument.Bot rec = record(m);
+			ns[k] = rec == null ? null : rec.ins.noStage.clone();
+			ex[k] = rec == null ? null : rec.ins.exits.clone();
+			k++;
+		}
+	}
+
+	private static void writeEvent(Run r, JsonObject ev) {
+		try {
+			Files.writeString(Path.of(r.file.toString().replace(".jsonl", "-events.jsonl")),
+				new GsonBuilder().serializeNulls().create().toJson(ev) + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE,
+				StandardOpenOption.APPEND);
+		} catch (IOException ignored) {
+		}
 	}
 
 	/** 2.8.6: the instrument record of a bot (null until its first tick). */
@@ -639,6 +684,17 @@ public final class EvalRunner {
 				r.stallFirst = null;
 				r.pa = r.pb = -1;
 				r.pe = -1;
+				r.lastHp = r.lastExec = r.lastMove = r.start;
+				r.longestHp = r.longestExec = r.longestMove = 0;
+				r.hpLogged = r.moveLogged = false;
+				r.hpStallFirst = r.moveStallFirst = null;
+				r.nsAtMove = new long[2][];
+				r.exAtMove = new long[2][];
+				r.refA = r.refB = null;
+				r.nsAtHp = new long[2][];
+				r.exAtHp = new long[2][];
+				r.nsAtProg = new long[2][];
+				r.exAtProg = new long[2][];
 				if (r.a == null || r.b == null) {
 					finish(r, "봇을 만들지 못함");
 				}
@@ -651,26 +707,61 @@ public final class EvalRunner {
 				float ha = h(r.a), hb = h(r.b);
 				long ea = executedIntentTicks(record(r.a));
 				long now = r.level.getGameTime();
-				if (r.pa < 0 || Math.abs(ha - r.pa) > 0.01F || Math.abs(hb - r.pb) > 0.01F || ea != r.pe) {
+				boolean hpCh = r.pa < 0 || Math.abs(ha - r.pa) > 0.01F || Math.abs(hb - r.pb) > 0.01F, exCh = ea != r.pe;
+				if (hpCh) {
+					r.lastHp = now;
+					snap(r, r.nsAtHp, r.exAtHp);
+				}
+				if (exCh) r.lastExec = now;
+				Vec3 pa = r.a.position(), pb = r.b.position();
+				double dist = pa.distanceTo(pb);
+				if (r.refA == null || pa.distanceTo(r.refA) >= 0.5 || pb.distanceTo(r.refB) >= 0.5 || Math.abs(dist - r.refDist) >= 0.5) {
+					r.refA = pa;
+					r.refB = pb;
+					r.refDist = dist;
+					r.lastMove = now;
+					snap(r, r.nsAtMove, r.exAtMove);
+				}
+				if (hpCh || exCh) {
 					r.pa = ha;
 					r.pb = hb;
 					r.pe = ea;
 					r.lastProgress = now;
+					snap(r, r.nsAtProg, r.exAtProg);
 				}
 				r.longestStall = Math.max(r.longestStall, now - r.lastProgress);
+				r.longestHp = Math.max(r.longestHp, now - r.lastHp);
+				r.longestExec = Math.max(r.longestExec, now - r.lastExec);
+				r.longestMove = Math.max(r.longestMove, now - r.lastMove);
 				if (!r.stallLogged && now - r.lastProgress >= 1200) {
 					r.stallLogged = true;
-					r.stallFirst = stallState(r, now);
+					r.stallFirst = stallState(r, now, r.lastProgress, r.nsAtProg, r.exAtProg);
 					JsonObject ev = r.stallFirst.deepCopy();
 					ev.addProperty("event", "stall_60s");
 					ev.addProperty("run", r.id);
 					ev.addProperty("round", r.round + 1);
-					try {
-						Files.writeString(Path.of(r.file.toString().replace(".jsonl", "-events.jsonl")),
-							new GsonBuilder().serializeNulls().create().toJson(ev) + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE,
-							StandardOpenOption.APPEND);
-					} catch (IOException ignored) {
-					}
+					writeEvent(r, ev);
+				}
+				// 2.8.8: the policy-free stall: neither health changed for 60 s
+				if (!r.hpLogged && now - r.lastHp >= 1200) {
+					r.hpLogged = true;
+					r.hpStallFirst = stallState(r, now, r.lastHp, r.nsAtHp, r.exAtHp);
+					JsonObject ev = r.hpStallFirst.deepCopy();
+					ev.addProperty("event", "no_hp_change_60s");
+					ev.addProperty("run", r.id);
+					ev.addProperty("round", r.round + 1);
+					writeEvent(r, ev);
+				}
+				// 2.8.8: neither bot moved (0.5 blocks) and their distance stayed for 60 s - health may still change
+				// (regeneration), so this is told apart from the health stall
+				if (!r.moveLogged && now - r.lastMove >= 1200) {
+					r.moveLogged = true;
+					r.moveStallFirst = stallState(r, now, r.lastMove, r.nsAtMove, r.exAtMove);
+					JsonObject ev = r.moveStallFirst.deepCopy();
+					ev.addProperty("event", "no_movement_60s");
+					ev.addProperty("run", r.id);
+					ev.addProperty("round", r.round + 1);
+					writeEvent(r, ev);
 				}
 			}
 			if (!aDown && !bDown && len < r.timeoutTicks) return;
@@ -701,6 +792,14 @@ public final class EvalRunner {
 		o.addProperty("longest_no_progress_ticks", r.longestStall);
 		o.addProperty("stalled_60s", r.longestStall >= 1200);
 		if (r.stallFirst != null) o.add("stall_first", r.stallFirst); // 2.8.7
+		// 2.8.8: the kinds of no progress apart
+		o.addProperty("longest_no_hp_change_ticks", r.longestHp);
+		o.addProperty("longest_no_a_intent_executed_ticks", r.policy.equals("nolearn") ? null : r.longestExec);
+		o.addProperty("longest_no_movement_ticks", r.longestMove);
+		o.addProperty("no_hp_change_60s", r.longestHp >= 1200);
+		o.addProperty("no_movement_60s", r.longestMove >= 1200);
+		if (r.hpStallFirst != null) o.add("no_hp_change_first", r.hpStallFirst);
+		if (r.moveStallFirst != null) o.add("no_movement_first", r.moveStallFirst);
 		o.addProperty("kit", r.kit);
 		o.addProperty("policy", r.policy);
 		o.addProperty("reference", "nolearn");
@@ -746,6 +845,20 @@ public final class EvalRunner {
 			}
 			o.add("resume_check_by_gap", rvj);
 			o.add("a_melee_no_intent_stage_by_reason", delta(rec.ins.noStage, null, Instrument.MR.values()));
+			// 2.8.8: how far A's Q moved its picks from the Q = 0 picks this round (behaviour unchanged)
+			JsonObject pol = new JsonObject();
+			pol.addProperty("intent_decisions", (long) rec.ins.polI[0]);
+			pol.addProperty("intent_q_row_nonzero", (long) rec.ins.polI[1]);
+			pol.addProperty("intent_tv_sum", rec.ins.polI[2]);
+			pol.addProperty("intent_greedy_picks", (long) rec.ins.polI[3]);
+			pol.addProperty("footwork_decisions", (long) rec.ins.polF[0]);
+			pol.addProperty("footwork_gate_passed", (long) rec.ins.polF[1]);
+			pol.addProperty("footwork_tv_sum_gate_passed", rec.ins.polF[2]);
+			pol.addProperty("footwork_argmax_differs_gate_passed", (long) rec.ins.polF[3]);
+			o.add("a_policy_influence", pol);
+			JsonObject nl = new JsonObject();
+			rec.ins.noLosHits.forEach(nl::addProperty);
+			o.add("a_nav_no_los_ray_hit", nl);
 			o.addProperty("footwork_decisions", fd);
 			o.addProperty("footwork_coded", fc);
 			r.footDecisions += fd;

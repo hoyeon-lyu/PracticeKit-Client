@@ -556,6 +556,21 @@ public final class BotBrain {
 	}
 
 	/** True when nothing solid lies between the bot's eyes and the point. */
+	/** 2.8.8, measurement only: what stops the eye-to-eye ray when the target is not seen (the block's id, or why not). */
+	static String noLosBlock(Mannequin self, Entity t) {
+		try {
+			var hit = self.level().clip(new net.minecraft.world.level.ClipContext(self.getEyePosition(), t.getEyePosition(),
+				net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
+			if (hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return "eye_ray_clear";
+			var bh = (net.minecraft.world.phys.BlockHitResult) hit;
+			var id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(self.level().getBlockState(bh.getBlockPos()).getBlock()).getPath();
+			boolean inside = bh.isInside() || bh.getBlockPos().equals(BlockPos.containing(self.getEyePosition()));
+			return inside ? "eye_inside:" + id : id;
+		} catch (RuntimeException e) {
+			return "error";
+		}
+	}
+
 	private static boolean clear(Mannequin self, Vec3 point) {
 		var hit = self.level().clip(new net.minecraft.world.level.ClipContext(self.getEyePosition(), point,
 			net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, self));
@@ -805,6 +820,7 @@ public final class BotBrain {
 		if (move) {
 			boolean useNav = !los || dist > 7 || (Math.abs(t.getY() - self.getY()) > 1.5 && dist > 3);
 			if (useNav) ins.meleeReason(!los ? Instrument.MR.NAV_NO_LOS : dist > 7 ? Instrument.MR.NAV_FAR : Instrument.MR.NAV_HEIGHT);
+			if (useNav && !los) ins.noLosHit(noLosBlock(self, t)); // 2.8.8 measurement only
 			boolean wantSprint = s.sprint && dist > 2.0 && !sprintResetPending && sTap <= 0;
 			if (useNav) {
 				walker.tick(level, self, t.position(), Math.max(1.0, s.reach - 0.8), wantSprint, false, false, ItemStack.EMPTY, turner(self, s));

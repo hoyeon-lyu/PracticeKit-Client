@@ -176,6 +176,37 @@ public final class MoveLearner {
 	 * Picks the footwork for this state among the allowed options: softmax over value + log human prior, the
 	 * forbidden options left out and the rest renormalized; lower levels pick looser. -1 when nothing is allowed.
 	 */
+	/**
+	 * 2.8.8, measurement only (no RNG drawn, nothing changed): for one footwork decision, {q, the smoothed human prior
+	 * share, pi with Q (what choose() draws from), pi with Q = 0 (the same prior and temperature)}; pi entries of
+	 * actions the mask forbids are 0. Null when nothing is allowed.
+	 */
+	static synchronized double[][] explain(String style, int state, BotSettings s, boolean[] allowed) {
+		float[][] qt = Q.get(NS + style), pt = PRIOR.get(NS + style);
+		float[] qq = qt == null ? new float[ACTIONS] : qt[state], pr = pt == null ? new float[ACTIONS] : pt[state];
+		float total = 0;
+		for (float v : pr) total += v;
+		float temp = 0.35F + 0.9F * (1F - BotSettings.skill(s.power()));
+		float lambda = priorWeight(style);
+		double[] q = new double[ACTIONS], p = new double[ACTIONS], wq = new double[ACTIONS], w0 = new double[ACTIONS];
+		double sq = 0, s0 = 0;
+		for (int a = 0; a < ACTIONS; a++) {
+			q[a] = qq[a];
+			p[a] = (pr[a] + 1.0) / (total + ACTIONS);
+			if (!allowed[a]) continue;
+			wq[a] = Math.exp(qq[a] / temp + lambda * Math.log(p[a]));
+			w0[a] = Math.exp(lambda * Math.log(p[a]));
+			sq += wq[a];
+			s0 += w0[a];
+		}
+		if (sq <= 0 || s0 <= 0) return null;
+		for (int a = 0; a < ACTIONS; a++) {
+			wq[a] /= sq;
+			w0[a] /= s0;
+		}
+		return new double[][]{q, p, wq, w0};
+	}
+
 	static synchronized int choose(String style, int state, BotSettings s, boolean[] allowed, SplittableRandom rng) {
 		float[][] qt = Q.get(NS + style), pt = PRIOR.get(NS + style);
 		float[] qq = qt == null ? new float[ACTIONS] : qt[state], pr = pt == null ? new float[ACTIONS] : pt[state];
