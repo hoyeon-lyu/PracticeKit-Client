@@ -742,6 +742,16 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         // Memory
         m_settings->registerSetting({ "MinMemAlloc", "MinMemoryAlloc" }, 512);
         m_settings->registerSetting({ "MaxMemAlloc", "MaxMemoryAlloc" }, SysInfo::defaultMaxJvmMem());
+        // PracticeKit Client: the setup wizard saved Prism's old automatic maximum (4096 MiB on machines with 6 GB of RAM or
+        // more), and a saved value outlives the smaller default 2.5.1 brought in - on an 8 GB Mac the game then grows to
+        // 4+ GB and the system swaps. Once, swap exactly that old value for today's default; a value the player sets
+        // afterwards (4096 included) stays.
+        m_settings->registerSetting("PracticeKitMemMigrated", false);
+        if (!m_settings->get("PracticeKitMemMigrated").toBool()) {
+            if (m_settings->get("MaxMemAlloc").toInt() == 4096 && SysInfo::defaultMaxJvmMem() < 4096)
+                m_settings->set("MaxMemAlloc", SysInfo::defaultMaxJvmMem());
+            m_settings->set("PracticeKitMemMigrated", true);
+        }
         m_settings->registerSetting("LowMemWarning", true);
 
         // Java Settings
