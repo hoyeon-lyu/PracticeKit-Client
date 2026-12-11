@@ -335,6 +335,7 @@ final class MaceTactic implements Tactic {
 				Vec3 at = pearl.position();
 				pearl.discard();
 				pearl = null;
+				b.ins.teleported("mace_pearl_catch"); // 2.8.9 measurement only
 				self.teleportTo(at.x, at.y, at.z);
 				self.resetFallDistance();
 				level.playSound(null, at.x, at.y, at.z, SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);

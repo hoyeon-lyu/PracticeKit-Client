@@ -284,6 +284,7 @@ final class Mobility {
 				double z = self.getZ() + (self.getRandom().nextDouble() - 0.5) * 16;
 				Vec3 from = self.position();
 				if (Compat.randomTeleport(self, x, y, z)) {
+					b.ins.teleported("chorus_fruit"); // 2.8.9 measurement only
 					BotInventory.remove(s.inventory, Items.CHORUS_FRUIT, 1);
 					level.playSound(null, from.x, from.y, from.z, SoundEvents.CHORUS_FRUIT_TELEPORT, SoundSource.PLAYERS, 1F, 1F);
 					webEscapeCooldown = 10;

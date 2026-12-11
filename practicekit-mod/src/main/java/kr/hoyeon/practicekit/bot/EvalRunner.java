@@ -92,6 +92,7 @@ public final class EvalRunner {
 		// blocks from where it was, or their distance 0.5 different) - with the counters at the last health change and
 		// at the last combined progress, so a stall reports what happened during it only
 		long lastHp, lastExec, lastMove, longestHp, longestExec, longestMove;
+		long farTicks, farRun, longestFar; // 2.8.9: ticks with the bots more than 32 blocks apart
 		boolean hpLogged, moveLogged;
 		JsonObject hpStallFirst, moveStallFirst;
 		Vec3 refA, refB;
@@ -120,7 +121,11 @@ public final class EvalRunner {
 				.then(Commands.literal("zero-of").then(Commands.argument("file", StringArgumentType.greedyString())
 					.executes(ctx -> model(ctx, "zero-of", StringArgumentType.getString(ctx, "file")))))
 				.then(Commands.literal("zero-q-of").then(Commands.argument("file", StringArgumentType.greedyString())
-					.executes(ctx -> model(ctx, "zero-q-of", StringArgumentType.getString(ctx, "file"))))))
+					.executes(ctx -> model(ctx, "zero-q-of", StringArgumentType.getString(ctx, "file")))))
+				.then(Commands.literal("zero-q-intent-of").then(Commands.argument("file", StringArgumentType.greedyString())
+					.executes(ctx -> model(ctx, "zero-q-intent-of", StringArgumentType.getString(ctx, "file")))))
+				.then(Commands.literal("zero-q-foot-of").then(Commands.argument("file", StringArgumentType.greedyString())
+					.executes(ctx -> model(ctx, "zero-q-foot-of", StringArgumentType.getString(ctx, "file"))))))
 			.then(Commands.literal("run").then(Commands.argument("kit", StringArgumentType.word())
 				.then(Commands.argument("rounds", IntegerArgumentType.integer(1, 1000))
 					.then(Commands.argument("policy", StringArgumentType.word())
@@ -186,6 +191,8 @@ public final class EvalRunner {
 				Learner.evalLoad(Files.readAllLines(f, StandardCharsets.UTF_8), "snapshot " + file);
 				if (what.equals("zero-of")) Learner.evalZero("zero-of " + file);
 				if (what.equals("zero-q-of")) Learner.evalZeroQ("zero-q-of " + file);
+				if (what.equals("zero-q-intent-of")) Learner.evalZeroIntentQ("zero-q-intent-of " + file);
+				if (what.equals("zero-q-foot-of")) Learner.evalZeroFootQ("zero-q-foot-of " + file);
 			} catch (IOException | RuntimeException e) {
 				ctx.getSource().sendFailure(Component.literal("스냅샷을 읽지 못했습니다: " + e.getMessage()));
 				return 0;
@@ -257,6 +264,10 @@ public final class EvalRunner {
 		bot.setYBodyRot(yaw);
 		BotSettings settings = BotSettings.forLevel(lv);
 		Kits.apply(level, bot, settings, kit);
+		// 2.8.9: experiment bots (eval A and B, every trainer bot) start with a Player Tracker, so a target beyond
+		// followRange is chased, not gathered for (Farming). Checked: a full backpack would drop it.
+		if (!Farming.hasTracker(settings.inventory, bot)) BotInventory.add(settings.inventory, new net.minecraft.world.item.ItemStack(kr.hoyeon.practicekit.item.ModItems.PLAYER_TRACKER));
+		bot.addTag(Farming.hasTracker(settings.inventory, bot) ? TRACKER_OK : TRACKER_MISSING);
 		settings.learn = learn;
 		settings.targetMode = opponent; // 2.8.5: the other bot of this round by its name, nobody else
 		bot.addTag(tag);
@@ -265,6 +276,12 @@ public final class EvalRunner {
 		bot.setCustomName(Component.literal(name + " [" + label + "]"));
 		bot.setCustomNameVisible(true);
 		return level.addFreshEntity(bot) ? bot : null;
+	}
+
+	static final String TRACKER_OK = "practicekit.tracker_preloaded", TRACKER_MISSING = "practicekit.tracker_missing";
+
+	private static Boolean trackerPreloaded(Mannequin m) {
+		return m == null ? null : m.entityTags().contains(TRACKER_OK);
 	}
 
 	private static void clearBots(Run r) {
@@ -313,6 +330,7 @@ public final class EvalRunner {
 		long[][] progressExec;
 		long[][][] noStageAt, exitsAt;
 		int[] stalemates, outOfRange;
+		int trackerOk, trackerMissing; // 2.8.9
 		long[] stalemateTicks;
 		Path events;
 	}
@@ -467,6 +485,12 @@ public final class EvalRunner {
 		for (int i = 0; i < t.pairs; i++) platform(t, i);
 		Instrument.resetAll(t.tag + "-seg1", InstrumentCommands.modelHash());
 		trainer = t;
+		JsonObject start = new JsonObject();
+		start.addProperty("event", "trainer_start");
+		start.addProperty("kit", t.kit);
+		start.addProperty("pairs", t.pairs);
+		start.addProperty("tracker_preloaded", true); // 2.8.9: every trainer bot is given a Player Tracker at spawn
+		trainEvent(t, start);
 		return say(ctx, "주의: 학습 실행은 플랫폼 자리의 블록을 바꾸고 되돌리지 않습니다. 건축물이 없는 실험 전용 월드에서만 쓰세요.\n학습 시작: " + kit + " " + t.pairs + "쌍, " + IntegerArgumentType.getInteger(ctx, "minutes") + "분(게임 시간), 체크포인트 "
 			+ IntegerArgumentType.getInteger(ctx, "checkpoint") + "분, 태그 " + t.tag + ", 모델 " + InstrumentCommands.modelHash().substring(0, 12));
 	}
@@ -602,6 +626,17 @@ public final class EvalRunner {
 			Vec3 c = pairCenter(t, i);
 			t.bots[i][0] = spawnBot(t.level, t.kit, 900, na, nb, true, c.add(3, 0, 0), 90F, "train " + (char) ('A' + i), TRAIN_TAG);
 			t.bots[i][1] = spawnBot(t.level, t.kit, 900, nb, na, true, c.add(-3, 0, 0), -90F, "train " + (char) ('A' + i), TRAIN_TAG);
+			for (Mannequin m : t.bots[i]) {
+				if (m == null) continue;
+				if (Boolean.TRUE.equals(trackerPreloaded(m))) t.trackerOk++;
+				else {
+					t.trackerMissing++;
+					JsonObject ev = new JsonObject();
+					ev.addProperty("event", "tracker_missing");
+					ev.addProperty("bot", m.getStringUUID());
+					trainEvent(t, ev);
+				}
+			}
 			t.progressTick[i] = now;
 			t.progressHp[i][0] = t.progressHp[i][1] = -1F;
 			t.wait[i] = 0;
@@ -640,7 +675,14 @@ public final class EvalRunner {
 	private static void trainerEnd(Trainer t, String why) {
 		trainer = null;
 		for (Mannequin[] p : t.bots) for (Mannequin m : p) if (m != null && !m.isRemoved()) m.discard();
-		StringBuilder b = new StringBuilder("학습 " + why + ": " + t.kit + " " + t.pairs + "쌍, 쌍별 소환 횟수");
+		StringBuilder b = new StringBuilder("학습 " + why + ": " + t.kit + " " + t.pairs + "쌍, 추적기 지급 " + t.trackerOk + "봇 (실패 "
+			+ t.trackerMissing + "), 쌍별 소환 횟수");
+		JsonObject end = new JsonObject();
+		end.addProperty("event", "trainer_end");
+		end.addProperty("why", why);
+		end.addProperty("tracker_preloaded", t.trackerOk);
+		end.addProperty("tracker_missing", t.trackerMissing);
+		trainEvent(t, end);
 		for (int i = 0; i < t.pairs; i++) b.append(' ').append((char) ('A' + i)).append('=').append(t.spawned[i]).append(" (떨어져서 교체 ")
 			.append(t.separated[i]).append(", 교착 교체 ").append(t.stalemates[i]).append(", 범위 이탈 교체 ").append(t.outOfRange[i]).append(')');
 		t.server.getPlayerList().broadcastSystemMessage(Component.literal(b.toString()), false);
@@ -686,6 +728,7 @@ public final class EvalRunner {
 				r.pe = -1;
 				r.lastHp = r.lastExec = r.lastMove = r.start;
 				r.longestHp = r.longestExec = r.longestMove = 0;
+				r.farTicks = r.farRun = r.longestFar = 0;
 				r.hpLogged = r.moveLogged = false;
 				r.hpStallFirst = r.moveStallFirst = null;
 				r.nsAtMove = new long[2][];
@@ -715,6 +758,10 @@ public final class EvalRunner {
 				if (exCh) r.lastExec = now;
 				Vec3 pa = r.a.position(), pb = r.b.position();
 				double dist = pa.distanceTo(pb);
+				if (dist > 32) {
+					r.farTicks++;
+					r.longestFar = Math.max(r.longestFar, ++r.farRun);
+				} else r.farRun = 0;
 				if (r.refA == null || pa.distanceTo(r.refA) >= 0.5 || pb.distanceTo(r.refB) >= 0.5 || Math.abs(dist - r.refDist) >= 0.5) {
 					r.refA = pa;
 					r.refB = pb;
@@ -808,6 +855,20 @@ public final class EvalRunner {
 		o.addProperty("model_source", r.source);
 		o.addProperty("learning_frozen", Learner.frozen);
 		o.addProperty("a_side", r.round % 2 == 1 ? "east" : "west");
+		// 2.8.9: tracker at spawn, ticks apart beyond 32 blocks, chase and gathering ticks, teleports and stays in blocks
+		o.addProperty("tracker_preloaded_a", trackerPreloaded(r.a));
+		o.addProperty("tracker_preloaded_b", trackerPreloaded(r.b));
+		o.addProperty("ticks_beyond_32", r.farTicks);
+		o.addProperty("longest_beyond_32_ticks", r.longestFar);
+		int side = 0;
+		for (Mannequin m : new Mannequin[]{r.a, r.b}) {
+			String x = side++ == 0 ? "a" : "b";
+			Instrument.Bot rec = record(m);
+			if (rec == null) continue;
+			o.addProperty("chase_ticks_" + x, rec.ins.exits[Instrument.Exit.CHASE.ordinal()]);
+			o.addProperty("farming_ticks_" + x, rec.ins.c[Instrument.C.CHASE_FARMING_TICKS.ordinal()]);
+			o.add("body_" + x, rec.ins.bodyJson());
+		}
 		o.addProperty("winner", winner);
 		o.addProperty("timeout", !aDown && !bDown);
 		o.addProperty("length_ticks", len);

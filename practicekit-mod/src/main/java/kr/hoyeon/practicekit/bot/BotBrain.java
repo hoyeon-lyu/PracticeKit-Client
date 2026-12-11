@@ -664,6 +664,7 @@ public final class BotBrain {
 	private void chase(ServerLevel level, Mannequin self, BotSettings s) {
 		stopUsing(self);
 		if (!Farming.hasTracker(s.inventory, self)) {
+			ins.add(Instrument.C.CHASE_FARMING_TICKS); // 2.8.9 measurement only
 			farming.tick(level, self, s, walker, turner(self, s));
 			return;
 		}
@@ -2727,6 +2728,7 @@ public final class BotBrain {
 				Vec3 at = climbPearl.position();
 				climbPearl.discard();
 				climbPearl = null;
+				ins.teleported("climb_pearl_catch"); // 2.8.9 measurement only
 				self.teleportTo(at.x, at.y, at.z);
 				self.resetFallDistance();
 				level.playSound(null, at.x, at.y, at.z, SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);

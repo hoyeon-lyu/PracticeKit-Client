@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import net.minecraft.core.BlockPos;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -91,7 +92,7 @@ import java.util.UUID;
  * </ul>
  */
 public final class Instrument {
-	public static final String DEFINITIONS = "2.8.8";
+	public static final String DEFINITIONS = "2.8.9";
 
 	public enum Exit {
 		BREAKOUT, NOT_SERVER, DISABLED, LANDING, EATING, HAZARDS, BLASTS, DODGE_CREEPER, DODGE_TNT, RETALIATE, LIQUIDS,
@@ -119,7 +120,9 @@ public final class Instrument {
 		WATCH_LABEL_CLOSE, WATCH_LABEL_HOLD_EDGE, WATCH_LABEL_OPEN, WATCH_SAMPLES_ADDED,
 		WATCH_SWAP_TICKS, WATCH_SWAP_SAMPLES_EXCLUDED, WATCH_READY_CHANGED_SWAP, WATCH_READY_CHANGED_OTHER, WATCH_WINDOWS_RECORDED,
 		REWARD_INTERVALS, REWARD_INTERVALS_NO_BASELINE, REWARD_INTERVALS_TARGET_CHANGED, INTERVALS_UNMEASURED_AT_REMOVAL,
-		TOTEM_POPS_SELF, TOTEM_POPS_TARGET, TARGET_DEATHS, SELF_DEATHS
+		TOTEM_POPS_SELF, TOTEM_POPS_TARGET, TARGET_DEATHS, SELF_DEATHS,
+		// 2.8.9: chase ticks spent gathering for a Player Tracker (Farming) instead of walking to the target
+		CHASE_FARMING_TICKS
 	}
 
 	/**
@@ -176,6 +179,124 @@ public final class Instrument {
 	 */
 	final double[] polI = new double[4], polF = new double[5];
 	BotSettings lastSettings;
+
+	// 2.8.9, measurement only: teleports (kind -> where they landed: clear, or into a block) and ticks spent with the
+	// body inside a collision block (by block, by exit path; how each such stay began and how long it lasted)
+	final java.util.Map<String, Long> teleports = new java.util.TreeMap<>(), inBlockByBlock = new java.util.TreeMap<>(),
+		inBlockEntries = new java.util.TreeMap<>(), inBlockStays = new java.util.TreeMap<>();
+	final long[] inBlockByExit = new long[Exit.values().length];
+	long inBlockTicks, inWallTicks;
+	/** 2.8.9: the first entries into a block of this bot (up to 12): where, from what, how fast, on which path. */
+	final List<JsonObject> inBlockCases = new ArrayList<>();
+	private String pendingTeleport, lastTeleport;
+	private long lastTeleportTick = Long.MIN_VALUE / 2, stayStart = -1;
+	private net.minecraft.world.phys.Vec3 prevPos, prevVel, prevEntryPos;
+
+	/** A teleport the bot makes itself this tick (pearl catch, chorus fruit...); vanilla pearl landings are found by the jump. */
+	/** 2.8.9: teleports and stays inside blocks, as recorded by body(). A stay still going is not in in_block_stays. */
+	JsonObject bodyJson() {
+		JsonObject o = new JsonObject();
+		JsonObject t = new JsonObject();
+		teleports.forEach(t::addProperty);
+		o.add("teleports", t);
+		o.addProperty("in_block_ticks", inBlockTicks);
+		o.addProperty("in_wall_ticks", inWallTicks); // the eye inside a block (vanilla isInWall: suffocation, BotBrain.hazards breakout)
+		JsonObject b = new JsonObject();
+		inBlockByBlock.forEach(b::addProperty);
+		o.add("in_block_by_block", b);
+		JsonObject x = new JsonObject();
+		for (Exit e : Exit.values()) if (inBlockByExit[e.ordinal()] > 0) x.addProperty(e.name().toLowerCase(Locale.ROOT), inBlockByExit[e.ordinal()]);
+		o.add("in_block_by_exit", x);
+		JsonObject en = new JsonObject();
+		inBlockEntries.forEach(en::addProperty);
+		o.add("in_block_entries", en);
+		JsonObject sl = new JsonObject();
+		inBlockStays.forEach(sl::addProperty);
+		o.add("in_block_stays_ended", sl);
+		o.addProperty("in_block_now", stayStart >= 0);
+		JsonArray cs = new JsonArray();
+		for (JsonObject c : inBlockCases) cs.add(c);
+		o.add("in_block_cases", cs);
+		return o;
+	}
+
+	void teleported(String kind) {
+		pendingTeleport = kind;
+	}
+
+	private static void inc(java.util.Map<String, Long> m, String k) {
+		m.merge(k, 1L, Long::sum);
+	}
+
+	/** The block whose collision shape the bot's body is inside, or null; with where it is: "/above" (over the eye), "/below" (under the feet) or "/side". */
+	static String insideBlock(Mannequin self) {
+		var level = self.level();
+		net.minecraft.world.phys.AABB box = self.getBoundingBox().deflate(0.01);
+		for (BlockPos p : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
+			var st = level.getBlockState(p);
+			var shape = st.getCollisionShape(level, p);
+			if (shape.isEmpty()) continue;
+			for (net.minecraft.world.phys.AABB b : shape.toAabbs()) {
+				net.minecraft.world.phys.AABB m = b.move(p);
+				if (m.intersects(box)) {
+					String where = m.minY >= self.getEyeY() ? "/above" : m.maxY <= self.getY() + 0.2 ? "/below" : "/side";
+					return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath() + where;
+				}
+			}
+		}
+		return null;
+	}
+
+	private void body(Mannequin self, Exit e, long now) {
+		net.minecraft.world.phys.Vec3 pos = self.position();
+		String in = insideBlock(self);
+		String kind = pendingTeleport;
+		// a move the motion does not explain (vanilla pearl landings and other teleports the bot did not flag)
+		if (kind == null && prevPos != null && prevVel != null && pos.subtract(prevPos).subtract(prevVel).length() > 1.0) kind = "unflagged_jump";
+		if (kind != null) {
+			for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) if (i != null) inc(i.teleports, kind + (in == null ? ":clear" : ":into_" + in));
+			lastTeleport = kind;
+			lastTeleportTick = now;
+		}
+		pendingTeleport = null;
+		prevEntryPos = prevPos;
+		prevPos = pos;
+		prevVel = self.getDeltaMovement();
+		if (in != null) {
+			for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) {
+				if (i == null) continue;
+				i.inBlockTicks++;
+				i.inBlockByExit[e.ordinal()]++;
+				inc(i.inBlockByBlock, in);
+				if (self.isInWall()) i.inWallTicks++;
+				if (stayStart < 0) inc(i.inBlockEntries, (now - lastTeleportTick <= 3 ? "after_" + lastTeleport : "no_teleport") + ">" + in);
+			}
+			if (stayStart < 0) {
+				stayStart = now;
+				if (inBlockCases.size() < 12) {
+					JsonObject c = new JsonObject();
+					c.addProperty("tick", now);
+					c.addProperty("block", in);
+					c.addProperty("pos", String.format(Locale.ROOT, "%.2f %.2f %.2f", pos.x, pos.y, pos.z));
+					c.addProperty("prev_pos", prevEntryPos == null ? null : String.format(Locale.ROOT, "%.2f %.2f %.2f", prevEntryPos.x, prevEntryPos.y, prevEntryPos.z));
+					net.minecraft.world.phys.Vec3 v = self.getDeltaMovement();
+					c.addProperty("velocity", String.format(Locale.ROOT, "%.2f %.2f %.2f", v.x, v.y, v.z));
+					c.addProperty("last_teleport", lastTeleport);
+					c.addProperty("ticks_since_teleport", lastTeleport == null ? null : now - lastTeleportTick);
+					c.addProperty("exit", e.name().toLowerCase(Locale.ROOT));
+					c.addProperty("eye_in_block", self.isInWall());
+					c.addProperty("on_ground", self.onGround());
+					c.addProperty("fall_flying", self.isFallFlying());
+					inBlockCases.add(c);
+				}
+			}
+		} else if (stayStart >= 0) {
+			long len = now - stayStart;
+			String band = len <= 5 ? "1-5" : len <= 20 ? "6-20" : len <= 100 ? "21-100" : len <= 600 ? "101-600" : "601+";
+			for (Instrument i : new Instrument[]{this, kitAgg, styleAgg}) if (i != null) inc(i.inBlockStays, band);
+			stayStart = -1;
+		}
+	}
 	/** 2.8.8: on NAV_NO_LOS ticks, what the eye-to-eye ray hit first (block id; "eye_inside:" when it starts in it). */
 	final java.util.Map<String, Long> noLosHits = new java.util.TreeMap<>();
 
@@ -889,6 +1010,10 @@ public final class Instrument {
 		try {
 			Exit e = exit == null ? Exit.UNKNOWN : exit;
 			exits[e.ordinal()]++;
+			try {
+				body(selfEntity, e, gameTime);
+			} catch (RuntimeException ignored) {
+			}
 			if (kitAgg != null) kitAgg.exits[e.ordinal()]++;
 			if (styleAgg != null) styleAgg.exits[e.ordinal()]++;
 			float fz = selfEntity.zza, fx = selfEntity.xxa, yaw = selfEntity.getYRot();
@@ -1087,6 +1212,13 @@ public final class Instrument {
 		java.util.Arrays.fill(noStage, 0);
 		java.util.Arrays.fill(stageByExit, 0);
 		noLosHits.clear();
+		teleports.clear();
+		inBlockByBlock.clear();
+		inBlockEntries.clear();
+		inBlockStays.clear();
+		java.util.Arrays.fill(inBlockByExit, 0);
+		inBlockTicks = inWallTicks = 0;
+		inBlockCases.clear();
 		java.util.Arrays.fill(polI, 0);
 		java.util.Arrays.fill(polF, 0);
 	}
@@ -1391,6 +1523,7 @@ public final class Instrument {
 		JsonObject nl = new JsonObject();
 		noLosHits.forEach(nl::addProperty);
 		o.add("nav_no_los_ray_hit", nl); // 2.8.8
+		o.add("body", bodyJson()); // 2.8.9
 		JsonObject pol = new JsonObject();
 		pol.addProperty("intent_decisions", (long) polI[0]);
 		pol.addProperty("intent_q_row_nonzero", (long) polI[1]);

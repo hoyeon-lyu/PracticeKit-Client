@@ -235,6 +235,20 @@ public final class Learner {
 		MoveLearner.evalZeroQ();
 	}
 
+	/** 2.8.9: intent Q only set to 0 (footwork Q, counts, prior and rhythm stay) - the intent layer's own effect. */
+	static synchronized void evalZeroIntentQ(String source) {
+		evalModel = true;
+		evalSource = source;
+		TABLES.clear();
+	}
+
+	/** 2.8.9: footwork Q only set to 0 (intent Q, counts, prior and rhythm stay) - the footwork layer's own effect. */
+	static synchronized void evalZeroFootQ(String source) {
+		evalModel = true;
+		evalSource = source;
+		MoveLearner.evalZeroQ();
+	}
+
 	/** Back to the world's own files. */
 	static synchronized void evalRestore(MinecraftServer server) {
 		evalModel = false;
