@@ -119,7 +119,7 @@ public final class Recorder {
 			}
 		}
 		if (p.busy()) return;
-		if (restart && mc.gui.screen() instanceof RecorderScreen) return; // after the settings screen closes
+		if (restart && Mc.screen() instanceof RecorderScreen) return; // after the settings screen closes
 		if (restart || !replay && !wantRecord || replay != p.replay) {
 			restart = false;
 			end();
@@ -151,7 +151,7 @@ public final class Recorder {
 	/** Render thread. */
 	private static void open(RecConfig c, Probe.Result tools, MicCapture mic, Path dir, boolean replay) {
 		try {
-			RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+			RenderTarget main = Mc.mainTarget();
 			Plan plan = Plan.make(c, tools, main.width, main.height);
 			Pipeline p = Pipeline.open(c, plan, mic, dir, replay);
 			pipe = p;
@@ -217,7 +217,7 @@ public final class Recorder {
 
 	/** A menu, the inventory or another screen is open (chat doesn't count: it is part of the HUD). */
 	private static boolean menuOpen() {
-		var s = Minecraft.getInstance().gui.screen();
+		var s = Mc.screen();
 		return s != null && !(s instanceof net.minecraft.client.gui.screens.ChatScreen);
 	}
 
@@ -341,7 +341,7 @@ public final class Recorder {
 	static void msg(Component c) {
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
-			if (mc.player != null) mc.player.sendSystemMessage(c);
+			if (mc.player != null) Mc.chat(c);
 			else Log.LOG.info("Screen Recorder: {}", c.getString());
 		});
 	}

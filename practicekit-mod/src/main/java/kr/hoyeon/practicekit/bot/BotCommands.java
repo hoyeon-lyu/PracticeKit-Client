@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.bot;
 
+import kr.hoyeon.practicekit.compat.Compat;
 import kr.hoyeon.practicekit.PracticeKit;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -8,14 +9,17 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntitySpawnReason;
+//#if MC >= 26.2
 import net.minecraft.world.entity.EntityTypes;
+//#else
+//$$ import net.minecraft.world.entity.EntityType;
+//#endif
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.level.entity.EntityTypeTest;
 import net.minecraft.world.phys.Vec3;
@@ -41,7 +45,7 @@ public final class BotCommands {
 	/** "as <Name>": an Unstable SMP character (Persona) after any part of the spawn arguments. */
 	private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> as(int part) {
 		return Commands.literal("as").then(Commands.argument("persona", StringArgumentType.word())
-			.suggests((c, b) -> SharedSuggestionProvider.suggest(Persona.names(), b))
+			.suggests((c, b) -> Compat.suggest(Persona.names(), b))
 			.executes(ctx -> {
 				int count = part >= 1 ? IntegerArgumentType.getInteger(ctx, "count") : 1;
 				String level = part >= 2 ? StringArgumentType.getString(ctx, "level") : null; // none: the character's own
@@ -60,14 +64,14 @@ public final class BotCommands {
 					.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"), "normal", "diamond"))
 					.then(as(1))
 					.then(Commands.argument("level", StringArgumentType.word())
-						.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
+						.suggests((c, b) -> Compat.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
 						.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"), StringArgumentType.getString(ctx, "level"), "diamond"))
 						.then(as(2))
 						.then(Commands.argument("kit", StringArgumentType.word())
 							.suggests((c, b) -> {
 								List<String> all = new ArrayList<>(Kits.DESCRIPTIONS.keySet());
 								all.addAll(kr.hoyeon.practicekit.kit.PlayerKits.list(c.getSource().getServer()));
-								return SharedSuggestionProvider.suggest(all, b);
+								return Compat.suggest(all, b);
 							})
 							.executes(ctx -> spawn(ctx, IntegerArgumentType.getInteger(ctx, "count"),
 								StringArgumentType.getString(ctx, "level"), StringArgumentType.getString(ctx, "kit")))
@@ -87,16 +91,16 @@ public final class BotCommands {
 				.then(Commands.literal("all").executes(ctx -> clear(ctx, true))))
 			.then(Commands.literal("list").executes(BotCommands::list))
 			.then(Commands.literal("remove").then(Commands.argument("name", StringArgumentType.word())
-				.suggests((c, b) -> SharedSuggestionProvider.suggest(ownNames(c.getSource()), b))
+				.suggests((c, b) -> Compat.suggest(ownNames(c.getSource()), b))
 				.executes(ctx -> remove(ctx, StringArgumentType.getString(ctx, "name")))))
 			.then(Commands.literal("target").then(Commands.argument("bot", StringArgumentType.word())
 				.suggests((c, b) -> {
 					List<String> all = new ArrayList<>(ownNames(c.getSource()));
 					all.add("all");
-					return SharedSuggestionProvider.suggest(all, b);
+					return Compat.suggest(all, b);
 				})
 				.then(Commands.argument("spec", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(BotTargets.suggestions(c.getSource().getServer()), b))
+					.suggests((c, b) -> Compat.suggest(BotTargets.suggestions(c.getSource().getServer()), b))
 					.executes(ctx -> retarget(ctx, StringArgumentType.getString(ctx, "bot"), StringArgumentType.getString(ctx, "spec"))))))
 			.then(Commands.literal("stats")
 				.executes(ctx -> {
@@ -135,7 +139,7 @@ public final class BotCommands {
 						return 1;
 					})
 					.then(Commands.argument("style", StringArgumentType.word())
-						.suggests((c, b) -> SharedSuggestionProvider.suggest(Kits.DESCRIPTIONS.keySet(), b))
+						.suggests((c, b) -> Compat.suggest(Kits.DESCRIPTIONS.keySet(), b))
 						.executes(ctx -> {
 							String st = StringArgumentType.getString(ctx, "style").toLowerCase(Locale.ROOT);
 							kr.hoyeon.practicekit.bot.Learner.reset(st);
@@ -217,7 +221,7 @@ public final class BotCommands {
 			options = new ArrayList<>(KEYWORDS);
 			if (before.length == 0) options.addAll(Skins.names());
 		}
-		return SharedSuggestionProvider.suggest(options, sb);
+		return Compat.suggest(options, sb);
 	}
 
 	private static List<Mannequin> bots(ServerLevel level) {
@@ -263,7 +267,11 @@ public final class BotCommands {
 		int made = 0;
 		List<Mannequin> spawned = new ArrayList<>();
 		for (int i = 0; i < count; i++) {
+			//#if MC >= 26.2
 			Mannequin bot = EntityTypes.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
+			//#else
+			//$$ Mannequin bot = EntityType.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
+			//#endif
 			if (bot == null) continue;
 			// rows of 10, 1.5 blocks apart, starting 5 blocks in front
 			int perRow = Math.min(count, 10);

@@ -7,7 +7,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
+//#if MC >= 26.2
 import net.minecraft.world.entity.EntityTypes;
+//#else
+//$$ import net.minecraft.world.entity.EntityType;
+//#endif
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.entity.player.Player;
@@ -436,7 +440,11 @@ final class CartTactic implements Tactic {
 			BotInventory.remove(s.inventory, Items.RAIL, 1);
 		}
 		BotInventory.remove(s.inventory, Items.TNT_MINECART, 1);
+		//#if MC >= 26.2
 		MinecartTNT c = EntityTypes.TNT_MINECART.create(level, EntitySpawnReason.TRIGGERED);
+		//#else
+		//$$ MinecartTNT c = EntityType.TNT_MINECART.create(level, EntitySpawnReason.TRIGGERED);
+		//#endif
 		if (c == null) return null;
 		c.snapTo(spot.getX() + 0.5, spot.getY() + 0.0625, spot.getZ() + 0.5, self.getYRot(), 0F);
 		level.addFreshEntity(c);

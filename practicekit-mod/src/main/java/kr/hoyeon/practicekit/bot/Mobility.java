@@ -44,6 +44,10 @@ final class Mobility {
 	private int windCooldown, webCooldown, dHandTicks, fallSaveTicks;
 	private int hurtCount, hurtWindow, lastHurtTime;
 	private int webEscapeCooldown;
+	//#if MC >= 26.2
+	//#else
+	//$$ private double windImpulseY = Double.NaN;
+	//#endif
 
 	/** Runs before the kit tactic. Returns true when it used the tick. */
 	boolean tick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
@@ -102,6 +106,10 @@ final class Mobility {
 	/** Every tick, in a fight or not: counters, and the fall reset after our own wind burst. */
 	void tickAlways(Mannequin self) {
 		if (windCooldown > 0) windCooldown--;
+		//#if MC >= 26.2
+		//#else
+		//$$ if (self.onGround()) windImpulseY = Double.NaN;
+		//#endif
 		if (fallSaveTicks > 0) {
 			fallSaveTicks--;
 			if (self.getDeltaMovement().y > 0) {
@@ -109,6 +117,13 @@ final class Mobility {
 				fallSaveTicks = 0;
 			}
 		}
+	//#if MC >= 26.2
+	//#else
+	//$$ }
+
+	//$$ double fallHeight(Mannequin self, double groundTop, double fallbackHeight) {
+	//$$ 	return Double.isFinite(windImpulseY) ? windImpulseY - groundTop : self.fallDistance + fallbackHeight;
+	//#endif
 	}
 
 	// ------------------------------------------------------------------ totems
@@ -200,10 +215,18 @@ final class Mobility {
 	 * fallen below where the burst caught it (ServerPlayer#onExplosionHit); a mannequin doesn't get that from the
 	 * game, so it is set here the same way.
 	 */
+	//#if MC >= 26.2
 	private static void selfBurst(ServerLevel level, Mannequin self, BotSettings s, Vec3 at, Vec3 dir) {
+	//#else
+	//$$ private void selfBurst(ServerLevel level, Mannequin self, BotSettings s, Vec3 at, Vec3 dir) {
+	//#endif
 		if (!BotInventory.has(s.inventory, Items.WIND_CHARGE)) return;
 		burst(level, self, s, at, dir);
+		//#if MC >= 26.2
 		self.setIgnoreFallDamageFromCurrentImpulse(true, self.position());
+		//#else
+		//$$ windImpulseY = self.getY();
+		//#endif
 	}
 
 	static void burst(ServerLevel level, Mannequin self, BotSettings s, Vec3 at, Vec3 dir) {
@@ -280,7 +303,7 @@ final class Mobility {
 		if (BotInventory.has(s.inventory, Items.CHORUS_FRUIT)) {
 			for (int i = 0; i < 16; i++) {
 				double x = self.getX() + (self.getRandom().nextDouble() - 0.5) * 16;
-				double y = net.minecraft.util.Mth.clamp(self.getY() + (self.getRandom().nextInt(16) - 8), level.getMinY(), level.getMaxY());
+				double y = Compat.clamp(self.getY() + (self.getRandom().nextInt(16) - 8), level.getMinY(), level.getMaxY());
 				double z = self.getZ() + (self.getRandom().nextDouble() - 0.5) * 16;
 				Vec3 from = self.position();
 				if (Compat.randomTeleport(self, x, y, z)) {

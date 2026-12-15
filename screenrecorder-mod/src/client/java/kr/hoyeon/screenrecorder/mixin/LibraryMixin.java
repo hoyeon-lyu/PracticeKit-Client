@@ -1,6 +1,8 @@
 package kr.hoyeon.screenrecorder.mixin;
 
+//#if MC >= 26.1
 import com.mojang.blaze3d.audio.DeviceList;
+//#endif
 import com.mojang.blaze3d.audio.Library;
 import kr.hoyeon.screenrecorder.GameAudio;
 import org.lwjgl.system.MemoryStack;
@@ -20,6 +22,7 @@ import java.nio.IntBuffer;
  */
 @Mixin(Library.class)
 public abstract class LibraryMixin {
+	//#if MC >= 26.1
 	@Redirect(method = "init", at = @At(value = "INVOKE",
 		target = "Lcom/mojang/blaze3d/audio/Library;openDeviceOrFallback(Ljava/lang/String;Ljava/lang/String;)J"))
 	private long screenrecorder$open(String preferred, String systemDefault) {
@@ -30,6 +33,17 @@ public abstract class LibraryMixin {
 	private String screenrecorder$name(long device) {
 		return GameAudio.realName();
 	}
+	//#else
+	//$$ @Redirect(method = "init", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/audio/Library;openDeviceOrFallback(Ljava/lang/String;)J"))
+	//$$ private static long screenrecorder$open(String preferred) {
+	//$$ 	return GameAudio.openDevices(preferred, null);
+	//$$ }
+	//$$
+	//$$ @Inject(method = "getCurrentDeviceName", at = @At("HEAD"), cancellable = true)
+	//$$ private void screenrecorder$name(CallbackInfoReturnable<String> cir) {
+	//$$ 	if (GameAudio.active()) cir.setReturnValue(GameAudio.realName());
+	//$$ }
+	//#endif
 
 	@Inject(method = "createAttributes", at = @At("HEAD"), cancellable = true)
 	private void screenrecorder$attributes(MemoryStack stack, boolean enableHrtf, CallbackInfoReturnable<IntBuffer> cir) {
@@ -37,7 +51,11 @@ public abstract class LibraryMixin {
 	}
 
 	@Inject(method = "init", at = @At("TAIL"))
+	//#if MC >= 26.1
 	private void screenrecorder$started(String preferredDevice, DeviceList currentDevices, boolean useHrtf, CallbackInfo ci) {
+	//#else
+	//$$ private void screenrecorder$started(String preferredDevice, boolean useHrtf, CallbackInfo ci) {
+	//#endif
 		GameAudio.start();
 	}
 

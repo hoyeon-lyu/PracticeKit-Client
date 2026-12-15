@@ -65,7 +65,11 @@ final class BlastSense {
 			Vec3 at = c.onGround() && v.y <= 0.01 && v.horizontalDistanceSqr() < 0.04 ? c.position()
 				: simulate(level, c.position(), v, left, 0.08, 0.98, 0.91, 0.546, 0);
 			float power = c.isPowered() ? 6F : 3F;
+			//#if MC >= 26.1
 			out.add(guess(c, c.position(), at, left, power, c.entityTags().contains(ownTag), skill, rnd));
+			//#else
+			//$$ out.add(guess(c, c.position(), at, left, power, c.getTags().contains(ownTag), skill, rnd));
+			//#endif
 		}
 		return out;
 	}

@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.kit;
 
+import kr.hoyeon.practicekit.compat.Compat;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -10,7 +11,6 @@ import kr.hoyeon.practicekit.bot.Kits;
 import kr.hoyeon.practicekit.net.FakeLag;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -35,7 +35,7 @@ public final class KitCommands {
 			})
 			.then(Commands.literal("edit")
 				.then(Commands.argument("kit", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(Kits.DESCRIPTIONS.keySet(), b))
+					.suggests((c, b) -> Compat.suggest(Kits.DESCRIPTIONS.keySet(), b))
 					.executes(ctx -> {
 						String k = StringArgumentType.getString(ctx, "kit").toLowerCase(Locale.ROOT);
 						if (!Kits.exists(k)) {
@@ -50,14 +50,14 @@ public final class KitCommands {
 			.then(Commands.literal("load")
 				.then(Commands.literal("default")
 					.then(Commands.argument("kit", StringArgumentType.word())
-						.suggests((c, b) -> SharedSuggestionProvider.suggest(Kits.DESCRIPTIONS.keySet(), b))
+						.suggests((c, b) -> Compat.suggest(Kits.DESCRIPTIONS.keySet(), b))
 						.executes(KitCommands::loadDefault)))
 				.then(Commands.argument("name", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(PlayerKits.list(c.getSource().getServer()), b))
+					.suggests((c, b) -> Compat.suggest(PlayerKits.list(c.getSource().getServer()), b))
 					.executes(KitCommands::load)))
 			.then(Commands.literal("delete")
 				.then(Commands.argument("name", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(PlayerKits.list(c.getSource().getServer()), b))
+					.suggests((c, b) -> Compat.suggest(PlayerKits.list(c.getSource().getServer()), b))
 					.executes(KitCommands::delete)))
 			.then(Commands.literal("list").executes(KitCommands::list)));
 

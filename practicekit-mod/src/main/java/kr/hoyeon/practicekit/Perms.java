@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit;
 
+import kr.hoyeon.practicekit.compat.Compat;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
@@ -10,7 +11,6 @@ import com.mojang.brigadier.context.CommandContext;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -98,12 +98,24 @@ public final class Perms {
 	public static boolean isManager(ServerPlayer p) {
 		MinecraftServer s = p.level().getServer();
 		return s.isSingleplayerOwner(p.nameAndId()) || s.getPlayerList().isOp(p.nameAndId())
+			//#if MC >= 26.4
+			//$$ || net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS.check(p.permissions());
+			//#elif MC >= 1.21.11
 			|| Commands.LEVEL_GAMEMASTERS.check(p.permissions());
+			//#else
+			//$$ || p.hasPermissions(2);
+			//#endif
 	}
 
 	public static boolean isManager(CommandSourceStack src) {
 		if (src.getEntity() instanceof ServerPlayer p) return isManager(p);
+		//#if MC >= 26.4
+		//$$ return net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS.check(src.permissions());
+		//#elif MC >= 1.21.11
 		return Commands.LEVEL_GAMEMASTERS.check(src.permissions());
+		//#else
+		//$$ return src.hasPermission(2);
+		//#endif
 	}
 
 	public static boolean everyone(Feature f) {
@@ -239,11 +251,11 @@ public final class Perms {
 				.then(Commands.literal("ops").executes(ctx -> mode(ctx, f, false)))
 				.then(Commands.literal("grant")
 					.then(Commands.argument("player", StringArgumentType.word())
-						.suggests((c, b) -> SharedSuggestionProvider.suggest(c.getSource().getOnlinePlayerNames(), b))
+						.suggests((c, b) -> Compat.suggest(Compat.onlinePlayerNames(c.getSource()), b))
 						.executes(ctx -> grant(ctx, f, StringArgumentType.getString(ctx, "player"), true))))
 				.then(Commands.literal("revoke")
 					.then(Commands.argument("player", StringArgumentType.word())
-						.suggests((c, b) -> SharedSuggestionProvider.suggest(SETTINGS.get(f).granted.values(), b))
+						.suggests((c, b) -> Compat.suggest(SETTINGS.get(f).granted.values(), b))
 						.executes(ctx -> grant(ctx, f, StringArgumentType.getString(ctx, "player"), false)))));
 		}
 		d.register(root);

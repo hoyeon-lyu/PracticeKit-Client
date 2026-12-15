@@ -32,7 +32,11 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ChestMenu;
+//#if MC >= 26.1
 import net.minecraft.world.inventory.ContainerInput;
+//#else
+//$$ import net.minecraft.world.inventory.ClickType;
+//#endif
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -313,14 +317,26 @@ public final class PracticeMenu {
 		}
 
 		@Override
+		//#if MC >= 26.1
 		public void clicked(int slot, int button, ContainerInput input, Player player) {
+		//#else
+		//$$ public void clicked(int slot, int button, ClickType input, Player player) {
+		//#endif
 			if (!(player instanceof ServerPlayer sp) || locked) return;
+			//#if MC >= 26.1
 			if (input != ContainerInput.PICKUP && input != ContainerInput.QUICK_MOVE) return;
+			//#else
+			//$$ if (input != ClickType.PICKUP && input != ClickType.QUICK_MOVE) return;
+			//#endif
 			Button b = buttons.get(slot);
 			if (b == null) return;
 			click(sp);
 			try {
+				//#if MC >= 26.1
 				b.action().click(sp, button, input == ContainerInput.QUICK_MOVE);
+				//#else
+				//$$ b.action().click(sp, button, input == ClickType.QUICK_MOVE);
+				//#endif
 				if (sp.containerMenu == this) refresh();
 			} catch (RuntimeException e) {
 				locked = true;
@@ -1034,7 +1050,11 @@ public final class PracticeMenu {
 		}
 
 		@Override
+		//#if MC >= 26.1
 		public void clicked(int slot, int button, ContainerInput input, Player player) {
+		//#else
+		//$$ public void clicked(int slot, int button, ClickType input, Player player) {
+		//#endif
 			// only the result slot does anything: it confirms the text
 			if (slot == 2 && player instanceof ServerPlayer sp && !finished && text != null && !text.isEmpty()) {
 				finished = true;

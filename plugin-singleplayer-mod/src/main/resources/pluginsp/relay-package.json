@@ -1,0 +1,8 @@
+{
+  "name": "pluginsp-relay",
+  "private": true,
+  "description": "Plugin Singleplayer relay. typescript 5 is only here because some hosts start every file with ts-node, which does not work with TypeScript 7.",
+  "dependencies": {
+    "typescript": "~5.9.3"
+  }
+}

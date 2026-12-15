@@ -10,7 +10,11 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
+//#if MC >= 26.2
 import net.minecraft.world.entity.EntityTypes;
+//#else
+//$$ import net.minecraft.world.entity.EntityType;
+//#endif
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
@@ -146,7 +150,11 @@ final class CreeperTactic implements Tactic {
 		// rebound: their creeper is next to us, between us and them - send it back (creeper guide), from 200
 		if (BotSettings.knows(self, s, "creeper_rebound", 500, true) && b.ticksSinceAttack >= BotBrain.cooldownTicks(self)) {
 			for (var c : level.getEntitiesOfClass(net.minecraft.world.entity.monster.Creeper.class, self.getBoundingBox().inflate(3.0))) {
+				//#if MC >= 26.1
 				if (mine.contains(c) || c.entityTags().contains(PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID())) continue;
+				//#else
+				//$$ if (mine.contains(c) || c.getTags().contains(PracticeBotHolder.CREEPER_OWNER_TAG + self.getStringUUID())) continue;
+				//#endif
 				Vec3 toC = c.position().subtract(self.position()), toT = t.position().subtract(self.position());
 				if (toC.horizontalDistance() < 0.6 || toC.normalize().dot(toT.normalize()) < 0.5) continue;
 				if (!b.clean(self, s, "creeper_rebound", 500, true)) break;
@@ -431,7 +439,11 @@ final class CreeperTactic implements Tactic {
 			// a spawn egg is used on the top face of the block below: it has to be in reach and in sight
 			Vec3 top = new Vec3(p.getX() + 0.5, p.getY() + 0.01, p.getZ() + 0.5);
 			if (self.getEyePosition().distanceTo(top) > 4.8 || !BotBrain.canSee(level, self, top.add(0, -0.02, 0), p.below())) continue;
+			//#if MC >= 26.2
 			var creeper = EntityTypes.CREEPER.create(level, EntitySpawnReason.SPAWN_ITEM_USE);
+			//#else
+			//$$ var creeper = EntityType.CREEPER.create(level, EntitySpawnReason.SPAWN_ITEM_USE);
+			//#endif
 			if (creeper == null) return false;
 			creeper.snapTo(top.x, p.getY(), top.z, self.getYRot() + 180F, 0F);
 			if (!level.noCollision(creeper)) continue;

@@ -30,6 +30,10 @@ import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnder
 import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownSplashPotion;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+//#if MC >= 26.2
+//#else
+//$$ import net.minecraft.world.item.component.AttackRange;
+//#endif
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.component.PiercingWeapon;
@@ -528,14 +532,14 @@ public final class BotBrain {
 			}
 		}
 		float tremor = (float) r.nextGaussian() * (0.08F + 0.45F * (1 - skill));
-		float yaw = self.getYRot() + Mth.clamp(step, -s.turnSpeed, s.turnSpeed) + tremor;
+		float yaw = self.getYRot() + Compat.clamp(step, -s.turnSpeed, s.turnSpeed) + tremor;
 		self.setYRot(yaw);
 		self.setYHeadRot(yaw);
 		self.setYBodyRot(Mth.approachDegrees(self.yBodyRot, yaw, 45F));
 		// players correct height more lazily than direction (2026 study: tier-1 pitch p90 ~100 deg/s, ~50 pitch
 		// flicks/min, about half of what a full-gain pitch gave the bot)
-		float pitch = self.getXRot() + Mth.clamp(perr * Math.min(1F, gain * 0.65F * tuner.pitchGain), -s.turnSpeed, s.turnSpeed) + tremor * 0.4F;
-		self.setXRot(Mth.clamp(pitch, -90F, 90F));
+		float pitch = self.getXRot() + Compat.clamp(perr * Math.min(1F, gain * 0.65F * tuner.pitchGain), -s.turnSpeed, s.turnSpeed) + tremor * 0.4F;
+		self.setXRot(Compat.clamp(pitch, -90F, 90F));
 	}
 
 	/** True when the bot's crosshair is actually on the target (a little leeway for the hitbox edge). */
@@ -612,7 +616,7 @@ public final class BotBrain {
 		double v = s.reactionTicks * Math.exp(0.25 * r.nextGaussian());
 		int n = (int) Math.floor(v);
 		if (r.nextDouble() < v - n) n++;
-		return Mth.clamp(n, 1, s.reactionTicks * 3);
+		return Compat.clamp(n, 1, s.reactionTicks * 3);
 	}
 
 	/** Timing noise for the next swing and crit jump: humans don't click on the exact tick every time. */
@@ -641,7 +645,7 @@ public final class BotBrain {
 		float wantYaw = (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90F + yawOff;
 		float wantPitch = (float) (-(Mth.atan2(dy, horiz) * Mth.RAD_TO_DEG)) + pitchOff;
 		face(self, wantYaw, s.turnSpeed);
-		self.setXRot(Mth.clamp(Mth.approachDegrees(self.getXRot(), wantPitch, s.turnSpeed), -90F, 90F));
+		self.setXRot(Compat.clamp(Mth.approachDegrees(self.getXRot(), wantPitch, s.turnSpeed), -90F, 90F));
 	}
 
 	static void face(Mannequin self, float yaw, float speed) {
@@ -688,7 +692,11 @@ public final class BotBrain {
 		if (level.getGameTime() % 20 != 0) return;
 		Player near = level.getNearestPlayer(self, 64);
 		if (near == null) {
+			//#if MC >= 26.1
 			level.getChunkSource().addTicketWithRadius(TicketType.ENDER_PEARL, ChunkPos.containing(self.blockPosition()), 2);
+			//#else
+			//$$ level.getChunkSource().addTicketWithRadius(TicketType.ENDER_PEARL, new ChunkPos(self.blockPosition()), 2);
+			//#endif
 		}
 	}
 
@@ -742,7 +750,11 @@ public final class BotBrain {
 			axe |= st.is(ItemTags.AXES);
 		}
 		if (spear.isEmpty() || !sword && !axe) return; // one kind of melee weapon: nothing to choose
+		//#if MC >= 26.1
 		var range = self.getAttackRangeWith(spear);
+		//#else
+		//$$ AttackRange range = spear.getOrDefault(DataComponents.ATTACK_RANGE, self.entityAttackRange());
+		//#endif
 		double min = range.effectiveMinRange(self), max = range.effectiveMaxRange(self);
 		boolean band = mainSpear
 			? reach >= min + 0.05 && reach <= max && reach > s.reach - 0.15
@@ -1138,7 +1150,12 @@ public final class BotBrain {
 		if (seesBlock && !self.getMainHandItem().is(ItemTags.AXES) && inFrontOf(t, self) && s.utility >= 0.5F) return;
 		ItemStack weapon = self.getMainHandItem();
 		PiercingWeapon piercing = weapon.get(DataComponents.PIERCING_WEAPON);
+		//#if MC >= 26.1
 		double weaponReach = piercing != null ? self.getAttackRangeWith(weapon).effectiveMaxRange(self) : s.reach;
+		//#else
+		//$$ double weaponReach = piercing != null
+		//$$ 	? weapon.getOrDefault(DataComponents.ATTACK_RANGE, self.entityAttackRange()).effectiveMaxRange(self) : s.reach;
+		//#endif
 		// spear reach swap (spear guides): the sword's hit with the spear's 4.5-block reach, swapping on the click
 		boolean reachSwap = false;
 		if (piercing == null && BotSettings.knows(self, s, "reach_swap", 340, true) && ready && reach > s.reach && reach <= 4.4 && "spear_mace".equals(s.style)
@@ -1178,7 +1195,7 @@ public final class BotBrain {
 		boolean critWindow = !s.jumpCrits || !self.onGround() || reach > s.reach - 0.2 || ticksSinceAttack > cooldown + 6 || punish;
 		if (!critWindow && !falling) return;
 		stopShield(self);
-		float charge = Mth.clamp((ticksSinceAttack + 0.5F) / cooldown, 0F, 1F);
+		float charge = Compat.clamp((ticksSinceAttack + 0.5F) / cooldown, 0F, 1F);
 		ticksSinceAttack = 0;
 		stats.inc("swing");
 		if (reachSwap) stats.inc("reach_swap");
@@ -1522,8 +1539,12 @@ public final class BotBrain {
 		if (water || groundTop == Integer.MIN_VALUE) return false;
 		double h = self.getY() - groundTop;
 		// fall damage counts from where a wind burst last caught us, if one did (vanilla's impulse rule)
+		//#if MC >= 26.2
 		double fallTotal = self.isIgnoringFallDamageFromCurrentImpulse() && self.currentImpulseImpactPos != null
 			? self.currentImpulseImpactPos.y - groundTop : self.fallDistance + h;
+		//#else
+		//$$ double fallTotal = mobility.fallHeight(self, groundTop, h);
+		//#endif
 		if (fallTotal < 4.5) return false;
 		// a mace smash or an elytra dive onto the enemy is the point of falling
 		if (target != null && Math.hypot(target.getX() - self.getX(), target.getZ() - self.getZ()) < 4
@@ -2001,7 +2022,11 @@ public final class BotBrain {
 		net.minecraft.world.entity.monster.Creeper threat = null;
 		double best = 6.0;
 		for (var c : level.getEntitiesOfClass(net.minecraft.world.entity.monster.Creeper.class, self.getBoundingBox().inflate(6.0),
+			//#if MC >= 26.1
 			c -> c.isAlive() && !c.entityTags().contains(own))) {
+			//#else
+			//$$ c -> c.isAlive() && !c.getTags().contains(own))) {
+			//#endif
 			double d = self.distanceTo(c);
 			boolean danger = c.isIgnited() || (c.getSwellDir() > 0 && d < 6.0) || (c.getTarget() == self && d < 5.0);
 			if (danger && d < best) {
@@ -2511,7 +2536,14 @@ public final class BotBrain {
 
 	/** Damage exactly like a player swing: weapon attribute, charge scaling, enchantments, crits, mace bonus. */
 	void hit(ServerLevel level, Mannequin self, Entity t, ItemStack weapon, float charge, boolean crit) {
+		//#if MC >= 26.2
 		DamageSource source = weapon.getDamageSource(self);
+		//#elif MC >= 1.21.11
+		//$$ DamageSource source = weapon.getDamageSource(self, () -> self.damageSources().mobAttack(self));
+		//#else
+		//$$ DamageSource source = weapon.getItem().getDamageSource(self);
+		//$$ if (source == null) source = self.damageSources().mobAttack(self);
+		//#endif
 		float base = (float) self.getAttributeValue(Attributes.ATTACK_DAMAGE);
 		float magic = EnchantmentHelper.modifyDamage(level, weapon, t, source, base) - base;
 		base *= 0.2F + charge * charge * 0.8F;
@@ -2527,7 +2559,11 @@ public final class BotBrain {
 		if (sprintHit) kb += 0.5F;
 		if (kb > 0 && t instanceof net.minecraft.world.entity.LivingEntity living) {
 			float yawRad = self.getYRot() * Mth.DEG_TO_RAD;
+			//#if MC >= 26.2
 			living.knockback(kb, Mth.sin(yawRad), -Mth.cos(yawRad), source, total);
+			//#else
+			//$$ living.knockback(kb, Mth.sin(yawRad), -Mth.cos(yawRad));
+			//#endif
 			self.setDeltaMovement(self.getDeltaMovement().multiply(0.6, 1.0, 0.6));
 		}
 		if (t instanceof net.minecraft.world.entity.LivingEntity living) {
@@ -2730,6 +2766,7 @@ public final class BotBrain {
 				climbPearl = null;
 				ins.teleported("climb_pearl_catch"); // 2.8.9 measurement only
 				self.teleportTo(at.x, at.y, at.z);
+				if (Compat.PEARL_RESETS_MOMENTUM) self.setDeltaMovement(Vec3.ZERO); // 26.3+: a pearl teleport stops you
 				self.resetFallDistance();
 				level.playSound(null, at.x, at.y, at.z, SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);
 				level.playSound(null, at.x, at.y, at.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.NEUTRAL, 0.6F, 1F);
@@ -2750,7 +2787,7 @@ public final class BotBrain {
 					climbBoosts--;
 					// as high as the rest of the way needs (vanilla gravity and drag: 1.0 is ~6 blocks, 1.2 ~8)
 					double rest = t.getY() - self.getY() + 0.8;
-					self.setDeltaMovement(self.getDeltaMovement().x, Mth.clamp(0.36 + 0.115 * rest, 0.8, 1.2), self.getDeltaMovement().z);
+					self.setDeltaMovement(self.getDeltaMovement().x, Compat.clamp(0.36 + 0.115 * rest, 0.8, 1.2), self.getDeltaMovement().z);
 					Compat.markVelocityChanged(self);
 					self.resetFallDistance();
 					level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);
@@ -3463,8 +3500,13 @@ public final class BotBrain {
 		if (!level.isUnobstructed(state, pos, CollisionContext.empty())) return false;
 		if (!state.canSurvive(level, pos)) return false;
 		level.setBlockAndUpdate(pos, state);
+		//#if MC >= 26.4
+		//$$ var sound = state.getSounds(level);
+		//$$ sound.placeSound().ifPresent(h -> level.playSound(null, pos, h.value(), SoundSource.BLOCKS, (sound.volume() + 1F) / 2F, sound.pitch() * 0.8F));
+		//#else
 		var sound = state.getSoundType();
 		level.playSound(null, pos, sound.getPlaceSound(), SoundSource.BLOCKS, (sound.getVolume() + 1F) / 2F, sound.getPitch() * 0.8F);
+		//#endif
 		Compat.swing(self, InteractionHand.MAIN_HAND);
 		return true;
 	}

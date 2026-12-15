@@ -1,4 +1,4 @@
-# Screen Recorder (Fabric mod, Minecraft 26.2 / 26.3)
+# Screen Recorder (Fabric mod, Minecraft 1.21.9 ~ 26.4)
 
 > **이 모드는 Claude(Anthropic의 AI)가 만들었습니다.** — Made by Claude (Anthropic) for hoyeon-lyu.
 
@@ -39,8 +39,9 @@ OBS처럼 화면에 보이는 그대로 녹화하는 클라이언트 모드입�
 
 ## 빌드
 
-- 26.2: `./gradlew build` → `build/libs/screenrecorder-<v>.jar`
-- 26.3: `bash build263.sh` → `build263/build/libs/screenrecorder-<v>+26.3.jar` (`versions/26.3/`의 파일로 바꿔 빌드)
+- 26.2: `./gradlew build` → `build/libs/screenrecorder-<v>.jar` (git의 소스가 26.2 기준)
+- 1.21.9 ~ 26.4: 저장소 루트에서 `tools/mcver/build.sh screenrecorder-mod <버전|all>` → `build-mc/<버전>/build/libs/` (`tools/mcver/README.md`)
+- 1.21.10 이하에서는 미리보기·축소에 쓰는 화면 텍스처를 그리는 동안만 선형 필터로 바꿨다가 되돌립니다(샘플러 API가 1.21.11에 생김).
 
 ## 라이선스
 

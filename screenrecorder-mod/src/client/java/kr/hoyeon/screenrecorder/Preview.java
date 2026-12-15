@@ -11,6 +11,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 final class Preview {
 	private static final int HEIGHT = 270;
 	private static PreviewTexture tex;
+	/** Replaced last frame: the screen may still have this frame's draw of it queued, so it is closed one frame later. */
+	private static PreviewTexture retired;
 	private static long wantedUntil;
 
 	private Preview() {
@@ -23,9 +25,13 @@ final class Preview {
 
 	/** Render thread, after the world, before the HUD. */
 	static void update(RenderTarget main) {
+		if (retired != null) {
+			retired.close();
+			retired = null;
+		}
 		if (System.nanoTime() > wantedUntil) {
 			if (tex != null) {
-				tex.close();
+				retired = tex;
 				tex = null;
 			}
 			return;
@@ -33,7 +39,7 @@ final class Preview {
 		int h = Math.min(HEIGHT, Math.max(2, main.height));
 		int w = Math.max(2, (int) Math.round(main.width * (h / (double) Math.max(1, main.height))));
 		if (tex != null && (tex.width != w || tex.height != h)) {
-			tex.close();
+			retired = tex; // not closed yet: the GUI may already hold its view for this frame
 			tex = null;
 		}
 		if (tex == null) tex = new PreviewTexture(w, h);

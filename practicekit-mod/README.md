@@ -1,14 +1,15 @@
-# PracticeKit (Fabric mod, Minecraft 1.21.11 / 26.2 / 26.3)
+# PracticeKit (Fabric mod, Minecraft 1.21.9 ~ 26.4)
 
 > **이 모드는 Claude(Anthropic의 AI)가 만들었습니다.** — Made by Claude (Anthropic) for hoyeon-lyu.
 
-PracticeKit Client에 내장되는 모드입니다. 1.21.11, 26.2, 26.3용을 빌드합니다. 1.21.11은 안정 버전용 API 차이를 별도 소스 오버레이에서 처리하며 26.x 공유 소스는 변경하지 않습니다.
+PracticeKit Client에 내장되는 모드입니다. 한 소스로 Minecraft 1.21.9, 1.21.10, 1.21.11, 26.1, 26.1.1, 26.1.2, 26.2, 26.3, 26.4용을 빌드합니다 (버전 차이는 `//#if MC` 블록과 이름 바꾸기 목록으로 처리 — `tools/mcver/README.md`).
 
 ## 빌드
 
-- Minecraft 1.21.11: `./build12111.sh` (Java 21)
-- Minecraft 26.2: `./gradlew build` (JDK 25)
-- Minecraft 26.3: `./build263.sh` (JDK 25)
+- Minecraft 26.2: `./gradlew build` (JDK 25, git의 소스가 26.2 기준)
+- 그 밖의 버전: 저장소 루트에서 `tools/mcver/build.sh practicekit-mod <버전|all>` (JDK 25) → `build-mc/<버전>/build/libs/`
+- `./build263.sh`는 `tools/mcver/build.sh practicekit-mod 26.3`과 같습니다.
+- 1.21.11 미만에는 창(스피어)이 없어 스피어 메이스 키트가 빠지고(`spear_mace` → 메이스 키트), 26.3부터는 봇의 진주 캐치 뒤 속도가 0이 됩니다(26.3의 진주 규칙).
 
 ## 기능
 
@@ -911,10 +912,7 @@ PracticeKit Client에 내장되는 모드입니다. 1.21.11, 26.2, 26.3용을 �
 
 ## 빌드
 
-JDK 25에서
-- 26.2: `./gradlew build` → `build/libs/practicekit-2.2.0.jar`
-- 26.3: `./build263.sh` → `build263/build/libs/practicekit-2.2.0+26.3.jar`
-  (같은 소스를 복사해 `versions/26.3/Compat.java`로 바꿔 끼우고 Fabric API 0.167.0+26.3으로 빌드. 26.3에서 바뀐 API — 팔 휘두르기 `swing`, 속도 동기화 `hurtMarked`→`needsSync` — 는 `compat/Compat.java` 한 곳에만 있습니다)
+맨 위 "빌드" 항목과 `tools/mcver/README.md`를 보세요.
 
 ## 참고한 기술 자료
 

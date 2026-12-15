@@ -115,17 +115,29 @@ public final class BotTargets {
 		LivingEntity e = chooseSpec(level, self, s, current, recheck);
 		if (e != null) return e;
 		// 2.8.5: an evaluation bot fights only the opponent it was given (EvalRunner), never a fallback
+		//#if MC >= 26.1
 		if (self.entityTags().contains(EvalRunner.TAG) || self.entityTags().contains(EvalRunner.TRAIN_TAG)) return null; // 2.8.6: trainer too
+		//#else
+		//$$ if (self.getTags().contains(EvalRunner.TAG) || self.getTags().contains(EvalRunner.TRAIN_TAG)) return null; // 2.8.6: trainer too
+		//#endif
 		// the fallback, too, keeps its pick between looks
 		if (self.tickCount % 10 != 0 && stillValid(self, s, current)) return current;
 		// 2.2: nobody left that fits the target spec (the one it was told to fight is gone, offline or dead): the
 		// nearest player or bot instead, until the spec's own target is back. Bots of the same battlefield are on
 		// the same side and are left alone.
+		//#if MC >= 26.1
 		boolean arena = self.entityTags().contains(ARENA_TAG);
+		//#else
+		//$$ boolean arena = self.getTags().contains(ARENA_TAG);
+		//#endif
 		LivingEntity best = null;
 		double bestD = Double.MAX_VALUE;
 		for (LivingEntity c : candidates(level, self, s, true, true)) {
+			//#if MC >= 26.1
 			if (arena && c.entityTags().contains(ARENA_TAG)) continue;
+			//#else
+			//$$ if (arena && c.getTags().contains(ARENA_TAG)) continue;
+			//#endif
 			double d = self.distanceToSqr(c);
 			if (d < bestD) {
 				bestD = d;

@@ -1,0 +1,10 @@
+# condition	old	new   (Plugin Singleplayer only; see tools/mcver/preprocess.py)
+MC < 26.3	Blaze3D.openPath(	net.minecraft.util.Util.getPlatform().openPath(
+MC >= 26.4	self.isHoveredOrFocused()	(self.isHovered() || self.isFocused())
+MC >= 26.4	isHoveredOrFocused()	(isHovered() || isFocused())
+MC >= 26.4	e.visible	e.isVisible()
+MC >= 26.4	SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F)	SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK)
+MC >= 26.4	RenderPipelines.GUI_TEXTURED	net.minecraft.client.gui.GuiPipeline.TEXTURED
+MC < 26.1	.difficultySettings().difficulty()	.difficulty()
+MC < 26.1	summary.requiresFileFixing() || 	
+MC < 26.1	playWorldButton	selectButton

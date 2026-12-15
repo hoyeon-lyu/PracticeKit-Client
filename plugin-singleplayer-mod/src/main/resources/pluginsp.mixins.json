@@ -1,0 +1,7 @@
+{
+	"required": true,
+	"package": "io.github.hoyeonlyu.pluginsp.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": ["SelectWorldScreenAccessor", "WorldSelectionListAccessor", "MinecraftServerAccessor", "WorldListEntryMixin", "WorldListJoinMixin", "SelectWorldScreenMixin", "FramerateLimitTrackerMixin", "MusicManagerMixin", "AbstractButtonStyleMixin", "EditBoxStyleMixin", "TextAreaStyleMixin"],
+	"injectors": { "defaultRequire": 1 }
+}

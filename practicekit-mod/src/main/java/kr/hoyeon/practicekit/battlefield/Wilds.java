@@ -255,7 +255,11 @@ final class Wilds {
 			for (int i = -r; i <= r; i += 24) {
 				int[][] pts = {{c.getX() + i, c.getZ() - r}, {c.getX() + i, c.getZ() + r}, {c.getX() - r, c.getZ() + i}, {c.getX() + r, c.getZ() + i}};
 				for (int[] q : pts) {
+					//#if MC >= 26.4
+					//$$ Holder<Biome> b = level.getUncachedBiome(net.minecraft.core.QuartPos.fromBlock(q[0]),
+					//#else
 					Holder<Biome> b = level.getUncachedNoiseBiome(net.minecraft.core.QuartPos.fromBlock(q[0]),
+					//#endif
 						net.minecraft.core.QuartPos.fromBlock(62), net.minecraft.core.QuartPos.fromBlock(q[1]));
 					if (b.is(net.minecraft.tags.BiomeTags.IS_OCEAN) || b.is(net.minecraft.tags.BiomeTags.IS_DEEP_OCEAN)) return Math.min(max, r - 24);
 				}

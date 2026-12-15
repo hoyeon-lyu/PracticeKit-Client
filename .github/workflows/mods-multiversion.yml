@@ -1,0 +1,54 @@
+# Builds the three Fabric mods for every Minecraft version in tools/mcver/versions.tsv — made by Claude (Anthropic) for hoyeon-lyu.
+name: Mods (all Minecraft versions)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'practicekit-mod/**'
+      - 'screenrecorder-mod/**'
+      - 'plugin-singleplayer-mod/**'
+      - 'tools/mcver/**'
+      - '.github/workflows/mods-multiversion.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mod: [practicekit-mod, screenrecorder-mod, plugin-singleplayer-mod]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Check version blocks
+        run: python3 tools/mcver/preprocess.py --check ${{ matrix.mod }}/src
+
+      - name: Build every version (with mixin target check)
+        run: tools/mcver/build.sh ${{ matrix.mod }} all
+
+      - name: Collect jars
+        run: |
+          mkdir -p out
+          for d in ${{ matrix.mod }}/build-mc/*/build/libs; do
+            find "$d" -name '*.jar' ! -name '*-sources.jar' -exec cp {} out/ \;
+          done
+          ls -l out
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.mod }}-all-versions
+          path: out/*.jar

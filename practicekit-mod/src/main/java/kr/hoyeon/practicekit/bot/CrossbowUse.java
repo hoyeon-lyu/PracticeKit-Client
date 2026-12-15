@@ -132,7 +132,11 @@ final class CrossbowUse {
 				if (i > 0) one.set(DataComponents.INTANGIBLE_PROJECTILE, Unit.INSTANCE);
 				ammo.add(one);
 			}
+			//#if MC >= 26.1
 			held.set(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.ofNonEmpty(ammo));
+			//#else
+			//$$ held.set(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.of(ammo));
+			//#endif
 			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.CROSSBOW_LOADING_END.value(), SoundSource.NEUTRAL, 1F,
 				1F / (level.getRandom().nextFloat() * 0.5F + 1F) + 0.2F);
 			b.stats.inc("crossbow_load");

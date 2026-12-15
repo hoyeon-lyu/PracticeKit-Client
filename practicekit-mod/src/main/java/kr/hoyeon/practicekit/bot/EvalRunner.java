@@ -14,7 +14,11 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+//#if MC >= 26.2
 import net.minecraft.world.entity.EntityTypes;
+//#else
+//$$ import net.minecraft.world.entity.EntityType;
+//#endif
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.level.storage.LevelResource;
@@ -279,7 +283,11 @@ public final class EvalRunner {
 
 	private static Mannequin spawnBot(ServerLevel level, String kit, int lv, String name, String opponent, boolean learn, Vec3 pos, float yaw, String label,
 		String tag) {
+		//#if MC >= 26.2
 		Mannequin bot = EntityTypes.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
+		//#else
+		//$$ Mannequin bot = EntityType.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
+		//#endif
 		if (bot == null) return null;
 		bot.snapTo(pos.x, pos.y, pos.z, yaw, 0F);
 		bot.setYHeadRot(yaw);
@@ -303,7 +311,11 @@ public final class EvalRunner {
 	static final String TRACKER_OK = "practicekit.tracker_preloaded", TRACKER_MISSING = "practicekit.tracker_missing";
 
 	private static Boolean trackerPreloaded(Mannequin m) {
+		//#if MC >= 26.1
 		return m == null ? null : m.entityTags().contains(TRACKER_OK);
+		//#else
+		//$$ return m == null ? null : m.getTags().contains(TRACKER_OK);
+		//#endif
 	}
 
 	private static void clearBots(Run r) {
@@ -325,7 +337,11 @@ public final class EvalRunner {
 
 	/** Evaluation-run-only wall recovery. Trainer and regular PracticeBot paths never call this. */
 	private static void wallRecovery(Run r, Mannequin bot, Run.RecoveryState state, String side, long now) {
+		//#if MC >= 26.1
 		if (bot == null || bot.isRemoved() || !bot.entityTags().contains(TAG)) return;
+		//#else
+		//$$ if (bot == null || bot.isRemoved() || !bot.getTags().contains(TAG)) return;
+		//#endif
 		String overlap = Instrument.insideBlock(bot);
 		if (overlap == null) {
 			state.overlapTicks = 0;

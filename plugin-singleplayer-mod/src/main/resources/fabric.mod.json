@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "pluginsp",
+	"version": "${version}",
+	"name": "Plugin Singleplayer",
+	"description": "Run Bukkit/Spigot/Paper server plugins in singleplayer worlds by hosting the world on a private local Paper server.",
+	"authors": ["4xelotle (hoyeon-lyu)", "Claude (Anthropic)"],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["io.github.hoyeonlyu.pluginsp.PluginSpClient"]
+	},
+	"mixins": ["pluginsp.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

@@ -169,7 +169,11 @@ record Ring(Kind kind, int radius, long seed) implements Layout {
 		return switch (kind) {
 			case PLAIN -> base ? s(Blocks.MOSSY_COBBLESTONE) : cap ? s(Blocks.SMOOTH_STONE) : band ? s(Blocks.POLISHED_ANDESITE)
 				: m < 0.18 ? s(Blocks.MOSSY_STONE_BRICKS) : m < 0.28 ? s(Blocks.CRACKED_STONE_BRICKS) : s(Blocks.STONE_BRICKS);
+			//#if MC >= 26.2
 			case DESERT -> base ? s(Blocks.CUT_SANDSTONE) : cap ? s(Blocks.SMOOTH_SANDSTONE) : band ? Blocks.DYED_TERRACOTTA.pick(net.minecraft.world.item.DyeColor.ORANGE).defaultBlockState()
+			//#else
+			//$$ case DESERT -> base ? s(Blocks.CUT_SANDSTONE) : cap ? s(Blocks.SMOOTH_SANDSTONE) : band ? Blocks.ORANGE_TERRACOTTA.defaultBlockState()
+			//#endif
 				: m < 0.2 ? s(Blocks.SMOOTH_SANDSTONE) : s(Blocks.SANDSTONE);
 			case STONE -> base ? s(Blocks.COBBLED_DEEPSLATE) : cap ? s(Blocks.POLISHED_DEEPSLATE) : band ? s(Blocks.DEEPSLATE_TILES)
 				: m < 0.2 ? s(Blocks.CRACKED_DEEPSLATE_BRICKS) : s(Blocks.DEEPSLATE_BRICKS);

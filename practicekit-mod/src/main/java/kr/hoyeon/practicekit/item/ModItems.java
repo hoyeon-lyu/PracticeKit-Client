@@ -1,12 +1,19 @@
 package kr.hoyeon.practicekit.item;
 
+//#if MC >= 26.1
 import net.fabricmc.fabric.api.creativetab.v1.CreativeModeTabEvents;
+//#else
+//$$ import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+//#endif
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+//#if MC >= 26.1
 import net.minecraft.world.item.CreativeModeTabs;
+//#else
+//#endif
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
@@ -36,9 +43,20 @@ public final class ModItems {
 	}
 
 	public static void init() {
+	//#if MC >= 26.1
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.TOOLS_AND_UTILITIES)
 			.register(out -> out.insertAfter(Items.RECOVERY_COMPASS, PLAYER_TRACKER));
 		CreativeModeTabEvents.modifyOutputEvent(CreativeModeTabs.FOOD_AND_DRINKS)
 			.register(out -> out.insertAfter(Items.ENCHANTED_GOLDEN_APPLE, GOLDEN_HEAD));
+	//#else
+	//$$ 	ItemGroupEvents.modifyEntriesEvent(tab("tools_and_utilities"))
+	//$$ 		.register(entries -> entries.addAfter(Items.RECOVERY_COMPASS, PLAYER_TRACKER));
+	//$$ 	ItemGroupEvents.modifyEntriesEvent(tab("food_and_drinks"))
+	//$$ 		.register(entries -> entries.addAfter(Items.ENCHANTED_GOLDEN_APPLE, GOLDEN_HEAD));
+	//$$ }
+
+	//$$ private static ResourceKey<net.minecraft.world.item.CreativeModeTab> tab(String path) {
+	//$$ 	return ResourceKey.create(Registries.CREATIVE_MODE_TAB, Identifier.fromNamespaceAndPath("minecraft", path));
+	//#endif
 	}
 }

@@ -5,7 +5,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+//#if MC >= 26.2
 import net.minecraft.world.level.block.ColorCollection;
+//#else
+//#endif
 import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.PipeBlock;
@@ -221,8 +224,15 @@ record Arena(int half, int height, int depth, Theme theme, long seed) implements
 			return b.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true); // never decays
 		}
 
+		//#if MC >= 26.2
 		static BlockState color(ColorCollection<Block> set, DyeColor dye) {
 			return set.pick(dye).defaultBlockState();
+		//#else
+		//$$ static BlockState color(String family, DyeColor dye) {
+		//$$ 	String path = dye.getName() + "_" + family;
+		//$$ 	return net.minecraft.core.registries.BuiltInRegistries.BLOCK
+		//$$ 		.getValue(net.minecraft.resources.Identifier.fromNamespaceAndPath("minecraft", path)).defaultBlockState();
+		//#endif
 		}
 
 		/** Stable pseudo-random 0..99 for a spot; symmetric when given |x| and |z|. */
@@ -630,11 +640,21 @@ record Arena(int half, int height, int depth, Theme theme, long seed) implements
 				case TILES -> {
 					if (h > 0) yield az == c - 6 || az == c - 4 ? s(Blocks.QUARTZ_PILLAR) : s(Blocks.SMOOTH_QUARTZ);
 					if (ax >= c - 6 && ax <= c - 2 && az <= 2 && (ax == c - 6 || ax == c - 2 || az == 2))
+					//#if MC >= 26.2
 						yield color(Blocks.CONCRETE, x < 0 ? DyeColor.BLUE : DyeColor.RED); // spawn squares
 					if (Math.abs(d - 4) < 0.6 || ax == 0 && az <= 4) yield color(Blocks.CONCRETE, DyeColor.CYAN);
+					//#else
+					//$$ 	yield color("concrete", x < 0 ? DyeColor.BLUE : DyeColor.RED); // spawn squares
+					//$$ if (Math.abs(d - 4) < 0.6 || ax == 0 && az <= 4) yield color("concrete", DyeColor.CYAN);
+					//#endif
 					if (ax % 8 == 4 && az % 8 == 4) yield s(Blocks.SEA_LANTERN);
+					//#if MC >= 26.2
 					if (ax % 4 == 0 || az % 4 == 0) yield color(Blocks.CONCRETE, DyeColor.LIGHT_GRAY);
 					yield color(Blocks.CONCRETE, DyeColor.WHITE);
+					//#else
+					//$$ if (ax % 4 == 0 || az % 4 == 0) yield color("concrete", DyeColor.LIGHT_GRAY);
+					//$$ yield color("concrete", DyeColor.WHITE);
+					//#endif
 				}
 			};
 		}
@@ -699,8 +719,13 @@ record Arena(int half, int height, int depth, Theme theme, long seed) implements
 				case NETHER -> post ? s(Blocks.BASALT) : dy == wh ? s(Blocks.CHISELED_POLISHED_BLACKSTONE)
 					: n < 6 ? s(Blocks.GILDED_BLACKSTONE) : n < 25 ? s(Blocks.CRACKED_POLISHED_BLACKSTONE_BRICKS) : s(Blocks.POLISHED_BLACKSTONE_BRICKS);
 				case END -> post ? s(Blocks.PURPUR_PILLAR) : dy == 1 ? s(Blocks.END_STONE_BRICKS) : s(Blocks.PURPUR_BLOCK);
+				//#if MC >= 26.2
 				case TILES -> Math.floorMod(along, 4) == 0 ? s(Blocks.QUARTZ_PILLAR) : dy == 1 ? color(Blocks.CONCRETE, DyeColor.WHITE)
 					: color(Blocks.STAINED_GLASS, DyeColor.LIGHT_GRAY);
+				//#else
+				//$$ case TILES -> Math.floorMod(along, 4) == 0 ? s(Blocks.QUARTZ_PILLAR) : dy == 1 ? color("concrete", DyeColor.WHITE)
+				//$$ 	: color("stained_glass", DyeColor.LIGHT_GRAY);
+				//#endif
 			};
 		}
 
@@ -755,7 +780,11 @@ record Arena(int half, int height, int depth, Theme theme, long seed) implements
 							int seatTop = FLOOR_Y + wh - 2 + d;
 							if (d <= 6) {
 								column(x, bottomY, seatTop - 1, z, s(Blocks.SANDSTONE));
+								//#if MC >= 26.2
 								p.set(x, seatTop, z, d % 2 == 1 ? color(Blocks.DYED_TERRACOTTA, DyeColor.ORANGE) : s(Blocks.SMOOTH_SANDSTONE));
+								//#else
+								//$$ p.set(x, seatTop, z, d % 2 == 1 ? color("terracotta", DyeColor.ORANGE) : s(Blocks.SMOOTH_SANDSTONE));
+								//#endif
 							} else if (d == 7) {
 								column(x, bottomY, FLOOR_Y + wh + 6, z, s(Blocks.CUT_SANDSTONE));
 							} else if (Math.floorMod(along, 6) == 0 && !corner) {
@@ -800,9 +829,17 @@ record Arena(int half, int height, int depth, Theme theme, long seed) implements
 							// stands: gray seats and quartz steps, sea lanterns, a glass rail on top
 							int seatTop = FLOOR_Y + Math.min(d, 6);
 							column(x, bottomY, seatTop - 1, z, s(Blocks.SMOOTH_STONE));
+							//#if MC >= 26.2
 							p.set(x, seatTop, z, d >= 7 ? s(Blocks.QUARTZ_BLOCK) : d % 2 == 1 ? color(Blocks.CONCRETE, DyeColor.GRAY)
+							//#else
+							//$$ p.set(x, seatTop, z, d >= 7 ? s(Blocks.QUARTZ_BLOCK) : d % 2 == 1 ? color("concrete", DyeColor.GRAY)
+							//#endif
 								: Math.floorMod(along, 8) == 0 ? s(Blocks.SEA_LANTERN) : s(Blocks.SMOOTH_QUARTZ));
+							//#if MC >= 26.2
 							if (d == OUTSIDE) p.set(x, seatTop + 1, z, color(Blocks.STAINED_GLASS, DyeColor.WHITE));
+							//#else
+							//$$ if (d == OUTSIDE) p.set(x, seatTop + 1, z, color("stained_glass", DyeColor.WHITE));
+							//#endif
 						}
 					}
 				}
@@ -1169,7 +1206,11 @@ record Arena(int half, int height, int depth, Theme theme, long seed) implements
 					// glass screens off the centre line, quartz pillars
 					int gx = f(0.4);
 					for (int q = 2; q <= 4; q++) {
+						//#if MC >= 26.2
 						sym(gx, q, (x, z) -> pillar(x, z, 2, null, color(Blocks.STAINED_GLASS, DyeColor.LIGHT_BLUE), null));
+						//#else
+						//$$ sym(gx, q, (x, z) -> pillar(x, z, 2, null, color("stained_glass", DyeColor.LIGHT_BLUE), null));
+						//#endif
 					}
 					sym(f(0.68), f(0.45), (x, z) -> {
 						int sx = x > 0 ? 1 : -1, sz = z > 0 ? 1 : -1;

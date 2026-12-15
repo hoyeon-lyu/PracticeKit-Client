@@ -8,7 +8,11 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+//#if MC >= 26.2
 import net.minecraft.world.entity.EntityTypes;
+//#else
+//$$ import net.minecraft.world.entity.EntityType;
+//#endif
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
@@ -43,7 +47,9 @@ public final class Kits {
 	/** kit id -> Korean description shown in /practicebot kits and the /kit menu */
 	public static final Map<String, String> DESCRIPTIONS = new LinkedHashMap<>();
 	/** Old kit ids that now mean another kit. */
-	private static final Map<String, String> ALIASES = Map.of("elytra_mace", "mace");
+	// before 1.21.11 there are no spears: the spear mace kit stands for the plain mace kit there (compat/Spears)
+	private static final Map<String, String> ALIASES = kr.hoyeon.practicekit.compat.Spears.AVAILABLE
+		? Map.of("elytra_mace", "mace") : Map.of("elytra_mace", "mace", "spear_mace", "mace");
 
 	/** Tag on kit TNT: placed already lit (see KitItems). */
 	public static final String LIT_TNT_TAG = "practicekit_lit";
@@ -65,7 +71,7 @@ public final class Kits {
 		DESCRIPTIONS.put("diamond_pot", "팟 [MCPVP Pot]: 날카 V 다이아 검, 치유 II 26, 신속·힘·재생 각 3, 왼손 스테이크 5");
 		DESCRIPTIONS.put("netherite", "SMP [MCPVP SMP]: 검 2·도끼, 진주 32·사과 128·경험치 64, 힘 12·신속 12·화염저항 3, 토템 1, 왼손 방패");
 		DESCRIPTIONS.put("crystal", "바닐라 [MCPVP Vanilla 기본]: 흑요석·크리스탈 128, 앵커·발광석 64, 진주 112, 토템 14, 느린 낙하 다중발사 석궁");
-		DESCRIPTIONS.put("spear_mace", "스피어 메이스 [MCPVP Spear Mace]: 검·도끼·돌진 III 창·밀도 메이스, 돌풍구 192, 진주 64, 스테이크·사과, 힘·신속 (+힘 상자 27)");
+		if (kr.hoyeon.practicekit.compat.Spears.AVAILABLE) DESCRIPTIONS.put("spear_mace", "스피어 메이스 [MCPVP Spear Mace]: 검·도끼·돌진 III 창·밀도 메이스, 돌풍구 192, 진주 64, 스테이크·사과, 힘·신속 (+힘 상자 27)");
 		// MCPVP subtiers
 		DESCRIPTIONS.put("tnt_cart", "카트 [MCPVP Cart]: 화염 무한 활, TNT 수레 11 + 상자 2개(54), 레일 64, 원목 128, 거미줄 64, 진주 64");
 		DESCRIPTIONS.put("diamond", "다이아 SMP [MCPVP Diamond SMP]: 화염 검·도끼, 거미줄 48, 진주 12, 물 4, 힘 14·신속 3·화염저항 3, 후렴과 3, 왼손 방패");
@@ -534,7 +540,11 @@ public final class Kits {
 			if (i > 0) one.set(DataComponents.INTANGIBLE_PROJECTILE, net.minecraft.util.Unit.INSTANCE);
 			ammo.add(one);
 		}
+		//#if MC >= 26.1
 		crossbow.set(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.ofNonEmpty(ammo));
+		//#else
+		//$$ crossbow.set(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.of(ammo));
+		//#endif
 		return crossbow;
 	}
 
@@ -543,7 +553,11 @@ public final class Kits {
 		ItemStack egg = st(Items.CREEPER_SPAWN_EGG, count);
 		CompoundTag tag = new CompoundTag();
 		tag.putBoolean("ignited", true);
+		//#if MC >= 26.2
 		egg.set(DataComponents.ENTITY_DATA, TypedEntityData.of(EntityTypes.CREEPER, tag));
+		//#else
+		//$$ egg.set(DataComponents.ENTITY_DATA, TypedEntityData.of(EntityType.CREEPER, tag));
+		//#endif
 		return egg;
 	}
 

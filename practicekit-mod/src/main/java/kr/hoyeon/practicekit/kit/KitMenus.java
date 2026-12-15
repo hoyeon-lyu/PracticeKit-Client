@@ -16,7 +16,11 @@ import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
+//#if MC >= 26.1
 import net.minecraft.world.inventory.ContainerInput;
+//#else
+//$$ import net.minecraft.world.inventory.ClickType;
+//#endif
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -55,7 +59,7 @@ public final class KitMenus {
 	private static final Page[] PAGES = {
 		new Page("Main Kits", glass("blue"), glass("light_blue"),
 			new String[]{"sword", "axe", "mace", "uhc", "netherite_pot", "diamond_pot", "netherite"}, "crystal",
-			new String[]{"spear_mace", null, null, null, null, null, "#custom"}),
+			new String[]{kr.hoyeon.practicekit.compat.Spears.AVAILABLE ? "spear_mace" : null, null, null, null, null, null, "#custom"}),
 		new Page("Subtiers", glass("green"), glass("lime"),
 			new String[]{"tnt_cart", "diamond", "creeper", "bow", "elytra", "debuff", "trident"}, "og_vanilla",
 			new String[]{null, null, null, null, null, null, null}),
@@ -153,7 +157,11 @@ public final class KitMenus {
 
 	public static ItemStack pane(Item item) {
 		ItemStack st = new ItemStack(item);
+		//#if MC >= 26.4
+		//$$ st.set(DataComponents.TOOLTIP_DISPLAY, new TooltipDisplay(TooltipDisplay.DEFAULT.splitLines(), true, ReferenceSortedSets.emptySet()));
+		//#else
 		st.set(DataComponents.TOOLTIP_DISPLAY, new TooltipDisplay(true, ReferenceSortedSets.emptySet()));
+		//#endif
 		return st;
 	}
 
@@ -168,7 +176,8 @@ public final class KitMenus {
 			case "diamond_pot" -> PotionContents.createItemStack(Items.SPLASH_POTION, Potions.STRONG_HEALING);
 			case "netherite" -> new ItemStack(Items.NETHERITE_SWORD);
 			case "crystal" -> new ItemStack(Items.END_CRYSTAL);
-			case "spear_mace" -> new ItemStack(Items.NETHERITE_SPEAR);
+			// before 1.21.11 there is no spear item (a stored "spear_mace" battlefield is shown as the mace kit it plays as)
+			case "spear_mace" -> kr.hoyeon.practicekit.compat.Spears.AVAILABLE ? new ItemStack(Items.NETHERITE_SPEAR) : new ItemStack(Items.MACE);
 			case "tnt_cart" -> new ItemStack(Items.TNT_MINECART);
 			case "diamond" -> new ItemStack(Items.DIAMOND_CHESTPLATE);
 			case "creeper" -> new ItemStack(Items.CREEPER_SPAWN_EGG);
@@ -253,12 +262,20 @@ public final class KitMenus {
 		}
 
 		@Override
+		//#if MC >= 26.1
 		public void clicked(int slot, int button, ContainerInput input, Player player) {
+		//#else
+		//$$ public void clicked(int slot, int button, ClickType input, Player player) {
+		//#endif
 			if (player instanceof ServerPlayer sp) onClick(sp, slot, button, input);
 			// whatever the client guessed is put right by the next sync
 		}
 
+		//#if MC >= 26.1
 		abstract void onClick(ServerPlayer player, int slot, int button, ContainerInput input);
+		//#else
+		//$$ abstract void onClick(ServerPlayer player, int slot, int button, ClickType input);
+		//#endif
 	}
 
 	private static final class SelectMenu extends LockedMenu {
@@ -294,8 +311,13 @@ public final class KitMenus {
 		}
 
 		@Override
+		//#if MC >= 26.1
 		void onClick(ServerPlayer player, int slot, int button, ContainerInput input) {
 			if (input != ContainerInput.PICKUP || slot < 0 || slot >= 45) return;
+		//#else
+		//$$ void onClick(ServerPlayer player, int slot, int button, ClickType input) {
+		//$$ 	if (input != ClickType.PICKUP || slot < 0 || slot >= 45) return;
+		//#endif
 			if (slot == 40) {
 				click(player);
 				int next = page + (button == 1 ? -1 : 1);
@@ -353,8 +375,13 @@ public final class KitMenus {
 		}
 
 		@Override
+		//#if MC >= 26.1
 		void onClick(ServerPlayer player, int slot, int button, ContainerInput input) {
 			if (input != ContainerInput.PICKUP || slot < 0 || slot >= 45) return;
+		//#else
+		//$$ void onClick(ServerPlayer player, int slot, int button, ClickType input) {
+		//$$ 	if (input != ClickType.PICKUP || slot < 0 || slot >= 45) return;
+		//#endif
 			if (slot == 40) {
 				click(player);
 				later(() -> openSelect(player, 0));
@@ -453,8 +480,13 @@ public final class KitMenus {
 		}
 
 		@Override
+		//#if MC >= 26.1
 		void onClick(ServerPlayer player, int slot, int button, ContainerInput input) {
 			if (input != ContainerInput.PICKUP || slot < 0 || slot >= 54) return;
+		//#else
+		//$$ void onClick(ServerPlayer player, int slot, int button, ClickType input) {
+		//$$ 	if (input != ClickType.PICKUP || slot < 0 || slot >= 54) return;
+		//#endif
 			switch (slot) {
 				case BACK -> {
 					click(player);

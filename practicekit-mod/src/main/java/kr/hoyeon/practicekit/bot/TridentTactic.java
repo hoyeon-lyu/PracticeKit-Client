@@ -65,7 +65,11 @@ final class TridentTactic implements Tactic {
 				var src = self.damageSources().mobAttack(self);
 				if (t.hurtServer(level, src, 8F)) {
 					Vec3 kb = t.position().subtract(self.position()).normalize();
+					//#if MC >= 26.2
 					t.knockback(0.6, -kb.x, -kb.z, src, 8F);
+					//#else
+					//$$ t.knockback(0.6, -kb.x, -kb.z);
+					//#endif
 					b.stats.inc("riptide_hit");
 				}
 				self.setDeltaMovement(self.getDeltaMovement().scale(-0.2));
@@ -165,7 +169,11 @@ final class TridentTactic implements Tactic {
 		if (!BotBrain.place(level, self, spot, Blocks.WATER.defaultBlockState())) return false;
 		BotInventory.remove(s.inventory, Items.PUFFERFISH_BUCKET, 1);
 		BotInventory.add(s.inventory, new ItemStack(Items.BUCKET));
+		//#if MC >= 26.2
 		var fish = net.minecraft.world.entity.EntityTypes.PUFFERFISH.create(level, net.minecraft.world.entity.EntitySpawnReason.BUCKET);
+		//#else
+		//$$ var fish = net.minecraft.world.entity.EntityType.PUFFERFISH.create(level, net.minecraft.world.entity.EntitySpawnReason.BUCKET);
+		//#endif
 		if (fish != null) {
 			fish.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, 0F, 0F);
 			fish.setFromBucket(true);

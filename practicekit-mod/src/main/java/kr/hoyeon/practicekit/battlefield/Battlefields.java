@@ -33,7 +33,11 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+//#if MC >= 26.2
 import net.minecraft.world.entity.EntityTypes;
+//#else
+//$$ import net.minecraft.world.entity.EntityType;
+//#endif
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.entity.player.Player;
@@ -43,8 +47,13 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 import xyz.nucleoid.fantasy.Fantasy;
+//#if MC >= 26.1
 import xyz.nucleoid.fantasy.RuntimeLevelConfig;
 import xyz.nucleoid.fantasy.RuntimeLevelHandle;
+//#else
+//$$ import xyz.nucleoid.fantasy.RuntimeWorldConfig;
+//$$ import xyz.nucleoid.fantasy.RuntimeWorldHandle;
+//#endif
 import xyz.nucleoid.fantasy.util.VoidChunkGenerator;
 
 import java.io.IOException;
@@ -76,7 +85,11 @@ public final class Battlefields {
 	private static final int ENDING_TICKS = 60;
 
 	private static final Map<String, Battlefield> ALL = new TreeMap<>();
+	//#if MC >= 26.1
 	private static final Map<String, RuntimeLevelHandle> LEVELS = new HashMap<>();
+	//#else
+	//$$ private static final Map<String, RuntimeWorldHandle> LEVELS = new HashMap<>();
+	//#endif
 	/** Players with a snapshot on disk (their things are still to be given back). */
 	private static final Set<UUID> PENDING = new java.util.HashSet<>();
 	private static @Nullable MinecraftServer server;
@@ -235,8 +248,13 @@ public final class Battlefields {
 	}
 
 	static @Nullable ServerLevel level(Battlefield bf) {
+		//#if MC >= 26.1
 		RuntimeLevelHandle h = LEVELS.get(bf.name);
 		return h == null ? null : h.asLevel();
+		//#else
+		//$$ RuntimeWorldHandle h = LEVELS.get(bf.name);
+		//$$ return h == null ? null : h.asWorld();
+		//#endif
 	}
 
 	private static @Nullable ServerPlayer online(UUID id) {
@@ -305,17 +323,32 @@ public final class Battlefields {
 	 */
 	private static ServerLevel openLevel(Battlefield bf) {
 		MinecraftServer s = java.util.Objects.requireNonNull(server);
+		//#if MC >= 26.1
 		RuntimeLevelConfig cfg = new RuntimeLevelConfig();
+		//#else
+		//$$ RuntimeWorldConfig cfg = new RuntimeWorldConfig();
+		//#endif
 		if (bf.natural()) {
 			// 1.9: a real world from Minecraft's own generator, seeded per battlefield
 			Wilds.Spec spec = Wilds.MAPS.get(bf.map);
 			cfg.setDimensionType(Wilds.dimensionType(spec)).setGenerator(Wilds.generator(s, spec)).setSeed(bf.seed);
 		} else {
+			//#if MC >= 26.2
 			cfg.setDimensionType(Fantasy.DEFAULT_OVERWORLD_DIM_TYPE).setGenerator(new VoidChunkGenerator(s));
+			//#else
+			//$$ cfg.setDimensionType(Fantasy.DEFAULT_DIM_TYPE).setGenerator(new VoidChunkGenerator(s));
+			//#endif
 		}
 		cfg
+			//#if MC >= 26.2
 			.setClockTime(net.minecraft.world.clock.WorldClocks.OVERWORLD, 6000, true) // the clock this dimension type runs on: noon, stopped
+			//#else
+			//#endif
 			.setShouldTickTime(false)
+			//#if MC >= 26.1
+			//#else
+			//$$ .setTimeOfDay(6000) // noon, stopped
+			//#endif
 			.setDifficulty(Difficulty.NORMAL)
 			.setGameRule(GameRules.ADVANCE_WEATHER, false)
 			.setGameRule(GameRules.SPAWN_MOBS, false)
@@ -324,10 +357,19 @@ public final class Battlefields {
 			.setGameRule(GameRules.SPAWN_PATROLS, false)
 			.setGameRule(GameRules.SPAWN_WANDERING_TRADERS, false)
 			.setGameRule(GameRules.SPAWN_WARDENS, false);
+		//#if MC >= 26.1
 		RuntimeLevelHandle h = Fantasy.get(s).getOrOpenPersistentLevel(dimensionId(bf), cfg);
+		//#else
+		//$$ RuntimeWorldHandle h = Fantasy.get(s).getOrOpenPersistentWorld(dimensionId(bf), cfg);
+		//#endif
 		LEVELS.put(bf.name, h);
+		//#if MC >= 26.1
 		if (bf.natural()) Wilds.applyBorder(h.asLevel(), bf);
 		return h.asLevel();
+		//#else
+		//$$ if (bf.natural()) Wilds.applyBorder(h.asWorld(), bf);
+		//$$ return h.asWorld();
+		//#endif
 	}
 
 	static Battlefield create(String name, String type, ServerPlayer owner, @Nullable ServerPlayer opponent, int botLevel,
@@ -372,7 +414,11 @@ public final class Battlefields {
 
 	/** Deletes the battlefield's dimension and opens a fresh one for its current map: a new random seed, or the given one. */
 	private static void newWorld(Battlefield bf, @Nullable Long seed) {
+		//#if MC >= 26.1
 		RuntimeLevelHandle old = LEVELS.remove(bf.name);
+		//#else
+		//$$ RuntimeWorldHandle old = LEVELS.remove(bf.name);
+		//#endif
 		if (old == null) {
 			openLevel(bf); // the old dimension of a battlefield from an older version: open it to delete it
 			old = LEVELS.remove(bf.name);
@@ -396,7 +442,11 @@ public final class Battlefields {
 	/** Stops a match without a result (everyone goes back at once), then deletes the dimension and its files. */
 	static void delete(Battlefield bf) {
 		abort(bf);
+		//#if MC >= 26.1
 		RuntimeLevelHandle h = LEVELS.remove(bf.name);
+		//#else
+		//$$ RuntimeWorldHandle h = LEVELS.remove(bf.name);
+		//#endif
 		if (h == null) { // never opened this session (an arena from 1.8 waiting for its new world): open it to delete it
 			openLevel(bf);
 			h = LEVELS.remove(bf.name);
@@ -739,7 +789,11 @@ public final class Battlefields {
 	 */
 	private static Mannequin spawnBot(Battlefield bf, ServerLevel level, int i, int slot, java.util.Set<String> taken) {
 		Battlefield.BotSpec spec = bf.specs().get(i);
+		//#if MC >= 26.2
 		Mannequin bot = EntityTypes.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
+		//#else
+		//$$ Mannequin bot = EntityType.MANNEQUIN.create(level, EntitySpawnReason.COMMAND);
+		//#endif
 		if (bot == null) return null;
 		Vec3 at = bf.slot(slot);
 		float yaw = bf.slotYaw(slot);
@@ -843,17 +897,30 @@ public final class Battlefields {
 		Set<Long> want = new java.util.HashSet<>();
 		for (Vec3 at : points) {
 			int cx = Mth.floor(at.x) >> 4, cz = Mth.floor(at.z) >> 4;
+			//#if MC >= 26.1
 			for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) want.add(ChunkPos.pack(cx + dx, cz + dz));
+			//#else
+			//$$ for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) want.add(ChunkPos.asLong(cx + dx, cz + dz));
+			//#endif
 		}
 		if (points.length == 1) want.addAll(bf.spawnChunks); // the spawns stay loaded for the whole match
 		else bf.spawnChunks = new java.util.HashSet<>(want);
+		//#if MC >= 26.2
 		for (long c : bf.forced) if (!want.contains(c)) level.setChunkForced(ChunkPos.unpack(c).x(), ChunkPos.unpack(c).z(), false);
 		for (long c : want) if (!bf.forced.contains(c)) level.setChunkForced(ChunkPos.unpack(c).x(), ChunkPos.unpack(c).z(), true);
+		//#else
+		//$$ for (long c : bf.forced) if (!want.contains(c)) level.setChunkForced(ChunkPos.getX(c), ChunkPos.getZ(c), false);
+		//$$ for (long c : want) if (!bf.forced.contains(c)) level.setChunkForced(ChunkPos.getX(c), ChunkPos.getZ(c), true);
+		//#endif
 		bf.forced = want;
 	}
 
 	private static void unforce(Battlefield bf, ServerLevel level) {
+		//#if MC >= 26.2
 		for (long c : bf.forced) level.setChunkForced(ChunkPos.unpack(c).x(), ChunkPos.unpack(c).z(), false);
+		//#else
+		//$$ for (long c : bf.forced) level.setChunkForced(ChunkPos.getX(c), ChunkPos.getZ(c), false);
+		//#endif
 		bf.forced = new java.util.HashSet<>();
 		bf.spawnChunks = new java.util.HashSet<>();
 	}
@@ -1349,7 +1416,11 @@ public final class Battlefields {
 	}
 
 	private static void afterDeath(LivingEntity e, DamageSource source) {
+		//#if MC >= 26.1
 		if (!(e instanceof Mannequin m) || !m.entityTags().contains(BOT_TAG)) return;
+		//#else
+		//$$ if (!(e instanceof Mannequin m) || !m.getTags().contains(BOT_TAG)) return;
+		//#endif
 		dropAll(m);
 		for (Battlefield bf : ALL.values()) {
 			// 1.18: the round is won when the last bot of a bot battle goes down

@@ -1,5 +1,6 @@
 package kr.hoyeon.screenrecorder.mixin;
 
+import kr.hoyeon.screenrecorder.Mc;
 import kr.hoyeon.screenrecorder.Recorder;
 import kr.hoyeon.screenrecorder.ScreenRecorderMod;
 import net.minecraft.client.Minecraft;
@@ -19,9 +20,17 @@ public abstract class MinecraftMixin {
 	@Final
 	public GameRenderer gameRenderer;
 
+	//#if MC < 26.1
+	//$$ @Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;blitToScreen()V"))
+	//#elif MC < 26.2
+	//$$ @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/pipeline/RenderTarget;blitToScreen()V"))
+	//#elif MC < 26.3
 	@Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/systems/CommandEncoder;submit()V"))
+	//#else
+	//$$ @Inject(method = "renderFrame", at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/commands/CommandEncoder;submit()V"))
+	//#endif
 	private void screenrecorder$capture(boolean advanceGameTime, CallbackInfo ci) {
-		Recorder.onFrame(this.gameRenderer.mainRenderTarget());
+		Recorder.onFrame(Mc.mainTarget());
 	}
 
 	@Inject(method = "createTitle", at = @At("RETURN"), cancellable = true)

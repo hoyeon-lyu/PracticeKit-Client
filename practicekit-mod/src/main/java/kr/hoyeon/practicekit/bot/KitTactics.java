@@ -92,7 +92,11 @@ final class KitTactics {
 
 	/** Respawn anchors blow up when used where they can't set spawn (the Overworld, the End). */
 	static boolean anchorExplodes(ServerLevel level, BlockPos pos) {
+		//#if MC >= 1.21.11
 		return !RespawnAnchorBlock.canSetSpawn(level, pos);
+		//#else
+		//$$ return !RespawnAnchorBlock.canSetSpawn(level);
+		//#endif
 	}
 
 	/** Same blast as vanilla RespawnAnchorBlock.explode (power 5, fire). */

@@ -1,0 +1,14 @@
+# condition	old	new   (PracticeKit only; see tools/mcver/preprocess.py). Before 1.21.11 there are no spears: compat/Spears.java
+MC < 1.21.11	net.minecraft.world.item.component.PiercingWeapon	kr.hoyeon.practicekit.compat.Spears.PiercingWeapon
+MC < 1.21.11	net.minecraft.world.item.component.AttackRange	kr.hoyeon.practicekit.compat.Spears.AttackRange
+MC < 1.21.11	net.minecraft.core.component.DataComponents.PIERCING_WEAPON	kr.hoyeon.practicekit.compat.Spears.PIERCING_WEAPON
+MC < 1.21.11	net.minecraft.core.component.DataComponents.KINETIC_WEAPON	kr.hoyeon.practicekit.compat.Spears.KINETIC_WEAPON
+MC < 1.21.11	net.minecraft.core.component.DataComponents.ATTACK_RANGE	kr.hoyeon.practicekit.compat.Spears.ATTACK_RANGE
+MC < 1.21.11	DataComponents.PIERCING_WEAPON	kr.hoyeon.practicekit.compat.Spears.PIERCING_WEAPON
+MC < 1.21.11	DataComponents.KINETIC_WEAPON	kr.hoyeon.practicekit.compat.Spears.KINETIC_WEAPON
+MC < 1.21.11	DataComponents.ATTACK_RANGE	kr.hoyeon.practicekit.compat.Spears.ATTACK_RANGE
+MC < 1.21.11	net.minecraft.world.item.enchantment.Enchantments.LUNGE	kr.hoyeon.practicekit.compat.Spears.LUNGE
+MC < 1.21.11	Enchantments.LUNGE	kr.hoyeon.practicekit.compat.Spears.LUNGE
+MC < 1.21.11	Items.NETHERITE_SPEAR	kr.hoyeon.practicekit.compat.Spears.NETHERITE
+MC < 1.21.11	Items.DIAMOND_SPEAR	kr.hoyeon.practicekit.compat.Spears.DIAMOND
+MC < 1.21.11	self.entityAttackRange()	kr.hoyeon.practicekit.compat.Spears.AttackRange.DEFAULT

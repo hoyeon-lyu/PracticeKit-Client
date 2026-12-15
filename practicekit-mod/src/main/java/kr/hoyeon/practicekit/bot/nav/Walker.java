@@ -260,7 +260,7 @@ public final class Walker {
 		double d = Math.sqrt(dx * dx + dz * dz);
 		if (d <= max) return to;
 		double k = max / d;
-		return BlockPos.containing(from.getX() + dx * k, from.getY() + Mth.clamp(dy, -max, max), from.getZ() + dz * k);
+		return BlockPos.containing(from.getX() + dx * k, from.getY() + Compat.clamp(dy, -max, max), from.getZ() + dz * k);
 	}
 
 	/** Walks one block at a time toward target, mining whatever blocks the way. */

@@ -5,7 +5,12 @@ import kr.hoyeon.practicekit.item.ModItems;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+//#if MC >= 26.2
 import net.minecraft.world.entity.EntityTypes;
+//#else
+//$$ import net.minecraft.world.entity.EntityType;
+//$$ import net.minecraft.world.entity.LivingEntity;
+//#endif
 import net.minecraft.world.entity.ai.attributes.Attributes;
 
 import java.util.ArrayList;
@@ -34,8 +39,13 @@ public final class PracticeKit implements ModInitializer {
 		kr.hoyeon.practicekit.ui.PracticeMenu.init(); // 1.17: /pk, one menu for every command
 		// Mannequins get the attack attributes a player has, so vanilla weapon code (spear jabs and charges,
 		// mace smash, attack cooldown) works for practice bots exactly as it does for players.
+		//#if MC >= 26.2
 		FabricDefaultAttributeRegistry.MODIFY.register(ctx -> ctx.modify(EntityTypes.MANNEQUIN, (type, builder) ->
 			builder.add(Attributes.ATTACK_DAMAGE, 1.0).add(Attributes.ATTACK_SPEED, 4.0).add(Attributes.MOVEMENT_SPEED, 0.1)));
+		//#else
+		//$$ FabricDefaultAttributeRegistry.register(EntityType.MANNEQUIN, LivingEntity.createLivingAttributes()
+		//$$ 	.add(Attributes.ATTACK_DAMAGE, 1.0).add(Attributes.ATTACK_SPEED, 4.0).add(Attributes.MOVEMENT_SPEED, 0.1));
+		//#endif
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
 			kr.hoyeon.practicekit.bot.BotCommands.register(dispatcher);
 			kr.hoyeon.practicekit.ui.PracticeMenu.register(dispatcher);

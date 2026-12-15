@@ -1,5 +1,6 @@
 package kr.hoyeon.practicekit.battlefield;
 
+import kr.hoyeon.practicekit.compat.Compat;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -13,7 +14,6 @@ import kr.hoyeon.practicekit.bot.BotTargets;
 import kr.hoyeon.practicekit.bot.Kits;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
@@ -43,19 +43,19 @@ public final class BattlefieldCommands {
 		dispatcher.register(Commands.literal("battlefield")
 			.then(Commands.literal("new")
 				.then(Commands.argument("type", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(Kits.DESCRIPTIONS.keySet(), b))
+					.suggests((c, b) -> Compat.suggest(Kits.DESCRIPTIONS.keySet(), b))
 					.then(Commands.argument("opponent", StringArgumentType.word())
 						.suggests((c, b) -> {
 							List<String> names = new ArrayList<>(List.of("bot", "none"));
 							for (ServerPlayer p : c.getSource().getServer().getPlayerList().getPlayers()) {
 								if (p != c.getSource().getEntity()) names.add(p.getName().getString());
 							}
-							return SharedSuggestionProvider.suggest(names, b);
+							return Compat.suggest(names, b);
 						})
 						// bot battles: "as <Name>" makes the bot an Unstable SMP character (Persona)
 						.then(Commands.literal("as")
 							.then(Commands.argument("persona", StringArgumentType.word())
-								.suggests((c, b) -> SharedSuggestionProvider.suggest(Persona.names(), b))
+								.suggests((c, b) -> Compat.suggest(Persona.names(), b))
 								.then(nameChain())))
 						.then(nameChain()))))
 			.then(Commands.literal("modify")
@@ -69,16 +69,16 @@ public final class BattlefieldCommands {
 							.executes(ctx -> modify(ctx, "customkit", null))))
 					.then(Commands.literal("level")
 						.then(Commands.argument("level", StringArgumentType.word())
-							.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
+							.suggests((c, b) -> Compat.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
 							.executes(ctx -> modify(ctx, "level", StringArgumentType.getString(ctx, "level")))))
 					.then(Commands.literal("map")
 						.then(Commands.argument("map", StringArgumentType.word())
-							.suggests((c, b) -> SharedSuggestionProvider.suggest(Wilds.allNames(), b))
+							.suggests((c, b) -> Compat.suggest(Wilds.allNames(), b))
 							.executes(ctx -> modify(ctx, "map", StringArgumentType.getString(ctx, "map")))))
 					// the terrain's seed: a number, any word (hashed like the world creation screen does) or random
 					.then(Commands.literal("seed")
 						.then(Commands.argument("seed", StringArgumentType.word())
-							.suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("random"), b))
+							.suggests((c, b) -> Compat.suggest(List.of("random"), b))
 							.executes(ctx -> modify(ctx, "seed", StringArgumentType.getString(ctx, "seed")))))
 					// 1.18: seconds before a round starts
 					.then(Commands.literal("countdown")
@@ -98,46 +98,46 @@ public final class BattlefieldCommands {
 								.suggests((c, b) -> {
 									List<String> names = new ArrayList<>();
 									for (ServerPlayer p : c.getSource().getServer().getPlayerList().getPlayers()) names.add(p.getName().getString());
-									return SharedSuggestionProvider.suggest(names, b);
+									return Compat.suggest(names, b);
 								})
 								.executes(ctx -> modify(ctx, "access.add", StringArgumentType.getString(ctx, "player")))))
 						.then(Commands.literal("remove")
 							.then(Commands.argument("player", StringArgumentType.word())
 								.suggests((c, b) -> {
 									Battlefield bf = Battlefields.get(StringArgumentType.getString(c, "name").toLowerCase(Locale.ROOT));
-									return SharedSuggestionProvider.suggest(bf == null ? List.of() : new ArrayList<>(bf.accessList.values()), b);
+									return Compat.suggest(bf == null ? List.of() : new ArrayList<>(bf.accessList.values()), b);
 								})
 								.executes(ctx -> modify(ctx, "access.remove", StringArgumentType.getString(ctx, "player")))))
 						.then(Commands.literal("clear").executes(ctx -> modify(ctx, "access.clear", null))))
 					.then(Commands.literal("target")
 						.then(Commands.argument("spec", StringArgumentType.word())
-							.suggests((c, b) -> SharedSuggestionProvider.suggest(BotTargets.suggestions(c.getSource().getServer()), b))
+							.suggests((c, b) -> Compat.suggest(BotTargets.suggestions(c.getSource().getServer()), b))
 							.executes(ctx -> modify(ctx, "target", StringArgumentType.getString(ctx, "spec")))))
 					.then(Commands.literal("kit")
 						.then(Commands.argument("kit", StringArgumentType.word())
-							.suggests((c, b) -> SharedSuggestionProvider.suggest(kitChoices(), b))
+							.suggests((c, b) -> Compat.suggest(kitChoices(), b))
 							.executes(ctx -> modify(ctx, "kit", StringArgumentType.getString(ctx, "kit")))))
 					.then(Commands.literal("bot")
 						.then(Commands.argument("index", IntegerArgumentType.integer(1, Battlefield.MAX_BOTS))
 							.then(Commands.literal("kit")
 								.then(Commands.argument("value", StringArgumentType.word())
-									.suggests((c, b) -> SharedSuggestionProvider.suggest(kitChoices(), b))
+									.suggests((c, b) -> Compat.suggest(kitChoices(), b))
 									.executes(ctx -> modify(ctx, "bot.kit", StringArgumentType.getString(ctx, "value")))))
 							.then(Commands.literal("level")
 								.then(Commands.argument("value", StringArgumentType.word())
-									.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
+									.suggests((c, b) -> Compat.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
 									.executes(ctx -> modify(ctx, "bot.level", StringArgumentType.getString(ctx, "value")))))
 							.then(Commands.literal("persona")
 								.then(Commands.argument("value", StringArgumentType.word())
 									.suggests((c, b) -> {
 										List<String> n = new ArrayList<>(Persona.names());
 										n.add("none");
-										return SharedSuggestionProvider.suggest(n, b);
+										return Compat.suggest(n, b);
 									})
 									.executes(ctx -> modify(ctx, "bot.persona", StringArgumentType.getString(ctx, "value")))))
 							.then(Commands.literal("target")
 								.then(Commands.argument("value", StringArgumentType.word())
-									.suggests((c, b) -> SharedSuggestionProvider.suggest(BotTargets.suggestions(c.getSource().getServer()), b))
+									.suggests((c, b) -> Compat.suggest(BotTargets.suggestions(c.getSource().getServer()), b))
 									.executes(ctx -> modify(ctx, "bot.target", StringArgumentType.getString(ctx, "value")))))
 							// 2.5: the bot's skin (a saved or bundled skin, a player's name, or random)
 							.then(Commands.literal("skin")
@@ -146,7 +146,7 @@ public final class BattlefieldCommands {
 										List<String> n = new ArrayList<>();
 										n.add("random");
 										for (kr.hoyeon.practicekit.bot.SkinLibrary.Entry e : kr.hoyeon.practicekit.bot.SkinLibrary.all(c.getSource().getServer())) n.add(e.name());
-										return SharedSuggestionProvider.suggest(n, b);
+										return Compat.suggest(n, b);
 									})
 									.executes(ctx -> modify(ctx, "bot.skin", StringArgumentType.getString(ctx, "value")))))))))
 			.then(Commands.literal("join")
@@ -158,7 +158,7 @@ public final class BattlefieldCommands {
 						if (c.getSource().getEntity() instanceof ServerPlayer p) {
 							for (Battlefield bf : Battlefields.all()) if (bf.canJoin(p.getUUID()) && !bf.inMatch()) names.add(bf.name);
 						}
-						return SharedSuggestionProvider.suggest(names, b);
+						return Compat.suggest(names, b);
 					})
 					.executes(ctx -> join(ctx, null))
 					// a kit saved with /kit save, instead of the type's built-in kit
@@ -173,7 +173,7 @@ public final class BattlefieldCommands {
 					.suggests((c, b) -> {
 						List<String> n = new ArrayList<>(List.of("default"));
 						n.addAll(kr.hoyeon.practicekit.kit.PlayerKits.list(c.getSource().getServer()));
-						return SharedSuggestionProvider.suggest(n, b);
+						return Compat.suggest(n, b);
 					})
 					.executes(BattlefieldCommands::kit)))
 			// 2.6: start the match with everybody waiting in the arena (and its bots)
@@ -205,12 +205,12 @@ public final class BattlefieldCommands {
 							BoolArgumentType.getBool(ctx, "customkit"), null))
 						// the bot's level (bot battles): 0-1000 or a tier name
 						.then(Commands.argument("botlevel", StringArgumentType.word())
-							.suggests((c, b) -> SharedSuggestionProvider.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
+							.suggests((c, b) -> Compat.suggest(PracticeKit.LEVEL_SUGGESTIONS, b))
 							.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
 								BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel")))
 							// the terrain's seed (a number, a word or random); "-" in place of the level for player battles
 							.then(Commands.argument("seed", StringArgumentType.word())
-								.suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("random"), b))
+								.suggests((c, b) -> Compat.suggest(List.of("random"), b))
 								.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
 									BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel")))
 								// 1.18: seconds of countdown before each round (default 5)
@@ -219,7 +219,7 @@ public final class BattlefieldCommands {
 										BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel")))
 									// 1.18: the map to start with (instead of the kit's default)
 									.then(Commands.argument("map", StringArgumentType.word())
-										.suggests((c, b) -> SharedSuggestionProvider.suggest(Wilds.allNames(), b))
+										.suggests((c, b) -> Compat.suggest(Wilds.allNames(), b))
 										.executes(ctx -> create(ctx, IntegerArgumentType.getInteger(ctx, "rounds"), IntegerArgumentType.getInteger(ctx, "wins"),
 											BoolArgumentType.getBool(ctx, "customkit"), StringArgumentType.getString(ctx, "botlevel"))))))))));
 	}
@@ -282,7 +282,7 @@ public final class BattlefieldCommands {
 
 	private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestKits(
 			CommandContext<CommandSourceStack> c, com.mojang.brigadier.suggestion.SuggestionsBuilder b) {
-		return SharedSuggestionProvider.suggest(kr.hoyeon.practicekit.kit.PlayerKits.list(c.getSource().getServer()), b);
+		return Compat.suggest(kr.hoyeon.practicekit.kit.PlayerKits.list(c.getSource().getServer()), b);
 	}
 
 	/** Arenas the sender may change or delete: their own, or all of them for an operator. */
@@ -292,11 +292,17 @@ public final class BattlefieldCommands {
 		boolean admin = isAdmin(c.getSource());
 		UUID me = c.getSource().getEntity() instanceof ServerPlayer p ? p.getUUID() : null;
 		for (Battlefield bf : Battlefields.all()) if (admin || bf.owner.equals(me)) names.add(bf.name);
-		return SharedSuggestionProvider.suggest(names, b);
+		return Compat.suggest(names, b);
 	}
 
 	private static boolean isAdmin(CommandSourceStack src) {
+		//#if MC >= 26.4
+		//$$ return net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS.check(src.permissions());
+		//#elif MC >= 1.21.11
 		return Commands.LEVEL_GAMEMASTERS.check(src.permissions());
+		//#else
+		//$$ return src.hasPermission(2);
+		//#endif
 	}
 
 	private static int create(CommandContext<CommandSourceStack> ctx, int rounds, int wins, boolean customKits, String levelText)

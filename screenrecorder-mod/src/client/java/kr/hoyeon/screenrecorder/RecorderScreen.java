@@ -74,7 +74,7 @@ public final class RecorderScreen extends Screen {
 
 	@Override
 	public void onClose() {
-		minecraft.gui.setScreen(parent);
+		Mc.setScreen(parent);
 	}
 
 	// ------------------------------------------------------------------ layout
@@ -302,7 +302,7 @@ public final class RecorderScreen extends Screen {
 	}
 
 	private CycleButton<Boolean> toggle(String key, boolean value, Consumer<Boolean> set) {
-		CycleButton<Boolean> b = CycleButton.booleanBuilder(t("on"), t("off"), value)
+		CycleButton<Boolean> b = Cycles.onOff(t("on"), t("off"), value)
 			.withTooltip(v -> Tooltip.create(t(key + ".tip")))
 			.create(0, 0, 100, 20, t(key), (btn, v) -> {
 				set.accept(v);
@@ -313,7 +313,7 @@ public final class RecorderScreen extends Screen {
 
 	/** A switch that changes what a session records (it starts again after the screen closes). */
 	private CycleButton<Boolean> toggleR(String key, boolean value, Consumer<Boolean> set) {
-		return CycleButton.booleanBuilder(t("on"), t("off"), value)
+		return Cycles.onOff(t("on"), t("off"), value)
 			.withTooltip(v -> Tooltip.create(t(key + ".tip")))
 			.create(0, 0, 100, 20, t(key), (btn, v) -> {
 				set.accept(v);
@@ -323,7 +323,7 @@ public final class RecorderScreen extends Screen {
 
 	private <T> CycleButton<T> cycle(String key, List<T> values, T value, Consumer<T> set, java.util.function.Function<T, Component> name) {
 		boolean restart = !(key.equals("corner") || key.equals("keys_corner") || key.equals("scale"));
-		return CycleButton.builder(name, value)
+		return Cycles.cycle(name, value)
 			.withValues(values)
 			.withTooltip(v -> Tooltip.create(t(key + ".tip")))
 			.create(0, 0, 100, 20, t(key), (btn, v) -> {
@@ -382,8 +382,15 @@ public final class RecorderScreen extends Screen {
 	}
 
 	@Override
+	//#if MC >= 26.4
+	//$$ public void extractRenderState(GuiGraphicsExtractor g) {
+	//$$ 	super.extractRenderState(g);
+	//$$ 	int mouseX = g.mouseX(), mouseY = g.mouseY();
+	//$$ 	float a = g.partialTicks();
+	//#else
 	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
 		super.extractRenderState(g, mouseX, mouseY, a);
+	//#endif
 		g.centeredText(font, title.getString() + "  -  " + status(), width / 2, 8, 0xFFFFFFFF);
 		switch (tab) {
 			case SCREEN -> drawPreview(g);
@@ -450,7 +457,7 @@ public final class RecorderScreen extends Screen {
 		if (r == null) {
 			lines.add(t("info.checking").getString());
 		} else {
-			var main = minecraft.gameRenderer.mainRenderTarget();
+			var main = Mc.mainTarget();
 			Plan p = Plan.make(c, r, main.width, main.height);
 			lines.add(t("info.size", p.width() + "x" + p.height(), p.fps()).getString());
 			lines.add(r.builtin() ? t("info.builtin").getString() : t(r.hardware() ? "info.encoder_hw" : "info.encoder_cpu", r.encoder()).getString());
@@ -524,6 +531,6 @@ public final class RecorderScreen extends Screen {
 	/** Opened from a command: the chat closes first, so this waits a tick. */
 	static void openSoon() {
 		Minecraft mc = Minecraft.getInstance();
-		mc.execute(() -> mc.execute(() -> mc.gui.setScreen(new RecorderScreen(mc.gui.screen()))));
+		mc.execute(() -> mc.execute(() -> Mc.setScreen(new RecorderScreen(Mc.screen()))));
 	}
 }

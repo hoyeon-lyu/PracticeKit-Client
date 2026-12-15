@@ -34,6 +34,10 @@ public abstract class CreeperMixin extends Monster {
 		this.targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, LivingEntity.class, true,
 			(LivingEntity target, net.minecraft.server.level.ServerLevel level) -> target instanceof Player
 				|| target instanceof PracticeBotHolder bot && bot.practicekit$isBot()
+				//#if MC >= 26.1
 				&& !this.entityTags().contains(PracticeBotHolder.CREEPER_OWNER_TAG + target.getStringUUID())));
+				//#else
+				//$$ && !this.getTags().contains(PracticeBotHolder.CREEPER_OWNER_TAG + target.getStringUUID())));
+				//#endif
 	}
 }

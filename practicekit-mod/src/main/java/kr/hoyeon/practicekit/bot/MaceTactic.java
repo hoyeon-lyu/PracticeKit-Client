@@ -337,6 +337,7 @@ final class MaceTactic implements Tactic {
 				pearl = null;
 				b.ins.teleported("mace_pearl_catch"); // 2.8.9 measurement only
 				self.teleportTo(at.x, at.y, at.z);
+				if (Compat.PEARL_RESETS_MOMENTUM) self.setDeltaMovement(Vec3.ZERO); // 26.3+: a pearl teleport stops you
 				self.resetFallDistance();
 				level.playSound(null, at.x, at.y, at.z, SoundEvents.WIND_CHARGE_BURST.value(), SoundSource.NEUTRAL, 1F, 1F);
 				level.playSound(null, at.x, at.y, at.z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.NEUTRAL, 0.6F, 1F);

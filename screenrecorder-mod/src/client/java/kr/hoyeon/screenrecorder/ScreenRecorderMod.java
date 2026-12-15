@@ -22,7 +22,6 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -54,12 +53,16 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 		menu = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.screenrecorder.menu", InputConstants.UNKNOWN.getValue(), CATEGORY));
 
 		// overlays the player switched on (recording time, keys, CPS, ...), drawn over the rest of the HUD
+		//#if MC >= 26.4
+		//$$ HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("screenrecorder", "overlay"), g -> Overlay.hud(g));
+		//#else
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("screenrecorder", "overlay"), (g, delta) -> Overlay.hud(g));
+		//#endif
 
 		// the Esc menu gets a "Recorder" button (bottom left corner) that opens the recorder's own menu
 		ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
 			if (screen instanceof PauseScreen ps && ps.showsPauseMenu()) {
-				Button b = Button.builder(Component.translatable("screenrecorder.ui.pause_button"), x -> client.gui.setScreen(new RecorderScreen(screen)))
+				Button b = Button.builder(Component.translatable("screenrecorder.ui.pause_button"), x -> Mc.setScreen(new RecorderScreen(screen)))
 					.bounds(4, h - 24, 90, 20).tooltip(Tooltip.create(Component.translatable("screenrecorder.ui.pause_button.tip"))).build();
 				Screens.getWidgets(screen).add(b);
 			}
@@ -77,11 +80,11 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 			while (toggle.consumeClick()) Recorder.toggle();
 			while (replay.consumeClick()) Recorder.saveReplay(Recorder.config().replaySeconds);
 			while (replay60.consumeClick()) Recorder.saveReplay(60);
-			while (menu.consumeClick()) mc.gui.setScreen(new RecorderScreen(mc.gui.screen()));
+			while (menu.consumeClick()) Mc.setScreen(new RecorderScreen(Mc.screen()));
 			Recorder.tick(mc);
 			while (mute.consumeClick()) {
 				if (Recorder.toggleMute() && mc.player != null) {
-					mc.player.sendOverlayMessage(Component.translatable(Recorder.muted() ? "screenrecorder.mic_muted" : "screenrecorder.mic_on"));
+					Mc.actionBar(Component.translatable(Recorder.muted() ? "screenrecorder.mic_muted" : "screenrecorder.mic_on"));
 				}
 			}
 			// the title shows the running time
@@ -142,7 +145,7 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 				})))
 			.then(ClientCommands.literal("replay")
 				.then(ClientCommands.argument("mode", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("on", "off", "auto"), b))
+					.suggests((c, b) -> suggest(List.of("on", "off", "auto"), b))
 					.executes(c -> {
 						RecConfig cfg = RecConfig.load();
 						cfg.replayBuffer = StringArgumentType.getString(c, "mode");
@@ -188,7 +191,7 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 			}))
 			.then(ClientCommands.literal("set")
 				.then(ClientCommands.argument("key", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(KEYS, b))
+					.suggests((c, b) -> suggest(KEYS, b))
 					.then(ClientCommands.argument("value", StringArgumentType.greedyString())
 						.executes(ScreenRecorderMod::set))))));
 	}
@@ -207,7 +210,7 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 		Minecraft mc = Minecraft.getInstance();
 		Thread t = new Thread(() -> {
 			Probe.Result r = Probe.get(cfg);
-			var main = mc.gameRenderer.mainRenderTarget();
+			var main = Mc.mainTarget();
 			Plan p = Plan.make(cfg, r, main.width, main.height);
 			mc.execute(() -> {
 				say(c, Component.translatable("screenrecorder.status_idle", p.describe(),
@@ -297,5 +300,32 @@ public final class ScreenRecorderMod implements ClientModInitializer {
 		if (!Recorder.recording()) return Recorder.replayRunning() ? "◉ REPLAY | " + original : original;
 		long s = Recorder.seconds();
 		return String.format("● REC %d:%02d%s | %s", s / 60, s % 60, Recorder.muted() ? " (mic off)" : "", original);
+	}
+
+	/**
+	 * Command suggestions exactly as SharedSuggestionProvider.suggest made them (gone in 26.4): a word matches when
+	 * what was typed is at its start or right after a '.', '_' or '/' (case ignored), in the order given.
+	 */
+	private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(Iterable<String> words,
+		com.mojang.brigadier.suggestion.SuggestionsBuilder b) {
+		String typed = b.getRemaining().toLowerCase(java.util.Locale.ROOT);
+		for (String w : words) if (matchesPart(typed, w.toLowerCase(java.util.Locale.ROOT))) b.suggest(w);
+		return b.buildFuture();
+	}
+
+	private static boolean matchesPart(String typed, String word) {
+		for (int i = 0; !word.startsWith(typed, i); ) {
+			int next = -1;
+			for (int j = i; j < word.length(); j++) {
+				char c = word.charAt(j);
+				if (c == '.' || c == '_' || c == '/') {
+					next = j;
+					break;
+				}
+			}
+			if (next < 0) return false;
+			i = next + 1;
+		}
+		return true;
 	}
 }

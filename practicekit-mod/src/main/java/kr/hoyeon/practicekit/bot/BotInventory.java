@@ -117,7 +117,11 @@ public final class BotInventory {
 		return st.getItem() instanceof net.minecraft.world.item.BlockItem bi
 			&& bi.getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock
 			&& st.getOrDefault(net.minecraft.core.component.DataComponents.CONTAINER,
+			//#if MC >= 26.1
 			net.minecraft.world.item.component.ItemContainerContents.EMPTY).nonEmptyItemCopyStream().findAny().isPresent();
+			//#else
+			//$$ net.minecraft.world.item.component.ItemContainerContents.EMPTY).nonEmptyStream().map(ItemStack::copy).findAny().isPresent();
+			//#endif
 	}
 
 	/**
@@ -128,7 +132,11 @@ public final class BotInventory {
 		for (int i = 0; i < inv.size(); i++) {
 			ItemStack box = inv.get(i);
 			if (!isFullShulker(box)) continue;
+			//#if MC >= 26.1
 			List<ItemStack> contents = box.get(net.minecraft.core.component.DataComponents.CONTAINER).nonEmptyItemCopyStream().toList();
+			//#else
+			//$$ List<ItemStack> contents = box.get(net.minecraft.core.component.DataComponents.CONTAINER).nonEmptyStream().map(ItemStack::copy).toList();
+			//#endif
 			// try it on a copy first: nothing may be dropped
 			List<ItemStack> trial = new java.util.ArrayList<>();
 			for (int j = 0; j < inv.size(); j++) if (j != i) trial.add(inv.get(j).copy());

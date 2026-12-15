@@ -3,7 +3,11 @@ package kr.hoyeon.practicekit.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+//#if MC >= 26.1
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+//#else
+//$$ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+//#endif
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.loader.api.FabricLoader;
@@ -64,15 +68,41 @@ public final class PracticeKitClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		load();
+		//#if MC >= 26.1
 		toggleCrosshair = KeyMappingHelper.registerKeyMapping(
+		//#else
+		//$$ toggleCrosshair = KeyBindingHelper.registerKeyBinding(
+		//#endif
 			new KeyMapping("key.practicekit.toggle_crosshair", InputConstants.KEY_F7, CATEGORY));
+		//#if MC >= 26.1
 		openMenu = KeyMappingHelper.registerKeyMapping(
+		//#else
+		//$$ openMenu = KeyBindingHelper.registerKeyBinding(
+		//#endif
 			new KeyMapping("key.practicekit.open_menu", InputConstants.KEY_RSHIFT, CATEGORY));
 
 		// Wrap the vanilla crosshair element: it is only drawn while the toggle is on.
+		//#if MC >= 26.4
+		//$$ HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, original -> new net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement() {
+		//$$ 	@Override
+		//$$ 	public void update(net.minecraft.client.DeltaTracker deltaTracker) {
+		//$$ 		original.update(deltaTracker);
+		//$$ 	}
+		//$$
+		//$$ 	@Override
+		//$$ 	public void extractRenderState(net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
+		//$$ 		if (crosshairVisible) original.extractRenderState(graphics);
+		//$$ 	}
+		//$$ });
+		//#else
 		HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, original -> (graphics, deltaTracker) -> {
+			//#if MC >= 26.1
 			if (crosshairVisible) original.extractRenderState(graphics, deltaTracker);
+			//#else
+			//$$ if (crosshairVisible) original.render(graphics, deltaTracker);
+			//#endif
 		});
+		//#endif
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (openMenu.consumeClick()) {
@@ -83,8 +113,13 @@ public final class PracticeKitClient implements ClientModInitializer {
 				crosshairVisible = !crosshairVisible;
 				save();
 				if (client.player != null) {
+					//#if MC >= 26.1
 					client.player.sendOverlayMessage(Component.translatable(
 						crosshairVisible ? "message.practicekit.crosshair_on" : "message.practicekit.crosshair_off"));
+					//#else
+					//$$ client.player.displayClientMessage(Component.translatable(
+					//$$ 	crosshairVisible ? "message.practicekit.crosshair_on" : "message.practicekit.crosshair_off"), true);
+					//#endif
 				}
 			}
 		});
