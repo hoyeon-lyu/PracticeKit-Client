@@ -1,6 +1,7 @@
 package kr.hoyeon.practicekit.bot;
 
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -17,6 +18,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.io.IOException;
@@ -25,8 +27,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * 2.8.3: evaluating what the learning is worth. Evaluation only runs with the learning frozen.
@@ -59,6 +63,15 @@ public final class EvalRunner {
 
 	/** 2.8.5: several runs may go at once (separate arenas); each pair fights only by name. */
 	private static final List<Run> RUNS = new ArrayList<>();
+	private static final int WALL_RECOVERY_TRIGGER_TICKS = 5, WALL_RECOVERY_COOLDOWN_TICKS = 20;
+	private static final int WALL_RECOVERY_MAX_ATTEMPTS = 3, WALL_RECOVERY_MAX_CANDIDATES = 16;
+	private static final class WallCandidateDiagnostics {
+		final JsonArray candidates = new JsonArray();
+		final Map<net.minecraft.core.BlockPos, JsonObject> byPosition = new HashMap<>();
+		int enumerated, oppositeHalfFiltered, sideFilterPassed, checked;
+		int rejectedOriginHalfOrBounds, rejectedArenaBounds, rejectedChunkUnloaded, rejectedNotStandable, rejectedCollision;
+		int safeObserved;
+	}
 	/** Evaluation bots carry this: they never fall back to another target (BotTargets). */
 	public static final String TAG = "practicekit.eval_bot";
 	/** 2.8.6: trainer bots carry this one: they too never fall back to another target. */
@@ -71,6 +84,15 @@ public final class EvalRunner {
 	}
 
 	private static final class Run {
+		private static final class RecoveryState {
+			int overlapTicks;
+			Vec3 lastClear;
+			long nextAttemptTick;
+			boolean exhaustedLogged;
+		}
+		final RecoveryState recoveryA = new RecoveryState(), recoveryB = new RecoveryState();
+		int recoveryAttempts, recoveryAttemptsA, recoveryAttemptsB, recoverySuccesses, recoveryFailures;
+		double recoveryDistance;
 		int id;
 		int resumeMinGap;
 		MinecraftServer server;
@@ -287,6 +309,247 @@ public final class EvalRunner {
 	private static void clearBots(Run r) {
 		for (Mannequin m : new Mannequin[]{r.a, r.b}) if (m != null && !m.isRemoved()) m.discard();
 		r.a = r.b = null;
+	}
+
+	private static void resetRecovery(Run r) {
+		for (Run.RecoveryState state : new Run.RecoveryState[]{r.recoveryA, r.recoveryB}) {
+			state.overlapTicks = 0;
+			state.lastClear = null;
+			state.nextAttemptTick = 0;
+			state.exhaustedLogged = false;
+		}
+		r.recoveryAttempts = r.recoveryAttemptsA = r.recoveryAttemptsB = 0;
+		r.recoverySuccesses = r.recoveryFailures = 0;
+		r.recoveryDistance = 0;
+	}
+
+	/** Evaluation-run-only wall recovery. Trainer and regular PracticeBot paths never call this. */
+	private static void wallRecovery(Run r, Mannequin bot, Run.RecoveryState state, String side, long now) {
+		if (bot == null || bot.isRemoved() || !bot.entityTags().contains(TAG)) return;
+		String overlap = Instrument.insideBlock(bot);
+		if (overlap == null) {
+			state.overlapTicks = 0;
+			state.lastClear = bot.position();
+			return;
+		}
+		state.overlapTicks++;
+		if (state.overlapTicks < WALL_RECOVERY_TRIGGER_TICKS || now < state.nextAttemptTick) return;
+		if (r.recoveryAttempts >= WALL_RECOVERY_MAX_ATTEMPTS) {
+			if (!state.exhaustedLogged) {
+				state.exhaustedLogged = true;
+				wallRecoveryEvent(r, bot, side, now, "recovery_limit", overlap, null, 0, 0, bot.position(), bot.getDeltaMovement(), bot.fallDistance);
+			}
+			return;
+		}
+
+		r.recoveryAttempts++;
+		if (side.equals("a")) r.recoveryAttemptsA++;
+		else r.recoveryAttemptsB++;
+		state.nextAttemptTick = now + WALL_RECOVERY_COOLDOWN_TICKS;
+		int originSide = sideOf(r, state.lastClear);
+		if (originSide == 0) {
+			r.recoveryFailures++;
+			wallRecoveryAttemptEvent(r, bot, side, now, "unknown_last_clear_side", overlap, null, 0, 0, bot.position(), bot.getDeltaMovement(), bot.fallDistance,
+				r.recoveryAttempts, null);
+			return;
+		}
+
+		List<net.minecraft.core.BlockPos> candidates = new ArrayList<>();
+		WallCandidateDiagnostics diagnostics = new WallCandidateDiagnostics();
+		net.minecraft.core.BlockPos feet = bot.blockPosition();
+		for (net.minecraft.core.BlockPos p : net.minecraft.core.BlockPos.betweenClosed(feet.offset(-2, -1, -2), feet.offset(2, 1, 2))) {
+			diagnostics.enumerated++;
+			JsonObject candidateDiagnostic = new JsonObject();
+			candidateDiagnostic.add("block", blockPosJson(p));
+			candidateDiagnostic.addProperty("result", "not_checked");
+			diagnostics.candidates.add(candidateDiagnostic);
+			if (sideOf(r, Vec3.atBottomCenterOf(p)) == originSide) {
+				diagnostics.sideFilterPassed++;
+				diagnostics.byPosition.put(p.immutable(), candidateDiagnostic);
+				candidates.add(p.immutable());
+			} else {
+				diagnostics.oppositeHalfFiltered++;
+				candidateDiagnostic.addProperty("result", "opposite_last_clear_half");
+			}
+		}
+		candidates.sort(java.util.Comparator.comparingDouble(p -> Vec3.atBottomCenterOf(p).distanceToSqr(state.lastClear)));
+
+		int checked = 0;
+		Vec3 from = bot.position(), velocityBefore = bot.getDeltaMovement(), destination = null;
+		double fallBefore = bot.fallDistance;
+		for (net.minecraft.core.BlockPos p : candidates) {
+			if (checked >= WALL_RECOVERY_MAX_CANDIDATES) break;
+			Vec3 to = Vec3.atBottomCenterOf(p);
+			AABB box = bot.getBoundingBox().move(to.subtract(from));
+			checked++;
+			diagnostics.checked++;
+			JsonObject candidateDiagnostic = diagnostics.byPosition.get(p);
+			candidateDiagnostic.addProperty("scan_order", checked);
+			double midX = r.min.getX() + r.sx / 2.0;
+			boolean onOriginSide = originSide < 0 ? box.maxX <= midX : box.minX >= midX;
+			if (!onOriginSide) {
+				diagnostics.rejectedOriginHalfOrBounds++;
+				candidateDiagnostic.addProperty("result", "origin_half_or_bounds");
+				continue;
+			}
+			boolean withinArena = insideArena(r, box);
+			if (!withinArena) {
+				diagnostics.rejectedArenaBounds++;
+				candidateDiagnostic.addProperty("result", "arena_bounds");
+				continue;
+			}
+			boolean chunksLoaded = boxChunksLoaded(r.level, box);
+			if (!chunksLoaded) {
+				diagnostics.rejectedChunkUnloaded++;
+				candidateDiagnostic.addProperty("result", "chunk_unloaded");
+				continue;
+			}
+			boolean standable = kr.hoyeon.practicekit.bot.nav.Nav.standable(r.level, p);
+			if (!standable) {
+				diagnostics.rejectedNotStandable++;
+				candidateDiagnostic.addProperty("result", "not_standable");
+				continue;
+			}
+			boolean noCollision = r.level.noCollision(bot, box);
+			if (!noCollision) {
+				diagnostics.rejectedCollision++;
+				candidateDiagnostic.addProperty("result", "collision");
+				continue;
+			}
+			diagnostics.safeObserved++;
+			candidateDiagnostic.addProperty("result", "safe");
+			candidateDiagnostic.add("destination", posJson(to));
+			destination = to;
+			break;
+		}
+		if (destination == null) {
+			r.recoveryFailures++;
+			wallRecoveryAttemptEvent(r, bot, side, now, "no_safe_candidate", overlap, null, checked, 0, from, velocityBefore, fallBefore,
+				r.recoveryAttempts, diagnostics);
+			return;
+		}
+
+		bot.teleportTo(destination.x, destination.y, destination.z);
+		bot.setDeltaMovement(Vec3.ZERO);
+		bot.resetFallDistance();
+		Instrument.Bot recoveryRecord = record(bot);
+		if (recoveryRecord != null) recoveryRecord.ins.evalWallRecovered(bot);
+		double moved = from.distanceTo(destination);
+		String after = Instrument.insideBlock(bot);
+		if (after != null || !r.level.noCollision(bot)) {
+			r.recoveryFailures++;
+			wallRecoveryAttemptEvent(r, bot, side, now, "post_move_collision", overlap, destination, checked, moved, from, velocityBefore, fallBefore,
+				r.recoveryAttempts, diagnostics);
+			return;
+		}
+		state.overlapTicks = 0;
+		r.recoverySuccesses++;
+		r.recoveryDistance += moved;
+		wallRecoveryAttemptEvent(r, bot, side, now, "success", overlap, destination, checked, moved, from, velocityBefore, fallBefore,
+			r.recoveryAttempts, diagnostics);
+	}
+
+	private static int sideOf(Run r, Vec3 pos) {
+		if (pos == null || r.min == null) return 0;
+		double midX = r.min.getX() + r.sx / 2.0;
+		if (Math.abs(pos.x - midX) < 0.25) return 0;
+		return pos.x < midX ? -1 : 1;
+	}
+
+	private static boolean insideArena(Run r, AABB box) {
+		return r.min != null && box.minX >= r.min.getX() && box.maxX <= r.min.getX() + r.sx
+			&& box.minY >= r.min.getY() && box.maxY <= r.min.getY() + r.sy
+			&& box.minZ >= r.min.getZ() && box.maxZ <= r.min.getZ() + r.sz;
+	}
+
+	private static boolean boxChunksLoaded(ServerLevel level, AABB box) {
+		int minX = net.minecraft.util.Mth.floor(box.minX), minY = net.minecraft.util.Mth.floor(box.minY), minZ = net.minecraft.util.Mth.floor(box.minZ);
+		int maxX = net.minecraft.util.Mth.floor(box.maxX - 1.0e-6), maxY = net.minecraft.util.Mth.floor(box.maxY - 1.0e-6), maxZ = net.minecraft.util.Mth.floor(box.maxZ - 1.0e-6);
+		for (int x = minX; x <= maxX; x++) for (int y = minY; y <= maxY; y++) for (int z = minZ; z <= maxZ; z++) {
+			if (!level.hasChunkAt(new net.minecraft.core.BlockPos(x, y, z))) return false;
+		}
+		return true;
+	}
+
+	private static void wallRecoveryEvent(Run r, Mannequin bot, String side, long now, String result, String overlap,
+		Vec3 destination, int candidatesChecked, double distance, Vec3 posBefore, Vec3 velocityBefore, double fallBefore) {
+		wallRecoveryEvent(r, bot, side, now, result, overlap, destination, candidatesChecked, distance, posBefore, velocityBefore, fallBefore, 0, null);
+	}
+
+	private static void wallRecoveryAttemptEvent(Run r, Mannequin bot, String side, long now, String result, String overlap,
+		Vec3 destination, int candidatesChecked, double distance, Vec3 posBefore, Vec3 velocityBefore, double fallBefore,
+		int attemptNumber, WallCandidateDiagnostics diagnostics) {
+		wallRecoveryEvent(r, bot, side, now, result, overlap, destination, candidatesChecked, distance, posBefore, velocityBefore, fallBefore,
+			attemptNumber, diagnostics);
+	}
+
+	private static void wallRecoveryEvent(Run r, Mannequin bot, String side, long now, String result, String overlap,
+		Vec3 destination, int candidatesChecked, double distance, Vec3 posBefore, Vec3 velocityBefore, double fallBefore,
+		int attemptNumber, WallCandidateDiagnostics diagnostics) {
+		JsonObject ev = new JsonObject();
+		ev.addProperty("event", "eval_wall_recovery");
+		ev.addProperty("run", r.id);
+		ev.addProperty("round", r.round + 1);
+		ev.addProperty("game_tick", now);
+		ev.addProperty("bot", side);
+		ev.addProperty("result", result);
+		ev.addProperty("overlap_block", overlap);
+		ev.addProperty("overlap_ticks", (side.equals("a") ? r.recoveryA : r.recoveryB).overlapTicks);
+		ev.add("pos_before", posJson(posBefore));
+		ev.add("pos_after", posJson(bot.position()));
+		ev.add("last_clear_pos", posJson((side.equals("a") ? r.recoveryA : r.recoveryB).lastClear));
+		ev.add("destination", posJson(destination));
+		ev.addProperty("velocity_before", String.format(Locale.ROOT, "%.3f %.3f %.3f", velocityBefore.x, velocityBefore.y, velocityBefore.z));
+		ev.addProperty("velocity_after", String.format(Locale.ROOT, "%.3f %.3f %.3f", bot.getDeltaMovement().x, bot.getDeltaMovement().y, bot.getDeltaMovement().z));
+		ev.addProperty("fall_distance_before", fallBefore);
+		ev.addProperty("fall_distance_after", bot.fallDistance);
+		ev.addProperty("candidates_checked", candidatesChecked);
+		ev.addProperty("distance", distance);
+		if (attemptNumber > 0) {
+			int currentSide = sideOf(r, posBefore);
+			int lastClearSide = sideOf(r, (side.equals("a") ? r.recoveryA : r.recoveryB).lastClear);
+			ev.addProperty("attempt_number", attemptNumber);
+			ev.addProperty("bot_side", side);
+			ev.addProperty("current_side", sideName(currentSide));
+			ev.addProperty("last_clear_side", sideName(lastClearSide));
+			ev.add("current_pos", posJson(posBefore));
+			ev.add("last_clear_pos", posJson((side.equals("a") ? r.recoveryA : r.recoveryB).lastClear));
+			ev.add("selected_destination", posJson(destination));
+			if (diagnostics == null) diagnostics = new WallCandidateDiagnostics();
+			ev.addProperty("candidates_enumerated", diagnostics.enumerated);
+			ev.addProperty("candidates_opposite_last_clear_half", diagnostics.oppositeHalfFiltered);
+			ev.addProperty("candidates_side_filter_passed", diagnostics.sideFilterPassed);
+			ev.addProperty("candidate_count_checked", diagnostics.checked);
+			ev.addProperty("candidates_rejected_origin_half_or_bounds", diagnostics.rejectedOriginHalfOrBounds);
+			ev.addProperty("candidates_rejected_arena_bounds", diagnostics.rejectedArenaBounds);
+			ev.addProperty("candidates_rejected_chunk_unloaded", diagnostics.rejectedChunkUnloaded);
+			ev.addProperty("candidates_rejected_not_standable", diagnostics.rejectedNotStandable);
+			ev.addProperty("candidates_rejected_collision", diagnostics.rejectedCollision);
+			ev.addProperty("safe_candidates_observed", diagnostics.safeObserved);
+			ev.add("candidate_diagnostics", diagnostics.candidates);
+		}
+		writeEvent(r, ev);
+	}
+
+	private static String sideName(int side) {
+		return side < 0 ? "west" : side > 0 ? "east" : "unknown";
+	}
+
+	private static JsonObject blockPosJson(net.minecraft.core.BlockPos p) {
+		JsonObject o = new JsonObject();
+		o.addProperty("x", p.getX());
+		o.addProperty("y", p.getY());
+		o.addProperty("z", p.getZ());
+		return o;
+	}
+
+	private static com.google.gson.JsonElement posJson(Vec3 p) {
+		if (p == null) return com.google.gson.JsonNull.INSTANCE;
+		JsonObject o = new JsonObject();
+		o.addProperty("x", p.x);
+		o.addProperty("y", p.y);
+		o.addProperty("z", p.z);
+		return o;
 	}
 
 	private static float h(LivingEntity e) {
@@ -719,6 +982,7 @@ public final class EvalRunner {
 				if (r.a != null) ((PracticeBotHolder) r.a).practicekit$getSettings().resumeMinGap = r.resumeMinGap;
 				r.b = spawn(r, nb, na, false, pb, flip ? -90F : 90F);
 				r.start = r.level.getGameTime();
+				resetRecovery(r);
 				r.wallStart = System.currentTimeMillis();
 				r.lastProgress = r.start;
 				r.longestStall = 0;
@@ -746,10 +1010,17 @@ public final class EvalRunner {
 			long len = r.level.getGameTime() - r.start;
 			boolean aDown = down(r.a), bDown = down(r.b);
 			if (!aDown && !bDown) {
+				long now = r.level.getGameTime();
+				if (r.round % 2 == 0) {
+					wallRecovery(r, r.a, r.recoveryA, "a", now);
+					wallRecovery(r, r.b, r.recoveryB, "b", now);
+				} else {
+					wallRecovery(r, r.b, r.recoveryB, "b", now);
+					wallRecovery(r, r.a, r.recoveryA, "a", now);
+				}
 				// 2.8.6: no progress = neither health changed and A executed no intent tick (B never learns)
 				float ha = h(r.a), hb = h(r.b);
 				long ea = executedIntentTicks(record(r.a));
-				long now = r.level.getGameTime();
 				boolean hpCh = r.pa < 0 || Math.abs(ha - r.pa) > 0.01F || Math.abs(hb - r.pb) > 0.01F, exCh = ea != r.pe;
 				if (hpCh) {
 					r.lastHp = now;
@@ -854,6 +1125,13 @@ public final class EvalRunner {
 		o.addProperty("model_sha256", r.model);
 		o.addProperty("model_source", r.source);
 		o.addProperty("learning_frozen", Learner.frozen);
+		o.addProperty("wall_recovery_enabled", true);
+		o.addProperty("wall_recovery_attempts", r.recoveryAttempts);
+		o.addProperty("wall_recovery_attempts_a", r.recoveryAttemptsA);
+		o.addProperty("wall_recovery_attempts_b", r.recoveryAttemptsB);
+		o.addProperty("wall_recovery_successes", r.recoverySuccesses);
+		o.addProperty("wall_recovery_failures", r.recoveryFailures);
+		o.addProperty("wall_recovery_distance_total", r.recoveryDistance);
 		o.addProperty("a_side", r.round % 2 == 1 ? "east" : "west");
 		// 2.8.9: tracker at spawn, ticks apart beyond 32 blocks, chase and gathering ticks, teleports and stays in blocks
 		o.addProperty("tracker_preloaded_a", trackerPreloaded(r.a));

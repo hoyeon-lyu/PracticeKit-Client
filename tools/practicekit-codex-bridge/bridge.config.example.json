@@ -1,0 +1,7 @@
+{
+  "projectRoot": "/ABSOLUTE/PATH/TO/PracticeKit-Client",
+  "allowWorkspaceWrite": false,
+  "timeoutMs": 900000,
+  "maxPromptChars": 30000,
+  "maxResponseChars": 40000
+}

@@ -1,8 +1,14 @@
-# PracticeKit (Fabric mod, Minecraft 26.2 / 26.3)
+# PracticeKit (Fabric mod, Minecraft 1.21.11 / 26.2 / 26.3)
 
 > **이 모드는 Claude(Anthropic의 AI)가 만들었습니다.** — Made by Claude (Anthropic) for hoyeon-lyu.
 
-PracticeKit Client에 내장되는 모드입니다. 1.7부터 26.2용과 26.3용을 같은 소스에서 함께 빌드하며 기능은 같습니다.
+PracticeKit Client에 내장되는 모드입니다. 1.21.11, 26.2, 26.3용을 빌드합니다. 1.21.11은 안정 버전용 API 차이를 별도 소스 오버레이에서 처리하며 26.x 공유 소스는 변경하지 않습니다.
+
+## 빌드
+
+- Minecraft 1.21.11: `./build12111.sh` (Java 21)
+- Minecraft 26.2: `./gradlew build` (JDK 25)
+- Minecraft 26.3: `./build263.sh` (JDK 25)
 
 ## 기능
 

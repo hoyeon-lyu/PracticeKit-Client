@@ -224,6 +224,15 @@ public final class Instrument {
 		pendingTeleport = kind;
 	}
 
+	/** Keep evaluation wall recovery in its own event stream instead of classifying it as an unflagged jump. */
+	void evalWallRecovered(Mannequin self) {
+		pendingTeleport = null;
+		lastTeleport = null;
+		lastTeleportTick = Long.MIN_VALUE / 2;
+		prevPos = self.position();
+		prevVel = self.getDeltaMovement();
+	}
+
 	private static void inc(java.util.Map<String, Long> m, String k) {
 		m.merge(k, 1L, Long::sum);
 	}

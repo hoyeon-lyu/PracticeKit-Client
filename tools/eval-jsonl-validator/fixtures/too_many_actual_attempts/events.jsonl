@@ -1,0 +1,4 @@
+{"event":"eval_wall_recovery","run":4,"round":1,"game_tick":100,"bot":"a","result":"success"}
+{"event":"eval_wall_recovery","run":4,"round":1,"game_tick":100,"bot":"b","result":"success"}
+{"event":"eval_wall_recovery","run":4,"round":1,"game_tick":120,"bot":"a","result":"success"}
+{"event":"eval_wall_recovery","run":4,"round":1,"game_tick":120,"bot":"b","result":"success"}
