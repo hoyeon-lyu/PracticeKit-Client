@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "id": "hoodie-4xelotle-v3",
+  "creator": {
+    "name": "4xelotle"
+  },
+  "order": 203,
+  "accent": "#A98BE0",
+  "assetBase": "./characters/hoodie-4xelotle-v3",
+  "rig": "rig.json",
+  "avatar": {
+    "candidates": [
+      "avatar.png",
+      "parts/face_base.png"
+    ],
+    "badgeStyle": "portrait"
+  },
+  "render": {
+    "bangsShadow": {
+      "alpha": 0.07,
+      "offsetY": 3
+    }
+  },
+  "license": "All Rights Reserved (4xelotle)",
+  "i18n": {
+    "zh-CN": {
+      "name": "4xelotle V3",
+      "studioTitle": "4xelotle V3 Studio",
+      "tagline": "粉紫连帽衫女孩 · 37 件",
+      "featureHint": "粉紫渐变连帽衫、白色挑染与星星眼，支持眨眼和口型同步",
+      "keywords": "4xelotle 连帽衫 hoodie switch character"
+    },
+    "zh-TW": {
+      "name": "4xelotle V3",
+      "studioTitle": "4xelotle V3 Studio",
+      "tagline": "粉紫連帽衫女孩 · 37 件",
+      "featureHint": "粉紫漸層連帽衫、白色挑染與星星眼，支援眨眼和口型同步",
+      "keywords": "4xelotle 連帽衫 hoodie switch character"
+    },
+    "en": {
+      "name": "4xelotle V3",
+      "studioTitle": "4xelotle V3 Studio",
+      "tagline": "Pastel Hoodie Girl · 37 Parts",
+      "featureHint": "Pink-to-lavender hoodie, white streak and star eyes, with blinking and lip sync",
+      "keywords": "4xelotle hoodie girl pastel switch character"
+    },
+    "ja": {
+      "name": "4xelotle V3",
+      "studioTitle": "4xelotle V3 Studio",
+      "tagline": "パステルパーカーの女の子 · 37パーツ",
+      "featureHint": "ピンクとラベンダーのパーカー、白メッシュ、星の瞳。まばたきと口パク対応",
+      "keywords": "4xelotle パーカー hoodie キャラ切替"
+    },
+    "ko": {
+      "name": "4xelotle V3",
+      "studioTitle": "4xelotle V3 Studio",
+      "tagline": "파스텔 후드 소녀 · 37파츠",
+      "featureHint": "분홍·라벤더 후드, 흰 브리지, 별 눈동자. 눈 깜빡임과 립싱크 지원",
+      "keywords": "4xelotle 후드 소녀 hoodie 캐릭터 전환"
+    }
+  },
+  "expressions": [
+    {
+      "id": "laugh",
+      "name": "Laugh",
+      "nameZh": "활짝 웃음",
+      "accent": "#F2A33B",
+      "description": "눈을 감고 크게 웃기",
+      "params": {
+        "ParamEyeLOpen": 0,
+        "ParamEyeROpen": 0,
+        "ParamEyeLSmile": 1,
+        "ParamEyeRSmile": 1,
+        "ParamBrowLY": 0.5,
+        "ParamBrowRY": 0.5,
+        "ParamBrowLForm": 0.4,
+        "ParamBrowRForm": 0.4,
+        "ParamMouthOpenY": 0.9,
+        "ParamMouthForm": 1,
+        "ParamCheek": 0.8
+      }
+    },
+    {
+      "id": "content",
+      "name": "Content",
+      "nameZh": "흐뭇",
+      "accent": "#F2C23B",
+      "description": "눈을 감고 미소",
+      "params": {
+        "ParamEyeLOpen": 0,
+        "ParamEyeROpen": 0,
+        "ParamEyeLSmile": 1,
+        "ParamEyeRSmile": 1,
+        "ParamBrowLY": 0.3,
+        "ParamBrowRY": 0.3,
+        "ParamMouthForm": 1,
+        "ParamCheek": 0.6
+      }
+    },
+    {
+      "id": "amused",
+      "name": "Wink",
+      "nameZh": "윙크",
+      "accent": "#E86FA0",
+      "description": "한쪽 눈 찡긋",
+      "params": {
+        "ParamEyeLOpen": 0,
+        "ParamEyeLSmile": 1,
+        "ParamEyeROpen": 1,
+        "ParamEyeRSmile": 0.3,
+        "ParamBrowRY": 0.35,
+        "ParamBrowLY": -0.1,
+        "ParamMouthForm": 1,
+        "ParamMouthOpenY": 0.25,
+        "ParamCheek": 0.5,
+        "ParamAngleZ": 5
+      }
+    },
+    {
+      "id": "sulky",
+      "name": "Sulky",
+      "nameZh": "삐짐",
+      "accent": "#8A7BE0",
+      "description": "볼을 부풀리고 삐지기",
+      "params": {
+        "ParamEyeLOpen": 0.5,
+        "ParamEyeROpen": 0.5,
+        "ParamBrowLY": -0.35,
+        "ParamBrowRY": -0.35,
+        "ParamBrowLAngle": -0.6,
+        "ParamBrowRAngle": -0.6,
+        "ParamMouthForm": -1,
+        "ParamCheek": 0.5,
+        "ParamCheekPuff": 0.8,
+        "ParamAngleZ": -4
+      }
+    },
+    {
+      "id": "sad",
+      "name": "Sad",
+      "nameZh": "시무룩",
+      "accent": "#5B86D6",
+      "description": "눈썹을 늘어뜨린 얼굴",
+      "params": {
+        "ParamEyeLOpen": 0.55,
+        "ParamEyeROpen": 0.55,
+        "ParamBrowLY": 0.2,
+        "ParamBrowRY": 0.2,
+        "ParamBrowLAngle": 0.75,
+        "ParamBrowRAngle": 0.75,
+        "ParamMouthForm": -0.8,
+        "ParamCheek": 0.15,
+        "ParamAngleY": -6
+      }
+    }
+  ]
+}

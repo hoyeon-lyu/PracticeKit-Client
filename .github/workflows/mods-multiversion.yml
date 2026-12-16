@@ -8,6 +8,7 @@ on:
       - 'practicekit-mod/**'
       - 'screenrecorder-mod/**'
       - 'plugin-singleplayer-mod/**'
+      - 'live2d-mod/**'
       - 'tools/mcver/**'
       - '.github/workflows/mods-multiversion.yml'
   workflow_dispatch:
@@ -25,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mod: [practicekit-mod, screenrecorder-mod, plugin-singleplayer-mod]
+        mod: [practicekit-mod, screenrecorder-mod, plugin-singleplayer-mod, live2d-mod]
     steps:
       - uses: actions/checkout@v7
 

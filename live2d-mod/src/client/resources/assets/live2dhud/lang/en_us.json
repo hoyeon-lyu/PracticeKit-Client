@@ -1,0 +1,21 @@
+{
+  "key.category.live2dhud.main": "Live2D HUD",
+  "key.live2dhud.toggle": "Show/hide character",
+  "key.live2dhud.next": "Next character",
+  "live2dhud.shown": "Character shown",
+  "live2dhud.hidden": "Character hidden",
+  "live2dhud.switched": "Character: %s",
+  "live2dhud.none": "No characters. Put a character folder in %s.",
+  "live2dhud.no_such": "No such character: %s",
+  "live2dhud.load_failed": "Could not load the character: %s",
+  "live2dhud.size": "Size: %s%% of the screen height",
+  "live2dhud.mic_on": "Mouth follows the microphone: on",
+  "live2dhud.mic_off": "Mouth follows the microphone: off",
+  "live2dhud.mic_sensitivity": "Microphone sensitivity: %s",
+  "live2dhud.mic_problem": "The microphone can't be used: %s",
+  "live2dhud.reloading": "Reloading the character…",
+  "live2dhud.on": "on",
+  "live2dhud.off": "off",
+  "live2dhud.status": "Character: %s · size %s%% · mic %s",
+  "live2dhud.help": "F6 show/hide · F8 next character · /live2d list | show <name> | size <10-100> | mic on|off | mic sensitivity <0.25-4> | reload | folder"
+}

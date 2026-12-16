@@ -1,0 +1,1586 @@
+{
+ "schema": 2,
+ "modelName": "청두꺼비 여동생 V2",
+ "version": "2.0.0",
+ "headPivot": [
+  496.9357142857143,
+  389.0
+ ],
+ "neckPivot": [
+  496.9357142857143,
+  407.14285714285717
+ ],
+ "eyeLCenter": [
+  526.9848214285714,
+  329.12857142857143
+ ],
+ "eyeRCenter": [
+  464.9589285714286,
+  329.12857142857143
+ ],
+ "mouthCenter": [
+  496.8223214285715,
+  366.5482142857143
+ ],
+ "bust": false,
+ "faceTurn": {
+  "chinHeight": 1.12,
+  "layers": {
+   "pivot": [
+    496.94,
+    409.81
+   ],
+   "span": 62.02589285714282,
+   "tilt": 2,
+   "shift": [
+    9.08,
+    6.05
+   ],
+   "squeeze": 0.15,
+   "parts": {
+    "hood_back": [
+     0.0,
+     0.0
+    ],
+    "hood_ear_R": [
+     0.0,
+     0.0
+    ],
+    "hood_ear_L": [
+     0.0,
+     0.0
+    ],
+    "back_hair": [
+     4.03,
+     2.52
+    ],
+    "face_base": [
+     3.03,
+     2.02
+    ],
+    "nose": [
+     12.1,
+     7.56
+    ],
+    "eye_R_sclera": [
+     9.08,
+     6.05
+    ],
+    "eye_R_iris": [
+     9.08,
+     6.05
+    ],
+    "eye_R_highlight_sub": [
+     9.08,
+     6.05
+    ],
+    "eye_R_highlight_main": [
+     9.08,
+     6.05
+    ],
+    "eye_R_lashes_lower": [
+     9.08,
+     6.05
+    ],
+    "eye_L_sclera": [
+     9.08,
+     6.05
+    ],
+    "eye_L_iris": [
+     9.08,
+     6.05
+    ],
+    "eye_L_highlight_sub": [
+     9.08,
+     6.05
+    ],
+    "eye_L_highlight_main": [
+     9.08,
+     6.05
+    ],
+    "eye_L_lashes_lower": [
+     9.08,
+     6.05
+    ],
+    "mouth_cavity": [
+     9.08,
+     6.05
+    ],
+    "mouth_tongue": [
+     9.08,
+     6.05
+    ],
+    "mouth_teeth": [
+     9.08,
+     6.05
+    ],
+    "mouth_lip_open": [
+     9.08,
+     6.05
+    ],
+    "mouth_pout": [
+     9.08,
+     6.05
+    ],
+    "mouth_closed": [
+     9.08,
+     6.05
+    ],
+    "hood_front": [
+     0.0,
+     0.0
+    ],
+    "hair_side_R_curl": [
+     4.03,
+     2.52
+    ],
+    "hair_side_R_inner": [
+     4.03,
+     2.52
+    ],
+    "hair_side_R_outer": [
+     4.03,
+     2.52
+    ],
+    "hair_side_R": [
+     4.03,
+     2.52
+    ],
+    "hair_side_L_curl": [
+     4.03,
+     2.52
+    ],
+    "hair_side_L_inner": [
+     4.03,
+     2.52
+    ],
+    "hair_side_L_outer": [
+     4.03,
+     2.52
+    ],
+    "hair_side_L": [
+     4.03,
+     2.52
+    ],
+    "hair_bangs_R": [
+     4.03,
+     2.52
+    ],
+    "hair_bangs_L": [
+     4.03,
+     2.52
+    ],
+    "hair_bangs": [
+     4.03,
+     2.52
+    ],
+    "hair_bangs_cross": [
+     4.34,
+     2.72
+    ],
+    "eye_R_lashes_upper": [
+     9.08,
+     6.05
+    ],
+    "eye_R_closed": [
+     9.08,
+     6.05
+    ],
+    "eye_R_crease": [
+     9.08,
+     6.05
+    ],
+    "eye_L_lashes_upper": [
+     9.08,
+     6.05
+    ],
+    "eye_L_closed": [
+     9.08,
+     6.05
+    ],
+    "eye_L_crease": [
+     9.08,
+     6.05
+    ],
+    "brow_R": [
+     9.08,
+     6.05
+    ],
+    "brow_L": [
+     9.08,
+     6.05
+    ],
+    "hood_top": [
+     0.0,
+     0.0
+    ]
+   },
+   "anchor": {
+    "hood_back": [
+     359.39,
+     419.9
+    ],
+    "hood_front": [
+     359.39,
+     419.9
+    ],
+    "hood_top": [
+     359.39,
+     419.9
+    ]
+   }
+  },
+  "follow": {
+   "hair_bangs": {
+    "from": 258.6,
+    "to": 351.58,
+    "delay": 0.085,
+    "damping": 0.24,
+    "swing": 13,
+    "breeze": 0.8
+   },
+   "hair_side_R": {
+    "from": 316.43,
+    "to": 476.31,
+    "delay": 0.095,
+    "damping": 0.22,
+    "swing": 20,
+    "breeze": 2.1
+   },
+   "hair_side_L": {
+    "from": 316.43,
+    "to": 476.31,
+    "delay": 0.10300000000000001,
+    "damping": 0.22,
+    "swing": 20,
+    "breeze": 2.1
+   },
+   "back_hair": {
+    "breeze": 1.51,
+    "delay": 0.085,
+    "damping": 0.3,
+    "swing": 18.2,
+    "from": 288.79,
+    "to": 419.9
+   },
+   "hood_back": {
+    "breeze": 0.61,
+    "delay": 0.06,
+    "damping": 0.4,
+    "swing": 12.1,
+    "from": 329.13,
+    "to": 192.97
+   },
+   "hood_front": {
+    "breeze": 0.61,
+    "delay": 0.06,
+    "damping": 0.4,
+    "swing": 12.1,
+    "from": 329.13,
+    "to": 192.97
+   },
+   "hood_top": {
+    "breeze": 0.61,
+    "delay": 0.06,
+    "damping": 0.4,
+    "swing": 12.1,
+    "from": 329.13,
+    "to": 192.97
+   },
+   "hair_side_R_outer": {
+    "from": 316.43,
+    "to": 476.31,
+    "delay": 0.095,
+    "damping": 0.22,
+    "swing": 20,
+    "breeze": 2.1,
+    "strands": [
+     {
+      "x": [
+       -999,
+       9999
+      ],
+      "feather": 1,
+      "from": 399.21,
+      "to": 478.58,
+      "delay": 0.15,
+      "damping": 0.14,
+      "swing": 16,
+      "breeze": 1.8
+     }
+    ]
+   },
+   "hair_side_R_inner": {
+    "from": 316.43,
+    "to": 476.31,
+    "delay": 0.095,
+    "damping": 0.22,
+    "swing": 20,
+    "breeze": 2.1,
+    "strands": [
+     {
+      "x": [
+       -999,
+       9999
+      ],
+      "feather": 1,
+      "from": 401.47,
+      "to": 451.37,
+      "delay": 0.12,
+      "damping": 0.15,
+      "swing": 9,
+      "breeze": 1.2
+     }
+    ]
+   },
+   "hair_side_R_curl": {
+    "from": 316.43,
+    "to": 476.31,
+    "delay": 0.095,
+    "damping": 0.22,
+    "swing": 20,
+    "breeze": 2.1,
+    "strands": [
+     {
+      "x": [
+       -999,
+       9999
+      ],
+      "feather": 1,
+      "from": 349.31,
+      "to": 371.99,
+      "delay": 0.08,
+      "damping": 0.2,
+      "swing": -5,
+      "breeze": 0.5
+     }
+    ]
+   },
+   "hair_side_L_outer": {
+    "from": 316.43,
+    "to": 476.31,
+    "delay": 0.10300000000000001,
+    "damping": 0.22,
+    "swing": 20,
+    "breeze": 2.1,
+    "strands": [
+     {
+      "x": [
+       -999,
+       9999
+      ],
+      "feather": 1,
+      "from": 399.21,
+      "to": 478.58,
+      "delay": 0.158,
+      "damping": 0.14,
+      "swing": 16,
+      "breeze": 1.8
+     }
+    ]
+   },
+   "hair_side_L_inner": {
+    "from": 316.43,
+    "to": 476.31,
+    "delay": 0.10300000000000001,
+    "damping": 0.22,
+    "swing": 20,
+    "breeze": 2.1,
+    "strands": [
+     {
+      "x": [
+       -999,
+       9999
+      ],
+      "feather": 1,
+      "from": 401.47,
+      "to": 451.37,
+      "delay": 0.11199999999999999,
+      "damping": 0.15,
+      "swing": 9,
+      "breeze": 1.2
+     }
+    ]
+   },
+   "hair_side_L_curl": {
+    "from": 316.43,
+    "to": 476.31,
+    "delay": 0.10300000000000001,
+    "damping": 0.22,
+    "swing": 20,
+    "breeze": 2.1,
+    "strands": [
+     {
+      "x": [
+       -999,
+       9999
+      ],
+      "feather": 1,
+      "from": 349.31,
+      "to": 371.99,
+      "delay": 0.088,
+      "damping": 0.2,
+      "swing": -5,
+      "breeze": 0.5
+     }
+    ]
+   },
+   "hair_bangs_cross": {
+    "from": 256.33,
+    "to": 319.83,
+    "delay": 0.07,
+    "damping": 0.26,
+    "swing": 10,
+    "breeze": 0.7
+   },
+   "hair_bangs_R": {
+    "from": 267.67,
+    "to": 320.4,
+    "delay": 0.075,
+    "damping": 0.24,
+    "swing": 10,
+    "breeze": 0.8
+   },
+   "hair_bangs_L": {
+    "from": 267.67,
+    "to": 320.4,
+    "delay": 0.068,
+    "damping": 0.25,
+    "swing": 10,
+    "breeze": 0.8
+   },
+   "hood_ear_R": {
+    "breeze": 0.61,
+    "delay": 0.06,
+    "damping": 0.4,
+    "swing": 12.1,
+    "from": 329.13,
+    "to": 192.97,
+    "strands": [
+     {
+      "x": [
+       -999,
+       9999
+      ],
+      "feather": 1,
+      "from": 258.6,
+      "to": 203.04,
+      "delay": 0.12,
+      "damping": 0.15,
+      "swing": 10,
+      "breeze": 0.5
+     }
+    ]
+   },
+   "hood_ear_L": {
+    "breeze": 0.61,
+    "delay": 0.06,
+    "damping": 0.4,
+    "swing": 12.1,
+    "from": 329.13,
+    "to": 192.97,
+    "strands": [
+     {
+      "x": [
+       -999,
+       9999
+      ],
+      "feather": 1,
+      "from": 258.6,
+      "to": 203.04,
+      "delay": 0.132,
+      "damping": 0.15,
+      "swing": 10,
+      "breeze": 0.5
+     }
+    ]
+   }
+  },
+  "cursorLean": -0.75,
+  "bodyDelay": 0.11,
+  "dip": 2.62,
+  "closedArch": 22
+ },
+ "canvasWidth": 996,
+ "canvasHeight": 1328,
+ "parts": [
+  {
+   "id": "hood_back",
+   "name": "hood back",
+   "nameZh": "hood_back",
+   "group": "head",
+   "zIndex": 0,
+   "pivot": [
+    496.94,
+    455.9
+   ],
+   "meshCols": 60,
+   "meshRows": 60,
+   "src": "./characters/frog-sister-v2/parts/hood_back.png",
+   "bounds": {
+    "x": 380.821,
+    "y": 229.116,
+    "w": 237.785,
+    "h": 208.076
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "hood_ear_R",
+   "name": "hood ear R",
+   "nameZh": "hood_ear_R",
+   "group": "head",
+   "zIndex": 1,
+   "pivot": [
+    496.94,
+    455.9
+   ],
+   "meshCols": 16,
+   "meshRows": 16,
+   "src": "./characters/frog-sister-v2/parts/hood_ear_R.png",
+   "bounds": {
+    "x": 406.675,
+    "y": 198.954,
+    "w": 56.81,
+    "h": 61.119
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "hood_ear_L",
+   "name": "hood ear L",
+   "nameZh": "hood_ear_L",
+   "group": "head",
+   "zIndex": 2,
+   "pivot": [
+    496.94,
+    455.9
+   ],
+   "meshCols": 16,
+   "meshRows": 16,
+   "src": "./characters/frog-sister-v2/parts/hood_ear_L.png",
+   "bounds": {
+    "x": 532.314,
+    "y": 197.82,
+    "w": 56.923,
+    "h": 61.459
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "back_hair",
+   "name": "back hair",
+   "nameZh": "back_hair",
+   "group": "hair",
+   "zIndex": 3,
+   "pivot": [
+    496.94,
+    276.74
+   ],
+   "meshCols": 16,
+   "meshRows": 14,
+   "src": "./characters/frog-sister-v2/parts/back_hair.png",
+   "bounds": {
+    "x": 390.233,
+    "y": 246.579,
+    "w": 219.415,
+    "h": 190.387
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.04
+  },
+  {
+   "id": "body_inner",
+   "name": "body inner",
+   "nameZh": "body_inner",
+   "group": "body",
+   "zIndex": 4,
+   "pivot": [
+    498.54,
+    741.43
+   ],
+   "meshCols": 16,
+   "meshRows": 36,
+   "src": "./characters/frog-sister-v2/parts/body_inner.png",
+   "bounds": {
+    "x": 382.829,
+    "y": 380.0,
+    "w": 239.107,
+    "h": 869.464
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "neck_shadow",
+   "name": "neck shadow",
+   "nameZh": "neck_shadow",
+   "group": "body",
+   "zIndex": 5,
+   "pivot": [
+    496.94,
+    402.04
+   ],
+   "meshCols": 6,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/neck_shadow.png",
+   "bounds": {
+    "x": 468.928,
+    "y": 381.629,
+    "w": 56.016,
+    "h": 40.821
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "body_inner"
+  },
+  {
+   "id": "arm_R",
+   "name": "arm R",
+   "nameZh": "arm_R",
+   "group": "body",
+   "zIndex": 6,
+   "pivot": [
+    391.4,
+    471.79
+   ],
+   "meshCols": 10,
+   "meshRows": 18,
+   "src": "./characters/frog-sister-v2/parts/arm_R.png",
+   "bounds": {
+    "x": 339.614,
+    "y": 449.107,
+    "w": 92.857,
+    "h": 361.071
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "arm_L",
+   "name": "arm L",
+   "nameZh": "arm_L",
+   "group": "body",
+   "zIndex": 7,
+   "pivot": [
+    606.4,
+    471.79
+   ],
+   "meshCols": 10,
+   "meshRows": 18,
+   "src": "./characters/frog-sister-v2/parts/arm_L.png",
+   "bounds": {
+    "x": 565.329,
+    "y": 449.107,
+    "w": 92.857,
+    "h": 361.071
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "face_base",
+   "name": "face base",
+   "nameZh": "face_base",
+   "group": "head",
+   "zIndex": 8,
+   "pivot": [
+    496.94,
+    385.6
+   ],
+   "meshCols": 14,
+   "meshRows": 14,
+   "src": "./characters/frog-sister-v2/parts/face_base.png",
+   "bounds": {
+    "x": 437.971,
+    "y": 252.248,
+    "w": 117.929,
+    "h": 141.174
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "nose",
+   "name": "nose",
+   "nameZh": "nose",
+   "group": "face",
+   "zIndex": 9,
+   "pivot": [
+    495.8,
+    346.14
+   ],
+   "meshCols": 2,
+   "meshRows": 2,
+   "src": "./characters/frog-sister-v2/parts/nose.png",
+   "bounds": {
+    "x": 489.225,
+    "y": 336.386,
+    "w": 12.927,
+    "h": 14.288
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_R_sclera",
+   "name": "eye R sclera",
+   "nameZh": "eye_R_sclera",
+   "group": "face",
+   "zIndex": 10,
+   "pivot": [
+    464.96,
+    329.13
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/eye_R_sclera.png",
+   "bounds": {
+    "x": 442.734,
+    "y": 315.862,
+    "w": 40.028,
+    "h": 29.369
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_R_iris",
+   "name": "eye R iris",
+   "nameZh": "eye_R_iris",
+   "group": "face",
+   "zIndex": 11,
+   "pivot": [
+    464.96,
+    329.13
+   ],
+   "meshCols": 6,
+   "meshRows": 6,
+   "src": "./characters/frog-sister-v2/parts/eye_R_iris.png",
+   "bounds": {
+    "x": 451.692,
+    "y": 315.068,
+    "w": 26.534,
+    "h": 28.121
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_R_sclera"
+  },
+  {
+   "id": "eye_R_highlight_sub",
+   "name": "eye R highlight sub",
+   "nameZh": "eye_R_highlight_sub",
+   "group": "face",
+   "zIndex": 12,
+   "pivot": [
+    464.96,
+    329.13
+   ],
+   "meshCols": 4,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/eye_R_highlight_sub.png",
+   "bounds": {
+    "x": 456.001,
+    "y": 331.396,
+    "w": 17.916,
+    "h": 12.7
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_R_sclera"
+  },
+  {
+   "id": "eye_R_highlight_main",
+   "name": "eye R highlight main",
+   "nameZh": "eye_R_highlight_main",
+   "group": "face",
+   "zIndex": 13,
+   "pivot": [
+    464.96,
+    329.13
+   ],
+   "meshCols": 4,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/eye_R_highlight_main.png",
+   "bounds": {
+    "x": 457.362,
+    "y": 322.325,
+    "w": 20.411,
+    "h": 11.226
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_R_sclera"
+  },
+  {
+   "id": "eye_R_lashes_lower",
+   "name": "eye R lashes lower",
+   "nameZh": "eye_R_lashes_lower",
+   "group": "face",
+   "zIndex": 14,
+   "pivot": [
+    464.96,
+    329.13
+   ],
+   "meshCols": 6,
+   "meshRows": 2,
+   "src": "./characters/frog-sister-v2/parts/eye_R_lashes_lower.png",
+   "bounds": {
+    "x": 456.228,
+    "y": 336.726,
+    "w": 19.844,
+    "h": 7.257
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_L_sclera",
+   "name": "eye L sclera",
+   "nameZh": "eye_L_sclera",
+   "group": "face",
+   "zIndex": 15,
+   "pivot": [
+    526.98,
+    329.13
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/eye_L_sclera.png",
+   "bounds": {
+    "x": 509.182,
+    "y": 315.862,
+    "w": 40.028,
+    "h": 29.369
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_L_iris",
+   "name": "eye L iris",
+   "nameZh": "eye_L_iris",
+   "group": "face",
+   "zIndex": 16,
+   "pivot": [
+    526.98,
+    329.13
+   ],
+   "meshCols": 6,
+   "meshRows": 6,
+   "src": "./characters/frog-sister-v2/parts/eye_L_iris.png",
+   "bounds": {
+    "x": 513.718,
+    "y": 315.068,
+    "w": 26.534,
+    "h": 28.121
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_L_sclera"
+  },
+  {
+   "id": "eye_L_highlight_sub",
+   "name": "eye L highlight sub",
+   "nameZh": "eye_L_highlight_sub",
+   "group": "face",
+   "zIndex": 17,
+   "pivot": [
+    526.98,
+    329.13
+   ],
+   "meshCols": 4,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/eye_L_highlight_sub.png",
+   "bounds": {
+    "x": 518.027,
+    "y": 331.396,
+    "w": 17.916,
+    "h": 12.7
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_L_sclera"
+  },
+  {
+   "id": "eye_L_highlight_main",
+   "name": "eye L highlight main",
+   "nameZh": "eye_L_highlight_main",
+   "group": "face",
+   "zIndex": 18,
+   "pivot": [
+    526.98,
+    329.13
+   ],
+   "meshCols": 4,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/eye_L_highlight_main.png",
+   "bounds": {
+    "x": 518.48,
+    "y": 322.325,
+    "w": 21.998,
+    "h": 11.226
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_L_sclera"
+  },
+  {
+   "id": "eye_L_lashes_lower",
+   "name": "eye L lashes lower",
+   "nameZh": "eye_L_lashes_lower",
+   "group": "face",
+   "zIndex": 19,
+   "pivot": [
+    526.98,
+    329.13
+   ],
+   "meshCols": 6,
+   "meshRows": 2,
+   "src": "./characters/frog-sister-v2/parts/eye_L_lashes_lower.png",
+   "bounds": {
+    "x": 515.759,
+    "y": 336.726,
+    "w": 19.844,
+    "h": 7.257
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "mouth_cavity",
+   "name": "mouth cavity",
+   "nameZh": "mouth_cavity",
+   "group": "face",
+   "zIndex": 20,
+   "pivot": [
+    496.82,
+    366.55
+   ],
+   "meshCols": 8,
+   "meshRows": 6,
+   "src": "./characters/frog-sister-v2/parts/mouth_cavity.png",
+   "bounds": {
+    "x": 483.896,
+    "y": 360.992,
+    "w": 26.08,
+    "h": 19.277
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "mouth_tongue",
+   "name": "mouth tongue",
+   "nameZh": "mouth_tongue",
+   "group": "face",
+   "zIndex": 21,
+   "pivot": [
+    496.82,
+    366.55
+   ],
+   "meshCols": 6,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/mouth_tongue.png",
+   "bounds": {
+    "x": 484.916,
+    "y": 367.569,
+    "w": 24.039,
+    "h": 18.823
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "mouth_cavity"
+  },
+  {
+   "id": "mouth_teeth",
+   "name": "mouth teeth",
+   "nameZh": "mouth_teeth",
+   "group": "face",
+   "zIndex": 22,
+   "pivot": [
+    496.82,
+    366.55
+   ],
+   "meshCols": 6,
+   "meshRows": 2,
+   "src": "./characters/frog-sister-v2/parts/mouth_teeth.png",
+   "bounds": {
+    "x": 482.308,
+    "y": 357.477,
+    "w": 29.369,
+    "h": 13.04
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "mouth_cavity"
+  },
+  {
+   "id": "mouth_lip_open",
+   "name": "mouth lip open",
+   "nameZh": "mouth_lip_open",
+   "group": "face",
+   "zIndex": 23,
+   "pivot": [
+    496.82,
+    366.55
+   ],
+   "meshCols": 8,
+   "meshRows": 6,
+   "src": "./characters/frog-sister-v2/parts/mouth_lip_open.png",
+   "bounds": {
+    "x": 483.442,
+    "y": 360.538,
+    "w": 26.988,
+    "h": 20.184
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "mouth_pout",
+   "name": "mouth pout",
+   "nameZh": "mouth_pout",
+   "group": "face",
+   "zIndex": 24,
+   "pivot": [
+    496.82,
+    366.55
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/mouth_pout.png",
+   "bounds": {
+    "x": 489.225,
+    "y": 360.765,
+    "w": 15.421,
+    "h": 14.514
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "mouth_closed",
+   "name": "mouth closed",
+   "nameZh": "mouth_closed",
+   "group": "face",
+   "zIndex": 25,
+   "pivot": [
+    496.82,
+    366.55
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/mouth_closed.png",
+   "bounds": {
+    "x": 487.184,
+    "y": 362.693,
+    "w": 19.277,
+    "h": 7.371
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "hood_front",
+   "name": "hood front",
+   "nameZh": "hood_front",
+   "group": "head",
+   "zIndex": 26,
+   "pivot": [
+    496.94,
+    455.9
+   ],
+   "meshCols": 60,
+   "meshRows": 60,
+   "src": "./characters/frog-sister-v2/parts/hood_front.png",
+   "bounds": {
+    "x": 377.306,
+    "y": 197.479,
+    "w": 243.681,
+    "h": 261.824
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "hair_side_R_curl",
+   "name": "hair side R curl",
+   "nameZh": "hair_side_R_curl",
+   "group": "hair",
+   "zIndex": 27,
+   "pivot": [
+    443.41,
+    276.74
+   ],
+   "meshCols": 10,
+   "meshRows": 8,
+   "src": "./characters/frog-sister-v2/parts/hair_side_R_curl.png",
+   "bounds": {
+    "x": 419.148,
+    "y": 253.496,
+    "w": 59.418,
+    "h": 227.579
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.07
+  },
+  {
+   "id": "hair_side_R_inner",
+   "name": "hair side R inner",
+   "nameZh": "hair_side_R_inner",
+   "group": "hair",
+   "zIndex": 28,
+   "pivot": [
+    443.41,
+    276.74
+   ],
+   "meshCols": 8,
+   "meshRows": 16,
+   "src": "./characters/frog-sister-v2/parts/hair_side_R_inner.png",
+   "bounds": {
+    "x": 419.148,
+    "y": 253.496,
+    "w": 59.418,
+    "h": 227.579
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.07
+  },
+  {
+   "id": "hair_side_R_outer",
+   "name": "hair side R outer",
+   "nameZh": "hair_side_R_outer",
+   "group": "hair",
+   "zIndex": 29,
+   "pivot": [
+    443.41,
+    276.74
+   ],
+   "meshCols": 8,
+   "meshRows": 20,
+   "src": "./characters/frog-sister-v2/parts/hair_side_R_outer.png",
+   "bounds": {
+    "x": 419.148,
+    "y": 253.496,
+    "w": 59.418,
+    "h": 227.579
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.07
+  },
+  {
+   "id": "hair_side_R",
+   "name": "hair side R",
+   "nameZh": "hair_side_R",
+   "group": "hair",
+   "zIndex": 30,
+   "pivot": [
+    443.41,
+    276.74
+   ],
+   "meshCols": 12,
+   "meshRows": 28,
+   "src": "./characters/frog-sister-v2/parts/hair_side_R.png",
+   "bounds": {
+    "x": 419.148,
+    "y": 253.496,
+    "w": 59.418,
+    "h": 227.579
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.07
+  },
+  {
+   "id": "hair_side_L_curl",
+   "name": "hair side L curl",
+   "nameZh": "hair_side_L_curl",
+   "group": "hair",
+   "zIndex": 31,
+   "pivot": [
+    550.0,
+    276.74
+   ],
+   "meshCols": 10,
+   "meshRows": 8,
+   "src": "./characters/frog-sister-v2/parts/hair_side_L_curl.png",
+   "bounds": {
+    "x": 506.914,
+    "y": 253.496,
+    "w": 68.036,
+    "h": 227.579
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.07
+  },
+  {
+   "id": "hair_side_L_inner",
+   "name": "hair side L inner",
+   "nameZh": "hair_side_L_inner",
+   "group": "hair",
+   "zIndex": 32,
+   "pivot": [
+    550.0,
+    276.74
+   ],
+   "meshCols": 8,
+   "meshRows": 16,
+   "src": "./characters/frog-sister-v2/parts/hair_side_L_inner.png",
+   "bounds": {
+    "x": 506.914,
+    "y": 253.496,
+    "w": 68.036,
+    "h": 227.579
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.07
+  },
+  {
+   "id": "hair_side_L_outer",
+   "name": "hair side L outer",
+   "nameZh": "hair_side_L_outer",
+   "group": "hair",
+   "zIndex": 33,
+   "pivot": [
+    550.0,
+    276.74
+   ],
+   "meshCols": 8,
+   "meshRows": 20,
+   "src": "./characters/frog-sister-v2/parts/hair_side_L_outer.png",
+   "bounds": {
+    "x": 506.914,
+    "y": 253.496,
+    "w": 68.036,
+    "h": 227.579
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.07
+  },
+  {
+   "id": "hair_side_L",
+   "name": "hair side L",
+   "nameZh": "hair_side_L",
+   "group": "hair",
+   "zIndex": 34,
+   "pivot": [
+    550.0,
+    276.74
+   ],
+   "meshCols": 12,
+   "meshRows": 28,
+   "src": "./characters/frog-sister-v2/parts/hair_side_L.png",
+   "bounds": {
+    "x": 506.914,
+    "y": 253.496,
+    "w": 68.036,
+    "h": 227.579
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.07
+  },
+  {
+   "id": "hair_bangs_R",
+   "name": "hair bangs R",
+   "nameZh": "hair_bangs_R",
+   "group": "hair",
+   "zIndex": 35,
+   "pivot": [
+    459.29,
+    249.53
+   ],
+   "meshCols": 16,
+   "meshRows": 16,
+   "src": "./characters/frog-sister-v2/parts/hair_bangs_R.png",
+   "bounds": {
+    "x": 444.888,
+    "y": 232.064,
+    "w": 40.481,
+    "h": 90.828
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.3
+  },
+  {
+   "id": "hair_bangs_L",
+   "name": "hair bangs L",
+   "nameZh": "hair_bangs_L",
+   "group": "hair",
+   "zIndex": 36,
+   "pivot": [
+    534.13,
+    249.53
+   ],
+   "meshCols": 16,
+   "meshRows": 16,
+   "src": "./characters/frog-sister-v2/parts/hair_bangs_L.png",
+   "bounds": {
+    "x": 506.007,
+    "y": 231.384,
+    "w": 42.749,
+    "h": 91.508
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.3
+  },
+  {
+   "id": "hair_bangs",
+   "name": "hair bangs",
+   "nameZh": "hair_bangs",
+   "group": "hair",
+   "zIndex": 37,
+   "pivot": [
+    496.94,
+    249.53
+   ],
+   "meshCols": 20,
+   "meshRows": 20,
+   "src": "./characters/frog-sister-v2/parts/hair_bangs.png",
+   "bounds": {
+    "x": 467.0,
+    "y": 228.662,
+    "w": 57.037,
+    "h": 125.299
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.3
+  },
+  {
+   "id": "hair_bangs_cross",
+   "name": "hair bangs cross",
+   "nameZh": "hair_bangs_cross",
+   "group": "hair",
+   "zIndex": 38,
+   "pivot": [
+    488.77,
+    244.99
+   ],
+   "meshCols": 8,
+   "meshRows": 18,
+   "src": "./characters/frog-sister-v2/parts/hair_bangs_cross.png",
+   "bounds": {
+    "x": 480.947,
+    "y": 237.621,
+    "w": 34.812,
+    "h": 84.138
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.3
+  },
+  {
+   "id": "eye_R_lashes_upper",
+   "name": "eye R lashes upper",
+   "nameZh": "eye_R_lashes_upper",
+   "group": "face",
+   "zIndex": 39,
+   "pivot": [
+    464.96,
+    329.13
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/eye_R_lashes_upper.png",
+   "bounds": {
+    "x": 435.363,
+    "y": 309.738,
+    "w": 45.697,
+    "h": 30.503
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_R_closed",
+   "name": "eye R closed",
+   "nameZh": "eye_R_closed",
+   "group": "face",
+   "zIndex": 40,
+   "pivot": [
+    464.96,
+    329.13
+   ],
+   "meshCols": 20,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/eye_R_closed.png",
+   "bounds": {
+    "x": 434.003,
+    "y": 326.861,
+    "w": 49.099,
+    "h": 10.999
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_R_crease",
+   "name": "eye R crease",
+   "nameZh": "eye_R_crease",
+   "group": "face",
+   "zIndex": 41,
+   "pivot": [
+    464.96,
+    329.13
+   ],
+   "meshCols": 6,
+   "meshRows": 2,
+   "src": "./characters/frog-sister-v2/parts/eye_R_crease.png",
+   "bounds": {
+    "x": 444.095,
+    "y": 308.378,
+    "w": 37.193,
+    "h": 10.546
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_L_lashes_upper",
+   "name": "eye L lashes upper",
+   "nameZh": "eye_L_lashes_upper",
+   "group": "face",
+   "zIndex": 42,
+   "pivot": [
+    526.98,
+    329.13
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/eye_L_lashes_upper.png",
+   "bounds": {
+    "x": 510.089,
+    "y": 309.738,
+    "w": 47.738,
+    "h": 30.729
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_L_closed",
+   "name": "eye L closed",
+   "nameZh": "eye_L_closed",
+   "group": "face",
+   "zIndex": 43,
+   "pivot": [
+    526.98,
+    329.13
+   ],
+   "meshCols": 20,
+   "meshRows": 4,
+   "src": "./characters/frog-sister-v2/parts/eye_L_closed.png",
+   "bounds": {
+    "x": 508.842,
+    "y": 326.861,
+    "w": 49.099,
+    "h": 10.999
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_L_crease",
+   "name": "eye L crease",
+   "nameZh": "eye_L_crease",
+   "group": "face",
+   "zIndex": 44,
+   "pivot": [
+    526.98,
+    329.13
+   ],
+   "meshCols": 6,
+   "meshRows": 2,
+   "src": "./characters/frog-sister-v2/parts/eye_L_crease.png",
+   "bounds": {
+    "x": 510.656,
+    "y": 308.378,
+    "w": 37.193,
+    "h": 10.546
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "brow_R",
+   "name": "brow R",
+   "nameZh": "brow_R",
+   "group": "face",
+   "zIndex": 45,
+   "pivot": [
+    461.56,
+    296.02
+   ],
+   "meshCols": 8,
+   "meshRows": 2,
+   "src": "./characters/frog-sister-v2/parts/brow_R.png",
+   "bounds": {
+    "x": 441.487,
+    "y": 288.08,
+    "w": 41.615,
+    "h": 16.782
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "brow_L",
+   "name": "brow L",
+   "nameZh": "brow_L",
+   "group": "face",
+   "zIndex": 46,
+   "pivot": [
+    531.86,
+    296.02
+   ],
+   "meshCols": 8,
+   "meshRows": 2,
+   "src": "./characters/frog-sister-v2/parts/brow_L.png",
+   "bounds": {
+    "x": 509.522,
+    "y": 288.988,
+    "w": 42.976,
+    "h": 14.061
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "hood_top",
+   "name": "hood top",
+   "nameZh": "hood_top",
+   "group": "head",
+   "zIndex": 47,
+   "pivot": [
+    496.94,
+    455.9
+   ],
+   "meshCols": 60,
+   "meshRows": 60,
+   "src": "./characters/frog-sister-v2/parts/hood_top.png",
+   "bounds": {
+    "x": 396.129,
+    "y": 197.479,
+    "w": 205.921,
+    "h": 125.866
+   },
+   "visible": true,
+   "opacity": 1
+  }
+ ]
+}

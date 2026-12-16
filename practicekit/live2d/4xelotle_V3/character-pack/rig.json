@@ -1,0 +1,2047 @@
+{
+ "schema": 2,
+ "modelName": "4xelotle V3",
+ "version": "3.0.0",
+ "headPivot": [
+  497.921875,
+  411.07942708333337
+ ],
+ "neckPivot": [
+  497.921875,
+  427.60286458333337
+ ],
+ "eyeLCenter": [
+  528.673828125,
+  349.8815104166667
+ ],
+ "eyeRCenter": [
+  467.169921875,
+  349.8815104166667
+ ],
+ "mouthCenter": [
+  497.921875,
+  389.66015625
+ ],
+ "bust": false,
+ "faceTurn": {
+  "chinHeight": 1.12,
+  "cursorLean": -0.75,
+  "follow": {
+   "hair_bangs": {
+    "breeze": 0.8,
+    "delay": 0.05,
+    "damping": 0.3,
+    "swing": 13,
+    "from": 270,
+    "to": 360,
+    "strands": [
+     {
+      "x": [
+       437.95,
+       455.08
+      ],
+      "feather": 1.53,
+      "from": 297.56,
+      "to": 340.4,
+      "delay": 0.085,
+      "damping": 0.26,
+      "swing": 5.5,
+      "breeze": 0.5
+     },
+     {
+      "x": [
+       455.08,
+       466.25
+      ],
+      "feather": 1.53,
+      "from": 291.44,
+      "to": 337.34,
+      "delay": 0.1,
+      "damping": 0.22,
+      "swing": 6.5,
+      "breeze": 0.7
+     },
+     {
+      "x": [
+       470.08,
+       489.97
+      ],
+      "feather": 3.67,
+      "from": 309.8,
+      "to": 346.21,
+      "delay": 0.12,
+      "damping": 0.2,
+      "swing": 6,
+      "breeze": 0.7
+     },
+     {
+      "x": [
+       489.97,
+       514.45
+      ],
+      "feather": 3.67,
+      "from": 309.8,
+      "to": 350.49,
+      "delay": 0.09,
+      "damping": 0.24,
+      "swing": 5.5,
+      "breeze": 0.5
+     },
+     {
+      "x": [
+       519.8,
+       538.92
+      ],
+      "feather": 3.06,
+      "from": 300.62,
+      "to": 338.87,
+      "delay": 0.105,
+      "damping": 0.22,
+      "swing": 6,
+      "breeze": 0.6
+     },
+     {
+      "x": [
+       538.92,
+       557.28
+      ],
+      "feather": 2.45,
+      "from": 303.68,
+      "to": 343.46,
+      "delay": 0.08,
+      "damping": 0.27,
+      "swing": 5,
+      "breeze": 0.5
+     }
+    ]
+   },
+   "hair_side_R": {
+    "breeze": 1.9,
+    "delay": 0.07,
+    "damping": 0.3,
+    "swing": 19,
+    "from": 305,
+    "to": 435,
+    "strands": [
+     {
+      "x": [
+       382.87,
+       412.7
+      ],
+      "feather": 4.59,
+      "from": 325.1,
+      "to": 289.91,
+      "delay": 0.1,
+      "damping": 0.2,
+      "swing": -3,
+      "breeze": 0.0
+     },
+     {
+      "x": [
+       399.7,
+       416.83
+      ],
+      "feather": 6.12,
+      "from": 355.7,
+      "to": 416.89,
+      "delay": 0.12,
+      "damping": 0.18,
+      "swing": 8,
+      "breeze": 1.1
+     },
+     {
+      "x": [
+       416.83,
+       437.95
+      ],
+      "feather": 6.12,
+      "from": 370.99,
+      "to": 432.19,
+      "delay": 0.1,
+      "damping": 0.2,
+      "swing": 7,
+      "breeze": 0.9
+     },
+     {
+      "x": [
+       437.95,
+       462.43
+      ],
+      "feather": 6.12,
+      "from": 378.64,
+      "to": 436.78,
+      "delay": 0.135,
+      "damping": 0.17,
+      "swing": 8,
+      "breeze": 1.0
+     },
+     {
+      "x": [
+       462.43,
+       486.91
+      ],
+      "feather": 6.12,
+      "from": 386.29,
+      "to": 436.78,
+      "delay": 0.11,
+      "damping": 0.2,
+      "swing": 6,
+      "breeze": 0.8
+     }
+    ]
+   },
+   "hair_side_L": {
+    "breeze": 1.9,
+    "delay": 0.078,
+    "damping": 0.3,
+    "swing": 19,
+    "from": 305,
+    "to": 435,
+    "strands": [
+     {
+      "x": [
+       579.01,
+       597.06
+      ],
+      "feather": 6.12,
+      "from": 355.7,
+      "to": 412.3,
+      "delay": 0.125,
+      "damping": 0.18,
+      "swing": 8,
+      "breeze": 1.1
+     },
+     {
+      "x": [
+       557.9,
+       579.01
+      ],
+      "feather": 6.12,
+      "from": 370.99,
+      "to": 432.19,
+      "delay": 0.105,
+      "damping": 0.2,
+      "swing": 7,
+      "breeze": 0.9
+     },
+     {
+      "x": [
+       533.42,
+       557.9
+      ],
+      "feather": 6.12,
+      "from": 378.64,
+      "to": 436.78,
+      "delay": 0.14,
+      "damping": 0.17,
+      "swing": 8,
+      "breeze": 1.0
+     },
+     {
+      "x": [
+       508.94,
+       533.42
+      ],
+      "feather": 6.12,
+      "from": 386.29,
+      "to": 436.78,
+      "delay": 0.115,
+      "damping": 0.2,
+      "swing": 6,
+      "breeze": 0.8
+     }
+    ]
+   },
+   "back_hair": {
+    "breeze": 1.5,
+    "delay": 0.085,
+    "damping": 0.3,
+    "swing": 18,
+    "from": 310,
+    "to": 440
+   },
+   "hood": {
+    "breeze": 0.6,
+    "delay": 0.06,
+    "damping": 0.4,
+    "swing": 12,
+    "from": 350,
+    "to": 215
+   }
+  },
+  "layers": {
+   "pivot": [
+    497.92,
+    430
+   ],
+   "span": 61.5,
+   "tilt": 2,
+   "shift": [
+    9.0,
+    6.0
+   ],
+   "squeeze": 0.15,
+   "parts": {
+    "hood": [
+     0.0,
+     0.0
+    ],
+    "back_hair": [
+     4.0,
+     2.5
+    ],
+    "face_base": [
+     3.0,
+     2.0
+    ],
+    "nose": [
+     12.0,
+     7.5
+    ],
+    "eye_R_sclera": [
+     9.0,
+     6.0
+    ],
+    "eye_R_iris": [
+     9.0,
+     6.0
+    ],
+    "eye_R_highlight_sub": [
+     9.0,
+     6.0
+    ],
+    "eye_R_highlight_main": [
+     9.0,
+     6.0
+    ],
+    "eye_R_lashes_lower": [
+     9.0,
+     6.0
+    ],
+    "eye_R_lashes_upper": [
+     9.0,
+     6.0
+    ],
+    "eye_R_crease": [
+     9.0,
+     6.0
+    ],
+    "eye_R_closed": [
+     9.0,
+     6.0
+    ],
+    "eye_L_sclera": [
+     9.0,
+     6.0
+    ],
+    "eye_L_iris": [
+     9.0,
+     6.0
+    ],
+    "eye_L_highlight_sub": [
+     9.0,
+     6.0
+    ],
+    "eye_L_highlight_main": [
+     9.0,
+     6.0
+    ],
+    "eye_L_lashes_lower": [
+     9.0,
+     6.0
+    ],
+    "eye_L_lashes_upper": [
+     9.0,
+     6.0
+    ],
+    "eye_L_crease": [
+     9.0,
+     6.0
+    ],
+    "eye_L_closed": [
+     9.0,
+     6.0
+    ],
+    "mouth_cavity": [
+     9.0,
+     6.0
+    ],
+    "mouth_tongue": [
+     9.0,
+     6.0
+    ],
+    "mouth_teeth": [
+     9.0,
+     6.0
+    ],
+    "mouth_lip_open": [
+     9.0,
+     6.0
+    ],
+    "mouth_pout": [
+     9.0,
+     6.0
+    ],
+    "mouth_closed": [
+     9.0,
+     6.0
+    ],
+    "brow_R": [
+     9.0,
+     6.0
+    ],
+    "brow_L": [
+     9.0,
+     6.0
+    ],
+    "hair_side_R": [
+     4.0,
+     2.5
+    ],
+    "hair_side_L": [
+     4.0,
+     2.5
+    ],
+    "hair_bangs": [
+     4.0,
+     2.5
+    ]
+   },
+   "anchor": {
+    "hood": [
+     380.0,
+     440.0
+    ]
+   }
+  },
+  "bodyDelay": 0.11,
+  "dip": 2.6,
+  "hang": {
+   "cord_R": {
+    "delay": 0.18,
+    "damping": 0.11,
+    "swing": 26,
+    "breeze": 1.4,
+    "from": 451.79,
+    "to": 562.14
+   },
+   "cord_L": {
+    "delay": 0.2,
+    "damping": 0.11,
+    "swing": 26,
+    "breeze": 1.4,
+    "from": 451.79,
+    "to": 562.14
+   }
+  },
+  "closedArch": 20
+ },
+ "canvasWidth": 996,
+ "canvasHeight": 1328,
+ "parts": [
+  {
+   "id": "hood",
+   "name": "hood",
+   "nameZh": "hood",
+   "group": "head",
+   "zIndex": 0,
+   "pivot": [
+    497.92,
+    438.31
+   ],
+   "meshCols": 60,
+   "meshRows": 60,
+   "src": "./characters/hoodie-4xelotle-v3/parts/hood.png",
+   "bounds": {
+    "x": 384.0,
+    "y": 206.0,
+    "w": 228.0,
+    "h": 245.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "back_hair",
+   "name": "back hair",
+   "nameZh": "back_hair",
+   "group": "hair",
+   "zIndex": 1,
+   "pivot": [
+    497.92,
+    268.49
+   ],
+   "meshCols": 24,
+   "meshRows": 20,
+   "src": "./characters/hoodie-4xelotle-v3/parts/back_hair.png",
+   "bounds": {
+    "x": 388.0,
+    "y": 234.0,
+    "w": 214.0,
+    "h": 205.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.04
+  },
+  {
+   "id": "arm_R",
+   "name": "arm R",
+   "nameZh": "arm_R",
+   "group": "body",
+   "zIndex": 2,
+   "pivot": [
+    416.0,
+    465.0
+   ],
+   "meshCols": 10,
+   "meshRows": 14,
+   "src": "./characters/hoodie-4xelotle-v3/parts/arm_R.png",
+   "bounds": {
+    "x": 282.0,
+    "y": 435.0,
+    "w": 167.0,
+    "h": 370.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "arm_L",
+   "name": "arm L",
+   "nameZh": "arm_L",
+   "group": "body",
+   "zIndex": 3,
+   "pivot": [
+    579.0,
+    465.0
+   ],
+   "meshCols": 10,
+   "meshRows": 14,
+   "src": "./characters/hoodie-4xelotle-v3/parts/arm_L.png",
+   "bounds": {
+    "x": 547.0,
+    "y": 435.0,
+    "w": 166.0,
+    "h": 370.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "body_inner",
+   "name": "body inner",
+   "nameZh": "body_inner",
+   "group": "body",
+   "zIndex": 4,
+   "pivot": [
+    498,
+    755.0
+   ],
+   "meshCols": 16,
+   "meshRows": 36,
+   "src": "./characters/hoodie-4xelotle-v3/parts/body_inner.png",
+   "bounds": {
+    "x": 378.0,
+    "y": 385.0,
+    "w": 239.0,
+    "h": 869.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "cord_R",
+   "name": "cord R",
+   "nameZh": "cord_R",
+   "group": "body",
+   "zIndex": 5,
+   "pivot": [
+    474.93,
+    450.36
+   ],
+   "meshCols": 4,
+   "meshRows": 18,
+   "src": "./characters/hoodie-4xelotle-v3/parts/cord_R.png",
+   "bounds": {
+    "x": 461.0,
+    "y": 447.0,
+    "w": 21.0,
+    "h": 118.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "cord_L",
+   "name": "cord L",
+   "nameZh": "cord_L",
+   "group": "body",
+   "zIndex": 6,
+   "pivot": [
+    520.64,
+    450.36
+   ],
+   "meshCols": 4,
+   "meshRows": 18,
+   "src": "./characters/hoodie-4xelotle-v3/parts/cord_L.png",
+   "bounds": {
+    "x": 514.0,
+    "y": 447.0,
+    "w": 21.0,
+    "h": 118.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "neck_shadow",
+   "name": "neck shadow",
+   "nameZh": "neck_shadow",
+   "group": "body",
+   "zIndex": 7,
+   "pivot": [
+    497.92,
+    416.89
+   ],
+   "meshCols": 6,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/neck_shadow.png",
+   "bounds": {
+    "x": 474.0,
+    "y": 393.0,
+    "w": 48.0,
+    "h": 36.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "body_inner"
+  },
+  {
+   "id": "face_base",
+   "name": "face base",
+   "nameZh": "face_base",
+   "group": "head",
+   "zIndex": 8,
+   "pivot": [
+    497.92,
+    409.24
+   ],
+   "meshCols": 14,
+   "meshRows": 14,
+   "src": "./characters/hoodie-4xelotle-v3/parts/face_base.png",
+   "bounds": {
+    "x": 442.0,
+    "y": 260.0,
+    "w": 112.0,
+    "h": 158.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "nose",
+   "name": "nose",
+   "nameZh": "nose",
+   "group": "face",
+   "zIndex": 9,
+   "pivot": [
+    497.46,
+    369.46
+   ],
+   "meshCols": 2,
+   "meshRows": 2,
+   "src": "./characters/hoodie-4xelotle-v3/parts/nose.png",
+   "bounds": {
+    "x": 492.0,
+    "y": 361.0,
+    "w": 11.0,
+    "h": 15.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_R_sclera",
+   "name": "eye R sclera",
+   "nameZh": "eye_R_sclera",
+   "group": "face",
+   "zIndex": 10,
+   "pivot": [
+    467.17,
+    349.88
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_R_sclera.png",
+   "bounds": {
+    "x": 446.0,
+    "y": 335.0,
+    "w": 36.0,
+    "h": 29.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_R_iris",
+   "name": "eye R iris",
+   "nameZh": "eye_R_iris",
+   "group": "face",
+   "zIndex": 11,
+   "pivot": [
+    467.17,
+    349.88
+   ],
+   "meshCols": 6,
+   "meshRows": 6,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_R_iris.png",
+   "bounds": {
+    "x": 455.0,
+    "y": 335.0,
+    "w": 25.0,
+    "h": 29.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_R_sclera"
+  },
+  {
+   "id": "eye_R_highlight_sub",
+   "name": "eye R highlight sub",
+   "nameZh": "eye_R_highlight_sub",
+   "group": "face",
+   "zIndex": 12,
+   "pivot": [
+    467.17,
+    349.88
+   ],
+   "meshCols": 4,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_R_highlight_sub.png",
+   "bounds": {
+    "x": 459.0,
+    "y": 340.0,
+    "w": 16.0,
+    "h": 19.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_R_sclera"
+  },
+  {
+   "id": "eye_R_highlight_main",
+   "name": "eye R highlight main",
+   "nameZh": "eye_R_highlight_main",
+   "group": "face",
+   "zIndex": 13,
+   "pivot": [
+    467.17,
+    349.88
+   ],
+   "meshCols": 4,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_R_highlight_main.png",
+   "bounds": {
+    "x": 457.0,
+    "y": 338.0,
+    "w": 21.0,
+    "h": 24.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_R_sclera"
+  },
+  {
+   "id": "eye_R_lashes_lower",
+   "name": "eye R lashes lower",
+   "nameZh": "eye_R_lashes_lower",
+   "group": "face",
+   "zIndex": 14,
+   "pivot": [
+    467.17,
+    349.88
+   ],
+   "meshCols": 6,
+   "meshRows": 2,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_R_lashes_lower.png",
+   "bounds": {
+    "x": 451.0,
+    "y": 354.0,
+    "w": 30.0,
+    "h": 10.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_R_lashes_upper",
+   "name": "eye R lashes upper",
+   "nameZh": "eye_R_lashes_upper",
+   "group": "face",
+   "zIndex": 15,
+   "pivot": [
+    467.17,
+    349.88
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_R_lashes_upper.png",
+   "bounds": {
+    "x": 442.0,
+    "y": 333.0,
+    "w": 42.0,
+    "h": 22.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_R_crease",
+   "name": "eye R crease",
+   "nameZh": "eye_R_crease",
+   "group": "face",
+   "zIndex": 16,
+   "pivot": [
+    467.17,
+    349.88
+   ],
+   "meshCols": 6,
+   "meshRows": 2,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_R_crease.png",
+   "bounds": {
+    "x": 463.0,
+    "y": 329.0,
+    "w": 19.0,
+    "h": 10.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_R_closed",
+   "name": "eye R closed",
+   "nameZh": "eye_R_closed",
+   "group": "face",
+   "zIndex": 17,
+   "pivot": [
+    467.17,
+    349.88
+   ],
+   "meshCols": 20,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_R_closed.png",
+   "bounds": {
+    "x": 441.0,
+    "y": 345.0,
+    "w": 42.0,
+    "h": 10.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_L_sclera",
+   "name": "eye L sclera",
+   "nameZh": "eye_L_sclera",
+   "group": "face",
+   "zIndex": 18,
+   "pivot": [
+    528.67,
+    349.88
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_L_sclera.png",
+   "bounds": {
+    "x": 514.0,
+    "y": 335.0,
+    "w": 36.0,
+    "h": 29.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_L_iris",
+   "name": "eye L iris",
+   "nameZh": "eye_L_iris",
+   "group": "face",
+   "zIndex": 19,
+   "pivot": [
+    528.67,
+    349.88
+   ],
+   "meshCols": 6,
+   "meshRows": 6,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_L_iris.png",
+   "bounds": {
+    "x": 516.0,
+    "y": 335.0,
+    "w": 25.0,
+    "h": 29.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_L_sclera"
+  },
+  {
+   "id": "eye_L_highlight_sub",
+   "name": "eye L highlight sub",
+   "nameZh": "eye_L_highlight_sub",
+   "group": "face",
+   "zIndex": 20,
+   "pivot": [
+    528.67,
+    349.88
+   ],
+   "meshCols": 4,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_L_highlight_sub.png",
+   "bounds": {
+    "x": 520.0,
+    "y": 340.0,
+    "w": 16.0,
+    "h": 19.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_L_sclera"
+  },
+  {
+   "id": "eye_L_highlight_main",
+   "name": "eye L highlight main",
+   "nameZh": "eye_L_highlight_main",
+   "group": "face",
+   "zIndex": 21,
+   "pivot": [
+    528.67,
+    349.88
+   ],
+   "meshCols": 4,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_L_highlight_main.png",
+   "bounds": {
+    "x": 519.0,
+    "y": 338.0,
+    "w": 20.0,
+    "h": 24.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "eye_L_sclera"
+  },
+  {
+   "id": "eye_L_lashes_lower",
+   "name": "eye L lashes lower",
+   "nameZh": "eye_L_lashes_lower",
+   "group": "face",
+   "zIndex": 22,
+   "pivot": [
+    528.67,
+    349.88
+   ],
+   "meshCols": 6,
+   "meshRows": 2,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_L_lashes_lower.png",
+   "bounds": {
+    "x": 515.0,
+    "y": 354.0,
+    "w": 30.0,
+    "h": 10.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_L_lashes_upper",
+   "name": "eye L lashes upper",
+   "nameZh": "eye_L_lashes_upper",
+   "group": "face",
+   "zIndex": 23,
+   "pivot": [
+    528.67,
+    349.88
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_L_lashes_upper.png",
+   "bounds": {
+    "x": 512.0,
+    "y": 333.0,
+    "w": 42.0,
+    "h": 22.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_L_crease",
+   "name": "eye L crease",
+   "nameZh": "eye_L_crease",
+   "group": "face",
+   "zIndex": 24,
+   "pivot": [
+    528.67,
+    349.88
+   ],
+   "meshCols": 6,
+   "meshRows": 2,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_L_crease.png",
+   "bounds": {
+    "x": 514.0,
+    "y": 329.0,
+    "w": 19.0,
+    "h": 10.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "eye_L_closed",
+   "name": "eye L closed",
+   "nameZh": "eye_L_closed",
+   "group": "face",
+   "zIndex": 25,
+   "pivot": [
+    528.67,
+    349.88
+   ],
+   "meshCols": 20,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/eye_L_closed.png",
+   "bounds": {
+    "x": 513.0,
+    "y": 345.0,
+    "w": 42.0,
+    "h": 10.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "mouth_cavity",
+   "name": "mouth cavity",
+   "nameZh": "mouth_cavity",
+   "group": "face",
+   "zIndex": 26,
+   "pivot": [
+    497.92,
+    389.66
+   ],
+   "meshCols": 8,
+   "meshRows": 6,
+   "src": "./characters/hoodie-4xelotle-v3/parts/mouth_cavity.png",
+   "bounds": {
+    "x": 484.0,
+    "y": 385.0,
+    "w": 28.0,
+    "h": 20.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "mouth_tongue",
+   "name": "mouth tongue",
+   "nameZh": "mouth_tongue",
+   "group": "face",
+   "zIndex": 27,
+   "pivot": [
+    497.92,
+    389.66
+   ],
+   "meshCols": 6,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/mouth_tongue.png",
+   "bounds": {
+    "x": 485.0,
+    "y": 392.0,
+    "w": 26.0,
+    "h": 20.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "mouth_cavity"
+  },
+  {
+   "id": "mouth_teeth",
+   "name": "mouth teeth",
+   "nameZh": "mouth_teeth",
+   "group": "face",
+   "zIndex": 28,
+   "pivot": [
+    497.92,
+    389.66
+   ],
+   "meshCols": 6,
+   "meshRows": 2,
+   "src": "./characters/hoodie-4xelotle-v3/parts/mouth_teeth.png",
+   "bounds": {
+    "x": 482.0,
+    "y": 381.0,
+    "w": 32.0,
+    "h": 13.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "clipBy": "mouth_cavity"
+  },
+  {
+   "id": "mouth_lip_open",
+   "name": "mouth lip open",
+   "nameZh": "mouth_lip_open",
+   "group": "face",
+   "zIndex": 29,
+   "pivot": [
+    497.92,
+    389.66
+   ],
+   "meshCols": 8,
+   "meshRows": 6,
+   "src": "./characters/hoodie-4xelotle-v3/parts/mouth_lip_open.png",
+   "bounds": {
+    "x": 483.0,
+    "y": 384.0,
+    "w": 30.0,
+    "h": 22.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "mouth_pout",
+   "name": "mouth pout",
+   "nameZh": "mouth_pout",
+   "group": "face",
+   "zIndex": 30,
+   "pivot": [
+    497.92,
+    389.66
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/mouth_pout.png",
+   "bounds": {
+    "x": 490.0,
+    "y": 384.0,
+    "w": 16.0,
+    "h": 16.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "mouth_closed",
+   "name": "mouth closed",
+   "nameZh": "mouth_closed",
+   "group": "face",
+   "zIndex": 31,
+   "pivot": [
+    497.92,
+    389.66
+   ],
+   "meshCols": 8,
+   "meshRows": 4,
+   "src": "./characters/hoodie-4xelotle-v3/parts/mouth_closed.png",
+   "bounds": {
+    "x": 484.0,
+    "y": 385.0,
+    "w": 28.0,
+    "h": 9.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "brow_R",
+   "name": "brow R",
+   "nameZh": "brow_R",
+   "group": "face",
+   "zIndex": 32,
+   "pivot": [
+    463.65,
+    318.98
+   ],
+   "meshCols": 8,
+   "meshRows": 2,
+   "src": "./characters/hoodie-4xelotle-v3/parts/brow_R.png",
+   "bounds": {
+    "x": 445.0,
+    "y": 314.0,
+    "w": 38.0,
+    "h": 12.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "brow_L",
+   "name": "brow L",
+   "nameZh": "brow_L",
+   "group": "face",
+   "zIndex": 33,
+   "pivot": [
+    532.19,
+    318.98
+   ],
+   "meshCols": 8,
+   "meshRows": 2,
+   "src": "./characters/hoodie-4xelotle-v3/parts/brow_L.png",
+   "bounds": {
+    "x": 513.0,
+    "y": 314.0,
+    "w": 38.0,
+    "h": 12.0
+   },
+   "visible": true,
+   "opacity": 1
+  },
+  {
+   "id": "hair_side_R",
+   "name": "hair side R",
+   "nameZh": "hair_side_R",
+   "group": "hair",
+   "zIndex": 34,
+   "pivot": [
+    462.43,
+    268.49
+   ],
+   "meshCols": 22,
+   "meshRows": 26,
+   "src": "./characters/hoodie-4xelotle-v3/parts/hair_side_R.png",
+   "bounds": {
+    "x": 388.0,
+    "y": 242.0,
+    "w": 100.0,
+    "h": 197.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.07
+  },
+  {
+   "id": "hair_side_L",
+   "name": "hair side L",
+   "nameZh": "hair_side_L",
+   "group": "hair",
+   "zIndex": 35,
+   "pivot": [
+    532.8,
+    268.49
+   ],
+   "meshCols": 22,
+   "meshRows": 26,
+   "src": "./characters/hoodie-4xelotle-v3/parts/hair_side_L.png",
+   "bounds": {
+    "x": 501.0,
+    "y": 241.0,
+    "w": 101.0,
+    "h": 197.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.07
+  },
+  {
+   "id": "hair_bangs",
+   "name": "hair bangs",
+   "nameZh": "hair_bangs",
+   "group": "hair",
+   "zIndex": 36,
+   "pivot": [
+    496.09,
+    253.19
+   ],
+   "meshCols": 34,
+   "meshRows": 20,
+   "src": "./characters/hoodie-4xelotle-v3/parts/hair_bangs.png",
+   "bounds": {
+    "x": 442.0,
+    "y": 232.0,
+    "w": 114.0,
+    "h": 121.0
+   },
+   "visible": true,
+   "opacity": 1,
+   "physicsScale": 0.4
+  }
+ ],
+ "head9Axis": {
+  "version": 1,
+  "parallaxScale": 0.62,
+  "groups": {},
+  "parts": {
+   "hood": {
+    "right": {
+     "dx": [
+      -12.93,
+      -5.34,
+      0.29,
+      3.86,
+      -3.62,
+      12.74,
+      18.33,
+      13.17,
+      -24.4,
+      -3.23,
+      2.31,
+      -7.62,
+      -21.56,
+      -16.72,
+      -11.15,
+      -4.77
+     ],
+     "dy": [
+      3.75,
+      3.14,
+      2.85,
+      2.84,
+      3.64,
+      2.68,
+      2.39,
+      2.73,
+      3.61,
+      3.05,
+      2.76,
+      2.69,
+      3.9,
+      3.55,
+      3.25,
+      2.97
+     ]
+    },
+    "left": {
+     "dx": [
+      -4.73,
+      -1.14,
+      4.36,
+      11.98,
+      -13.62,
+      -18.77,
+      -13.28,
+      3.08,
+      7.59,
+      -2.37,
+      3.17,
+      24.3,
+      5.16,
+      11.51,
+      17.06,
+      21.87
+     ],
+     "dy": [
+      2.6,
+      2.8,
+      2.75,
+      2.45,
+      2.69,
+      3.16,
+      3.1,
+      2.53,
+      2.65,
+      2.85,
+      2.79,
+      2.5,
+      2.42,
+      2.41,
+      2.35,
+      2.29
+     ]
+    },
+    "up": {
+     "dx": [
+      1.67,
+      1.43,
+      1.46,
+      1.75,
+      0.88,
+      0.35,
+      0.39,
+      0.97,
+      -0.14,
+      -0.21,
+      -0.17,
+      -0.04,
+      -0.47,
+      -0.51,
+      -0.48,
+      -0.4
+     ],
+     "dy": [
+      0.64,
+      4.28,
+      4.88,
+      2.61,
+      -3.45,
+      1.28,
+      1.87,
+      -1.5,
+      6.33,
+      4.82,
+      5.43,
+      8.27,
+      6.18,
+      7.11,
+      7.74,
+      8.17
+     ]
+    },
+    "down": {
+     "dx": [
+      -1.94,
+      -2.53,
+      -2.44,
+      -1.69,
+      -1.46,
+      -2.71,
+      -2.62,
+      -1.2,
+      -0.81,
+      -1.36,
+      -1.27,
+      -0.55,
+      0.28,
+      0.32,
+      0.41,
+      0.51
+     ],
+     "dy": [
+      0.77,
+      -2.58,
+      -2.86,
+      -0.18,
+      6.41,
+      1.68,
+      1.4,
+      5.48,
+      -4.86,
+      -2.75,
+      -3.05,
+      -5.79,
+      -1.12,
+      -1.77,
+      -2.09,
+      -2.11
+     ]
+    }
+   },
+   "back_hair": {
+    "right": {
+     "dx": [
+      13.27,
+      6.85,
+      29.97,
+      18.7,
+      8.13,
+      3.78,
+      42.91,
+      17.37,
+      6.78,
+      -7.51,
+      26.2,
+      21.01,
+      0.63,
+      12.04,
+      38.04,
+      24.23
+     ],
+     "dy": [
+      3.76,
+      3.05,
+      2.95,
+      2.85,
+      3.62,
+      3.25,
+      3.27,
+      2.85,
+      4.06,
+      3.64,
+      3.55,
+      3.21,
+      3.95,
+      3.78,
+      3.66,
+      3.26
+     ]
+    },
+    "left": {
+     "dx": [
+      -17.89,
+      -33.15,
+      -6.82,
+      -14.52,
+      -14.77,
+      -46.19,
+      -5.11,
+      -8.28,
+      -19.85,
+      -28.7,
+      5.87,
+      -5.25,
+      -24.64,
+      -34.93,
+      -17.1,
+      0.27
+     ],
+     "dy": [
+      2.6,
+      2.73,
+      2.76,
+      2.39,
+      2.7,
+      2.21,
+      2.86,
+      2.22,
+      2.36,
+      2.1,
+      2.52,
+      2.08,
+      2.53,
+      2.28,
+      2.21,
+      2.27
+     ]
+    },
+    "up": {
+     "dx": [
+      1.8,
+      1.73,
+      1.43,
+      1.88,
+      1.3,
+      0.71,
+      1.8,
+      0.93,
+      1.06,
+      0.52,
+      1.35,
+      1.03,
+      0.24,
+      0.55,
+      0.8,
+      0.46
+     ],
+     "dy": [
+      -12.5,
+      -10.19,
+      -9.59,
+      -10.5,
+      -4.94,
+      -15.45,
+      -18.58,
+      -2.22,
+      -11.7,
+      -14.38,
+      -16.3,
+      -9.33,
+      -12.95,
+      -19.76,
+      -20.78,
+      -11.1
+     ]
+    },
+    "down": {
+     "dx": [
+      -1.66,
+      -2.29,
+      -2.01,
+      -1.58,
+      -1.09,
+      -1.8,
+      -0.65,
+      -1.13,
+      -0.09,
+      -0.64,
+      0.18,
+      0.07,
+      0.23,
+      0.46,
+      0.94,
+      0.49
+     ],
+     "dy": [
+      1.47,
+      3.28,
+      3.47,
+      -0.09,
+      1.34,
+      -1.68,
+      -1.64,
+      -0.72,
+      5.2,
+      5.58,
+      5.93,
+      3.81,
+      9.3,
+      10.75,
+      11.1,
+      7.73
+     ]
+    }
+   },
+   "hair_side_R": {
+    "right": {
+     "dx": [
+      -5.82,
+      4.86,
+      -2.27,
+      2.16,
+      0.3,
+      1.93,
+      -11.78,
+      3.49,
+      -1.58,
+      4.18,
+      -7.28,
+      -4.54,
+      -14.66,
+      -6.23,
+      -6.54,
+      -4.69
+     ],
+     "dy": [
+      3.48,
+      3.02,
+      3.04,
+      2.94,
+      2.8,
+      2.48,
+      2.82,
+      2.62,
+      3.34,
+      3.09,
+      3.29,
+      2.89,
+      3.74,
+      3.31,
+      3.17,
+      3.02
+     ]
+    },
+    "left": {
+     "dx": [
+      -3.15,
+      -12.06,
+      -8.87,
+      -5.36,
+      -10.08,
+      -13.13,
+      -8.32,
+      -7.33,
+      -13.03,
+      -16.88,
+      -13.03,
+      0.56,
+      -8.93,
+      -18.11,
+      -16.48,
+      -0.48
+     ],
+     "dy": [
+      2.51,
+      2.79,
+      2.6,
+      2.57,
+      3.53,
+      3.54,
+      2.92,
+      3.2,
+      2.86,
+      3.1,
+      2.76,
+      3.11,
+      2.39,
+      2.56,
+      2.62,
+      2.74
+     ]
+    },
+    "up": {
+     "dx": [
+      1.9,
+      1.83,
+      1.67,
+      1.6,
+      0.67,
+      0.21,
+      -0.38,
+      0.28,
+      0.36,
+      0.35,
+      -0.22,
+      -0.28,
+      -0.27,
+      -0.39,
+      -0.52,
+      -0.51
+     ],
+     "dy": [
+      -2.74,
+      -5.3,
+      -0.73,
+      0.18,
+      -14.64,
+      -7.71,
+      -0.68,
+      -12.99,
+      -12.67,
+      -11.66,
+      -3.19,
+      -0.31,
+      -0.85,
+      -3.27,
+      0.99,
+      1.89
+     ]
+    },
+    "down": {
+     "dx": [
+      -1.58,
+      -1.61,
+      -2.08,
+      -2.04,
+      -0.83,
+      -1.58,
+      -2.92,
+      -2.69,
+      -0.81,
+      -1.2,
+      -1.93,
+      -1.75,
+      -0.74,
+      -1.11,
+      -1.19,
+      -1.27
+     ],
+     "dy": [
+      -3.32,
+      -1.28,
+      -4.93,
+      -5.37,
+      7.19,
+      -0.27,
+      -2.51,
+      12.99,
+      16.35,
+      14.51,
+      5.09,
+      1.28,
+      8.86,
+      13.15,
+      3.87,
+      3.98
+     ]
+    }
+   },
+   "hair_side_L": {
+    "right": {
+     "dx": [
+      3.99,
+      6.83,
+      12.05,
+      3.58,
+      4.55,
+      11.01,
+      9.57,
+      11.45,
+      -4.56,
+      12.83,
+      13.93,
+      14.44,
+      -3.3,
+      14.45,
+      19.28,
+      10.1
+     ],
+     "dy": [
+      2.92,
+      2.75,
+      3.08,
+      2.77,
+      2.54,
+      2.12,
+      2.62,
+      3.31,
+      2.82,
+      2.59,
+      2.83,
+      3.05,
+      2.96,
+      2.83,
+      2.84,
+      2.72
+     ]
+    },
+    "left": {
+     "dx": [
+      -4.35,
+      2.5,
+      -6.43,
+      3.56,
+      -4.33,
+      7.05,
+      3.52,
+      -1.93,
+      4.73,
+      5.17,
+      -0.55,
+      -1.09,
+      4.28,
+      6.46,
+      4.79,
+      13.2
+     ],
+     "dy": [
+      2.52,
+      2.58,
+      1.92,
+      2.14,
+      3.23,
+      3.55,
+      2.6,
+      1.78,
+      3.12,
+      3.28,
+      2.61,
+      2.11,
+      2.74,
+      2.77,
+      2.49,
+      2.52
+     ]
+    },
+    "up": {
+     "dx": [
+      1.61,
+      1.51,
+      1.75,
+      1.75,
+      0.23,
+      0.21,
+      0.23,
+      0.83,
+      -0.32,
+      0.03,
+      0.15,
+      0.47,
+      -0.49,
+      -0.31,
+      -0.11,
+      -0.14
+     ],
+     "dy": [
+      0.49,
+      0.64,
+      -3.26,
+      -0.87,
+      -13.26,
+      -4.26,
+      -2.16,
+      -11.24,
+      0.11,
+      -2.23,
+      -7.68,
+      -11.01,
+      1.74,
+      3.12,
+      -2.76,
+      0.76
+     ]
+    },
+    "down": {
+     "dx": [
+      -2.01,
+      -2.02,
+      -1.6,
+      -1.48,
+      -2.7,
+      -2.21,
+      -1.73,
+      -0.9,
+      -1.85,
+      -1.52,
+      -1.47,
+      -0.79,
+      -1.3,
+      -0.98,
+      -0.79,
+      -0.49
+     ],
+     "dy": [
+      -5.57,
+      -5.72,
+      -2.78,
+      -4.61,
+      13.19,
+      3.26,
+      -4.84,
+      4.85,
+      0.74,
+      4.51,
+      10.79,
+      15.83,
+      4.17,
+      1.14,
+      13.17,
+      7.91
+     ]
+    }
+   },
+   "hair_bangs": {
+    "right": {
+     "dx": [
+      1.19,
+      -12.22,
+      -6.33,
+      9.07,
+      -16.89,
+      -20.63,
+      -19.12,
+      -6.06,
+      -12.31,
+      -12.67,
+      -9.31,
+      -2.23,
+      -8.61,
+      -10.18,
+      -7.43,
+      0.09
+     ],
+     "dy": [
+      3.14,
+      2.86,
+      2.99,
+      2.84,
+      2.87,
+      2.77,
+      2.54,
+      2.65,
+      3.0,
+      2.72,
+      2.19,
+      2.49,
+      3.02,
+      2.82,
+      2.56,
+      2.81
+     ]
+    },
+    "left": {
+     "dx": [
+      -9.81,
+      6.63,
+      10.55,
+      -2.04,
+      6.25,
+      17.98,
+      20.49,
+      15.62,
+      2.15,
+      9.05,
+      12.63,
+      12.08,
+      -0.04,
+      7.1,
+      9.91,
+      8.04
+     ],
+     "dy": [
+      2.55,
+      2.77,
+      2.52,
+      2.28,
+      2.79,
+      2.94,
+      2.93,
+      2.51,
+      3.07,
+      2.91,
+      3.29,
+      3.07,
+      3.16,
+      3.07,
+      3.16,
+      2.8
+     ]
+    },
+    "up": {
+     "dx": [
+      1.99,
+      1.58,
+      1.47,
+      1.67,
+      1.19,
+      0.71,
+      0.65,
+      0.92,
+      0.26,
+      -0.23,
+      -0.05,
+      0.34,
+      0.05,
+      -0.16,
+      -0.16,
+      0.15
+     ],
+     "dy": [
+      -4.87,
+      -0.94,
+      -0.79,
+      -3.73,
+      -5.85,
+      3.33,
+      3.32,
+      -4.89,
+      -7.48,
+      11.65,
+      11.27,
+      -7.02,
+      -5.71,
+      5.77,
+      5.67,
+      -4.79
+     ]
+    },
+    "down": {
+     "dx": [
+      -1.8,
+      -2.22,
+      -2.12,
+      -1.76,
+      -2.1,
+      -2.61,
+      -2.56,
+      -1.95,
+      -1.96,
+      -2.49,
+      -2.29,
+      -1.85,
+      -1.76,
+      -2.19,
+      -2.17,
+      -1.66
+     ],
+     "dy": [
+      -1.07,
+      -2.97,
+      -2.96,
+      -1.69,
+      -1.21,
+      -3.83,
+      -3.71,
+      -1.78,
+      1.7,
+      -6.39,
+      -5.83,
+      1.53,
+      0.98,
+      -4.38,
+      -4.04,
+      0.57
+     ]
+    }
+   }
+  }
+ }
+}

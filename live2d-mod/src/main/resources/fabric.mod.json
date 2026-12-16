@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "live2dhud",
+  "version": "${version}",
+  "name": "Live2D HUD",
+  "description": "Shows a Live2D-style character in the bottom-left corner of the game. It breathes, blinks and talks along with your microphone and chat typing. F6 shows or hides it, F8 switches characters, /live2d for settings.",
+  "authors": [
+    "hoyeon-lyu"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "kr.hoyeon.live2dhud.Live2DHud"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

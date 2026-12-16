@@ -93,9 +93,10 @@ void applyToInstance(MinecraftInstance* instance)
     auto mc = profile ? profile->getComponent("net.minecraft") : nullptr;
     QDateTime released = mc ? mc->getReleaseDateTime() : QDateTime();
     // Keep the built-in mods current: an instance that already has PracticeKit gets the bundled jars built for its
-    // Minecraft version when they are NEWER than what it has (only practicekit-*.jar / screenrecorder-*.jar are
-    // touched). A newer jar the player put in themselves is left alone - never replaced by an older bundled one.
-    // Screen Recorder is added to PracticeKit instances that don't have it yet.
+    // Minecraft version when they are NEWER than what it has (only practicekit-*, screenrecorder-*, pluginsp-* and
+    // live2dhud-*.jar are touched). A newer jar the player put in themselves is left alone - never replaced by an
+    // older bundled one. Screen Recorder, Plugin Singleplayer and Live2D HUD are added to PracticeKit instances that
+    // don't have them yet, and Live2D HUD's characters are copied into <game folder>/live2d/ (missing ones only).
     if (mc) {
         QDir modsDir(instance->modsRoot());
         const auto installedOf = [&](const QString& prefix) {
@@ -111,11 +112,12 @@ void applyToInstance(MinecraftInstance* instance)
             return QVersionNumber::fromString(v);
         };
         const bool hasPracticeKit = !installedOf("practicekit").isEmpty();
-        for (const QString& prefix : { QStringLiteral("practicekit"), QStringLiteral("screenrecorder") }) {
+        for (const QString& prefix : { QStringLiteral("practicekit"), QStringLiteral("screenrecorder"), QStringLiteral("pluginsp"),
+                                       QStringLiteral("live2dhud") }) {
             const QString src = bundledModJar(mc->getVersion(), prefix);
             const QStringList installed = installedOf(prefix);
             const QString name = QFileInfo(src).fileName();
-            const bool add = installed.isEmpty() && prefix == "screenrecorder" && hasPracticeKit;
+            const bool add = installed.isEmpty() && prefix != "practicekit" && hasPracticeKit;
             if (src.isEmpty() || installed.contains(name) || (installed.isEmpty() && !add))
                 continue;
             const QVersionNumber bundled = versionOf(prefix, name);
@@ -130,6 +132,20 @@ void applyToInstance(MinecraftInstance* instance)
                 for (const auto& old : installed)
                     QFile::remove(modsDir.filePath(old));
                 qInfo() << "PracticeKit: installed built-in mod" << name;
+            }
+        }
+        // characters for Live2D HUD: each bundled character folder that the instance doesn't have yet
+        const QString characters = FS::PathCombine(dir, "live2d");
+        if (hasPracticeKit && !installedOf("live2dhud").isEmpty() && QDir(characters).exists()) {
+            const QString target = FS::PathCombine(instance->gameRoot(), "live2d");
+            for (const auto& name : QDir(characters).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                const QString dst = FS::PathCombine(target, name);
+                if (QFileInfo::exists(dst))
+                    continue;
+                if (FS::copy(FS::PathCombine(characters, name), dst)())
+                    qInfo() << "PracticeKit: added Live2D character" << name;
+                else
+                    qWarning() << "PracticeKit: could not copy Live2D character" << name;
             }
         }
     }

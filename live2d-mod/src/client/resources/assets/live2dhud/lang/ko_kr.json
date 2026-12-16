@@ -1,0 +1,21 @@
+{
+  "key.category.live2dhud.main": "Live2D HUD",
+  "key.live2dhud.toggle": "캐릭터 보이기/숨기기",
+  "key.live2dhud.next": "다음 캐릭터",
+  "live2dhud.shown": "캐릭터 표시",
+  "live2dhud.hidden": "캐릭터 숨김",
+  "live2dhud.switched": "캐릭터: %s",
+  "live2dhud.none": "캐릭터가 없어요. %s 폴더에 캐릭터 폴더를 넣어 주세요.",
+  "live2dhud.no_such": "그런 캐릭터가 없어요: %s",
+  "live2dhud.load_failed": "캐릭터를 불러오지 못했어요: %s",
+  "live2dhud.size": "크기: 화면 높이의 %s%%",
+  "live2dhud.mic_on": "마이크로 입 움직이기: 켬",
+  "live2dhud.mic_off": "마이크로 입 움직이기: 끔",
+  "live2dhud.mic_sensitivity": "마이크 감도: %s",
+  "live2dhud.mic_problem": "마이크를 쓸 수 없어요: %s",
+  "live2dhud.reloading": "캐릭터를 다시 불러오는 중…",
+  "live2dhud.on": "켬",
+  "live2dhud.off": "끔",
+  "live2dhud.status": "캐릭터: %s · 크기 %s%% · 마이크 %s",
+  "live2dhud.help": "F6 보이기/숨기기 · F8 다음 캐릭터 · /live2d list | show <이름> | size <10~100> | mic on|off | mic sensitivity <0.25~4> | reload | folder"
+}

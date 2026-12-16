@@ -1,0 +1,2 @@
+# condition	old	new   (Live2D HUD only; shared renames are in tools/mcver/swaps.tsv)
+MC >= 26.4	RenderPipelines.GUI_TEXTURED	net.minecraft.client.gui.GuiPipeline.TEXTURED
