@@ -1,7 +1,7 @@
 From 3a15b8412973df749dde31c47d8c4265cdd3d691 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 00:56:20 +0900
-Subject: [PATCH 4/5] MC HUD: built-in accessories (ribbon, star pin, cat ears,
+Subject: [PATCH 4/6] MC HUD: built-in accessories (ribbon, star pin, cat ears,
  headphones, glasses, heart badge, note) and any-key worn list
 
 ---

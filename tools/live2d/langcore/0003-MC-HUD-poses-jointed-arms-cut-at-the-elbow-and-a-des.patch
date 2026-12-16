@@ -1,7 +1,7 @@
 From cf5224a336f13a8f4662eb7693319f4e8a798624 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 00:54:14 +0900
-Subject: [PATCH 3/5] MC HUD poses: jointed arms (cut at the elbow) and a desk
+Subject: [PATCH 3/6] MC HUD poses: jointed arms (cut at the elbow) and a desk
  scene
 
 - renderer: per-part rest pose (setPartPose), host scenery parts (scene_*) that the

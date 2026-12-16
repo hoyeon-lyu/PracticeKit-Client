@@ -1,0 +1,138 @@
+From adb7d8b0a5e202a82a69641fada1dc8c8467cce7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 08:13:13 +0900
+Subject: [PATCH 6/6] =?UTF-8?q?MC=20HUD=20desk=20pose:=20seated=20look=20?=
+ =?UTF-8?q?=E2=80=94=20desk=20just=20under=20the=20elbows,=20chair=20back?=
+ =?UTF-8?q?=20behind=20the=20character?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/mc/mcPose.ts | 55 ++++++++++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 51 insertions(+), 4 deletions(-)
+
+diff --git a/src/mc/mcPose.ts b/src/mc/mcPose.ts
+index ba65b43..7891d54 100644
+--- a/src/mc/mcPose.ts
++++ b/src/mc/mcPose.ts
+@@ -52,6 +52,8 @@ interface ArmRig {
+ 
+ interface Scene {
+   deskSrc: string;
++  chairSrc: string;
++  chairBounds: Rect;
+   kbSrc: string;
+   mouseSrc: string;
+   glowSrc: string;
+@@ -277,14 +279,52 @@ async function buildScene(rig: ParsedRigManifest, arms: Record<Side, ArmRig>, mo
+   const cx = (L.shoulder[0] + R.shoulder[0]) / 2;
+   const armLen = ((R.tip[1] - R.shoulder[1]) + (L.tip[1] - L.shoulder[1])) / 2;
+   const elbowY = (R.elbow[1] + L.elbow[1]) / 2;
+-  const backY = elbowY + armLen * 0.33;
+-  const frontY = backY + armLen * 0.36;
++  // seated: the desk top sits just under the elbows, so the forearms reach forward (toward the viewer) more than down
++  const backY = elbowY + armLen * 0.17;
++  const frontY = backY + armLen * 0.34;
+   const edge = armLen * 0.07;
+   const backHalf = Math.min(W * 0.48, sw * 2.1);
+   const frontHalf = Math.min(W * 0.5, sw * 2.6);
+   const ink = 'rgb(84,62,58)';
+   const outW = 2.2;
+ 
++  // ---- chair back behind the character (peeks out around the shoulders)
++  const shY = (R.shoulder[1] + L.shoulder[1]) / 2;
++  const cw = sw * 1.08;
++  const cTop = shY - armLen * 0.2;
++  const chairBounds: Rect = { x: cx - cw - 6, y: cTop - 6, w: cw * 2 + 12, h: backY + 20 - cTop };
++  const [cc, gc] = canvas(chairBounds.w * SC, chairBounds.h * SC);
++  gc.scale(SC, SC);
++  gc.translate(-chairBounds.x, -chairBounds.y);
++  gc.lineJoin = 'round';
++  const back = gc.createLinearGradient(cx - cw, 0, cx + cw, 0);
++  back.addColorStop(0, '#2f3340');
++  back.addColorStop(0.5, '#454b5e');
++  back.addColorStop(1, '#2f3340');
++  gc.fillStyle = back;
++  roundRect(gc, cx - cw, cTop, cw * 2, backY + 14 - cTop, cw * 0.42);
++  gc.fill();
++  gc.strokeStyle = '#1c1e27';
++  gc.lineWidth = outW;
++  gc.stroke();
++  // cushion panel and its seam
++  const iw = cw * 0.74;
++  const cushion = gc.createLinearGradient(0, cTop, 0, backY);
++  cushion.addColorStop(0, '#5a6178');
++  cushion.addColorStop(1, '#474d61');
++  gc.fillStyle = cushion;
++  roundRect(gc, cx - iw, cTop + armLen * 0.04, iw * 2, backY - cTop, iw * 0.4);
++  gc.fill();
++  gc.strokeStyle = 'rgba(20,22,30,0.55)';
++  gc.lineWidth = 1.4;
++  gc.setLineDash([5, 4]);
++  roundRect(gc, cx - iw + 6, cTop + armLen * 0.04 + 6, iw * 2 - 12, backY - cTop - 12, iw * 0.36);
++  gc.stroke();
++  gc.setLineDash([]);
++  gc.fillStyle = 'rgba(255,255,255,0.10)';
++  roundRect(gc, cx - iw * 0.8, cTop + armLen * 0.06, iw * 0.5, armLen * 0.05, armLen * 0.025);
++  gc.fill();
++
+   // ---- desk (top, front edge, panel down to the bottom)
+   const deskBounds: Rect = { x: 0, y: backY - 4, w: W, h: H - (backY - 4) };
+   const [cd, gd] = canvas(deskBounds.w * SC, deskBounds.h * SC);
+@@ -357,7 +397,7 @@ async function buildScene(rig: ParsedRigManifest, arms: Record<Side, ArmRig>, mo
+   const unitBack = sw * 0.082;
+   const unitFront = unitBack * 1.16;
+   const rowH = armLen * 0.052;
+-  const kbTop = backY + armLen * 0.06;
++  const kbTop = backY + armLen * 0.035;
+   // the home keys (A..D, u ~ 3.2) sit under the keyboard hand; the board runs toward the middle
+   const dir = kbSide === 'L' ? -1 : 1; // screen direction of increasing u (the player's left -> right)
+   const homeX = kbArm.shoulder[0] - kbArm.out * sw * 0.02;
+@@ -511,6 +551,8 @@ async function buildScene(rig: ParsedRigManifest, arms: Record<Side, ArmRig>, mo
+   const home = key(3.3, 2);
+   return {
+     deskSrc: await blobUrl(cd),
++    chairSrc: await blobUrl(cc),
++    chairBounds,
+     kbSrc: await blobUrl(ck),
+     mouseSrc: await blobUrl(cmo),
+     glowSrc: await blobUrl(cg),
+@@ -624,6 +666,9 @@ export class McPose {
+     }
+     if (this.id() === 'desk' && this.scene) {
+       const s = this.scene;
++      let lowZ = 0;
++      for (const p of rig.parts) lowZ = Math.min(lowZ, p.zIndex);
++      extra.push(partMeta('scene_chair', s.chairSrc, lowZ - 5, s.chairBounds, [0, 0]));
+       extra.push(partMeta('scene_desk', s.deskSrc, topZ + 2, s.deskBounds, [0, 0]));
+       extra.push(partMeta('scene_kb', s.kbSrc, topZ + 3, s.kbBounds, [0, 0]));
+       for (let i = 0; i < GLOWS; i++) extra.push(partMeta(`scene_glow${i}`, s.glowSrc, topZ + 4, s.glowBounds, [0, 0]));
+@@ -644,6 +689,7 @@ export class McPose {
+     if (this.id() !== 'desk' || !this.scene) return null;
+     let top = rig.canvasHeight;
+     for (const p of rig.parts) if (p.visible && !p.id.startsWith('scene_')) top = Math.min(top, p.bounds.y);
++    top = Math.min(top, this.scene.chairBounds.y);
+     top = Math.max(0, top - rig.canvasHeight * 0.03);
+     return { x: 0, y: top, w: rig.canvasWidth, h: Math.max(1, this.scene.viewBottom - top) };
+   }
+@@ -664,6 +710,7 @@ export class McPose {
+     };
+     if (id === 'desk') {
+       out.scene_desk = on;
++      out.scene_chair = on;
+       out.scene_kb = on;
+       out.scene_mouse = on;
+     }
+@@ -790,7 +837,7 @@ export class McPose {
+         : want;
+       this.live[side] = cur;
+       const len = Math.hypot(cur[0], cur[1]) || 1;
+-      const squash = clamp(len / restLen, 0.42, 1.12);
++      const squash = clamp(len / restLen, 0.3, 1.12);
+       const theta = Math.atan2(cur[1], cur[0]) - Math.atan2(rest[1], rest[0]);
+       // forearm: squash along its length about the elbow, turn, then hang it on the live elbow
+       const mf = mul(
+-- 
+2.43.0
+
