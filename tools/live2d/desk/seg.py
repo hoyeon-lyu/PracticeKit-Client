@@ -64,7 +64,10 @@ upper_all = np.zeros((H, W), bool)
 hand_all = np.zeros((H, W), bool)
 for side in ('R', 'L'):
     c = cfg[side]
-    above = poly(c['arm']) & (np.arange(H)[:, None] < deskY)
+    region = poly(c['arm'])
+    if 'shoulder' in c:
+        region |= poly(c['shoulder'])
+    above = region & (np.arange(H)[:, None] < deskY)
     m_up = above & ~white & ~chair_any
     below = poly(c['hand'])
     m_hand = below & (skin | cuffgrey) & ~white
@@ -83,12 +86,23 @@ for side in ('R', 'L'):
     a = m.astype(np.uint8) * 255
     soft = cv2.GaussianBlur(a, (0, 0), 2.5)
     a = np.where(inner, np.minimum(a, soft), a)
+    if 'shoulderSoft' in c:
+        # the shoulder lies over the body: fade it out wide toward the middle and the neck
+        wide = cv2.GaussianBlur(a, (0, 0), 7)
+        a = np.where(poly(c['shoulderSoft']), np.minimum(a, wide), a)
     # outline where the piece meets the background (white, chair): a thin dark rim
     edge = (cv2.dilate(m.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & ~m & (white | chair_any)
     rim = (cv2.dilate(edge.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & m & ~inner
     im = img.copy()
     im[rim] = (im[rim] * 0.35 + np.array([70, 60, 80]) * 0.65).astype(np.uint8)
     cv2.imwrite(f'{out}/arm_{side}.png', np.dstack([im, a]))
+    # split: shoulder + upper arm (drawn just above the body, under hair) / forearm + hand (above the desk)
+    sp = c['split']
+    yy = np.arange(H)[:, None]
+    au = np.where(yy < sp + 8, a, 0).astype(np.uint8)
+    al = np.where(yy >= sp, a, 0).astype(np.uint8)
+    cv2.imwrite(f'{out}/arm_{side}_up.png', np.dstack([im, au]))
+    cv2.imwrite(f'{out}/arm_{side}_lo.png', np.dstack([im, al]))
     ys, xs = np.where(m)
     meta[f'arm_{side}'] = {'bbox': [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]}
     upper_all |= m
@@ -154,11 +168,12 @@ xs = np.where(filled.any(0))[0]
 inset = int((xs.max() - xs.min()) * 0.04)
 filled[last - 1:deskY + 2, xs.min() + inset:xs.max() - inset + 1] = True
 filled &= np.arange(H)[:, None] < deskY + 2
+filled = cv2.morphologyEx(filled.astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8)) > 0
 cimg = img.copy()
 gap = filled & ~chair
 cc = np.median(img[chair], axis=0)
 cimg[gap] = cc.astype(np.uint8)
-cv2.imwrite(f'{out}/chair.png', np.dstack([cimg, filled.astype(np.uint8) * 255]))
+cv2.imwrite(f'{out}/chair.png', np.dstack([cimg, cv2.GaussianBlur(filled.astype(np.uint8) * 255, (0, 0), 0.8)]))
 ys, xs = np.where(filled)
 meta['chair'] = {'bbox': [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]}
 meta['deskBottom'] = int(edgeY + 16)
@@ -169,7 +184,8 @@ json.dump(meta, open(f'{out}/meta.json', 'w'), indent=1)
 # export: each layer cropped to what it covers
 import os
 os.makedirs(f'{out}/desk', exist_ok=True)
-for name, key in (('arm_R.png', 'arm_R'), ('arm_L.png', 'arm_L'), ('mouse.png', 'mouse'), ('chair.png', 'chair'), ('desk.png', 'desk')):
+for name, key in (('arm_R_up.png', 'arm_R_up'), ('arm_R_lo.png', 'arm_R_lo'), ('arm_L_up.png', 'arm_L_up'), ('arm_L_lo.png', 'arm_L_lo'),
+                  ('mouse.png', 'mouse'), ('chair.png', 'chair'), ('desk.png', 'desk')):
     L = cv2.imread(f'{out}/{name}', cv2.IMREAD_UNCHANGED)
     ys, xs = np.where(L[:, :, 3] > 0)
     x0, y0, x1, y1 = max(0, xs.min() - 2), max(0, ys.min() - 2), min(W, xs.max() + 3), min(H, ys.max() + 3)
@@ -179,7 +195,7 @@ json.dump(meta, open(f'{out}/desk/meta.json', 'w'), indent=1)
 
 # preview: the layers composed on grey
 prev = np.full((H, W, 3), 128, np.uint8)
-for name in ('chair.png', 'desk.png', 'mouse.png', 'arm_R.png', 'arm_L.png'):
+for name in ('chair.png', 'arm_R_up.png', 'arm_L_up.png', 'desk.png', 'mouse.png', 'arm_R_lo.png', 'arm_L_lo.png'):
     L = cv2.imread(f'{out}/{name}', cv2.IMREAD_UNCHANGED).astype(np.float32)
     al = L[:, :, 3:4] / 255
     prev = (prev * (1 - al) + L[:, :, :3] * al).astype(np.uint8)

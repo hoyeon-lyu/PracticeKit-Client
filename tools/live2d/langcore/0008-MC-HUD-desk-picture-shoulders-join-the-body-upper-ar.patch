@@ -1,0 +1,120 @@
+From 80eed5971b2c758ca41029e1662b15d9affe1885 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 08:40:57 +0900
+Subject: [PATCH 8/8] MC HUD desk picture: shoulders join the body (upper arm
+ pieces under the hair, hands above the desk)
+
+---
+ src/mc/deskArt.ts | 49 ++++++++++++++++++++++++++++++++---------------
+ 1 file changed, 34 insertions(+), 15 deletions(-)
+
+diff --git a/src/mc/deskArt.ts b/src/mc/deskArt.ts
+index 35cccbf..00dfcc0 100644
+--- a/src/mc/deskArt.ts
++++ b/src/mc/deskArt.ts
+@@ -3,8 +3,10 @@
+  * keyboard, the other holding the mouse) cut into layers and shipped with the pack in `desk/`:
+  *
+  *   meta.json   picture size, eye centres, desk edge, key points, mouse grip, each layer's box (picture pixels)
+- *   arm_R.png   sleeve + hand drawn on the viewer's left (the mouse hand)
+- *   arm_L.png   sleeve + hand drawn on the viewer's right (the keyboard hand)
++ *   arm_R_up.png / arm_R_lo.png   shoulder + upper arm / forearm + hand drawn on the viewer's left (the mouse hand)
++ *   arm_L_up.png / arm_L_lo.png   the same on the viewer's right (the keyboard hand)
++ * The upper pieces go just above the body (under the hair), so the shoulders join the body; the lower pieces
++ * (with the hands) go above the desk.
+  *   mouse.png   the mouse          desk.png  desk, pad, keyboard          chair.png  chair back
+  *
+  * The picture is placed on the rig by matching its eyes to the rig's (scale + offset). The body, head and hair
+@@ -29,15 +31,17 @@ interface Meta {
+   deskBottom: number;
+   keys: Record<string, Vec>;
+   grip: Vec;
+-  arm_R: Box;
+-  arm_L: Box;
++  arm_R_up: Box;
++  arm_R_lo: Box;
++  arm_L_up: Box;
++  arm_L_lo: Box;
+   mouse: Box;
+   desk: Box;
+   chair: Box;
+ }
+ 
+ const GLOWS = 4;
+-const LAYERS = ['arm_R', 'arm_L', 'mouse', 'desk', 'chair'] as const;
++const LAYERS = ['arm_R_up', 'arm_R_lo', 'arm_L_up', 'arm_L_lo', 'mouse', 'desk', 'chair'] as const;
+ type Layer = (typeof LAYERS)[number];
+ 
+ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+@@ -146,9 +150,17 @@ export class DeskArt {
+     return { x: Math.min(a[0], b[0]), y: a[1], w: Math.abs(b[0] - a[0]), h: b[1] - a[1] };
+   }
+ 
+-  /** Which picture arm is drawn on the rig's R / L side. */
+-  private armOn(side: 'R' | 'L'): Layer {
+-    return this.mirror ? (side === 'R' ? 'arm_L' : 'arm_R') : side === 'R' ? 'arm_R' : 'arm_L';
++  /** Which picture arm (piece) is drawn on the rig's R / L side. */
++  private armOn(side: 'R' | 'L', piece: 'up' | 'lo'): Layer {
++    const pic = this.mirror ? (side === 'R' ? 'L' : 'R') : side;
++    return `arm_${pic}_${piece}` as Layer;
++  }
++
++  /** The arm's pivot (top middle of the whole arm) and length, rig px. */
++  private armFrame(side: 'R' | 'L'): { pivot: Vec; len: number } {
++    const u = this.box(this.armOn(side, 'up'));
++    const l = this.box(this.armOn(side, 'lo'));
++    return { pivot: [u.x + u.w / 2, u.y], len: Math.max(1, l.y + l.h - u.y) };
+   }
+ 
+   parts(rig: ParsedRigManifest): Live2DPartMeta[] {
+@@ -178,9 +190,12 @@ export class DeskArt {
+     const g = { x: -this.glowR * 2, y: -this.glowR * 2, w: this.glowR * 4, h: this.glowR * 4 };
+     for (let i = 0; i < GLOWS; i++) out.push(meta(`scene_glow${i}`, this.srcs.glow, top + 3, g, [0, 0], [2, 2]));
+     out.push(meta('scene_mouse', this.srcs.mouse, top + 4, this.box('mouse'), [0, 0], [2, 2]));
++    const body = rig.parts.find((p) => p.id === 'body_inner') ?? rig.parts.find((p) => p.id === 'body');
++    const bodyZ = body ? body.zIndex : top;
+     for (const side of ['R', 'L'] as const) {
+-      const b = this.box(this.armOn(side));
+-      out.push(meta(`arm_${side}_desk`, this.srcs[this.armOn(side)], top + 6, b, [b.x + b.w / 2, b.y], [6, 10]));
++      const f = this.armFrame(side);
++      out.push(meta(`arm_${side}_deskup`, this.srcs[this.armOn(side, 'up')], bodyZ + 0.5, this.box(this.armOn(side, 'up')), f.pivot, [6, 8]));
++      out.push(meta(`arm_${side}_desk`, this.srcs[this.armOn(side, 'lo')], top + 6, this.box(this.armOn(side, 'lo')), f.pivot, [6, 8]));
+     }
+     return out;
+   }
+@@ -193,6 +208,8 @@ export class DeskArt {
+       arm_L: off,
+       arm_R_desk: on,
+       arm_L_desk: on,
++      arm_R_deskup: on,
++      arm_L_deskup: on,
+       scene_desk: on,
+       scene_chair: on,
+       scene_mouse: on,
+@@ -235,16 +252,18 @@ export class DeskArt {
+     const kbSide: 'R' | 'L' = this.mirror ? 'R' : 'L';
+     const mSide: 'R' | 'L' = kbSide === 'R' ? 'L' : 'R';
+     const armPose = (side: 'R' | 'L', off: Vec, dip: number): Mat => {
+-      const b = this.box(this.armOn(side));
+-      const pivot: Vec = [b.x + b.w / 2, b.y];
+-      const len = Math.max(1, b.h);
++      const { pivot, len } = this.armFrame(side);
+       // the hand (at the bottom) moves by `off`: turn about the shoulder for x, stretch for y
+       return turnAbout(pivot, -off[0] / len, 1 + (off[1] + dip) / len);
+     };
+-    renderer.setPartPose(`arm_${kbSide}_desk`, armPose(kbSide, this.kbOff, this.press * 2.2 * s));
++    const setArm = (side: 'R' | 'L', m: Mat) => {
++      renderer.setPartPose(`arm_${side}_deskup`, m);
++      renderer.setPartPose(`arm_${side}_desk`, m);
++    };
++    setArm(kbSide, armPose(kbSide, this.kbOff, this.press * 2.2 * s));
+     const raw = input.keys.map((k) => k.toLowerCase());
+     const click = raw.includes('attack') || raw.includes('use') ? 1.2 * s : 0;
+-    renderer.setPartPose(`arm_${mSide}_desk`, armPose(mSide, this.mouseOff, click));
++    setArm(mSide, armPose(mSide, this.mouseOff, click));
+     renderer.setPartPose('scene_mouse', translate(this.mouseOff[0], this.mouseOff[1]));
+ 
+     const held = keys.slice(0, GLOWS);
+-- 
+2.43.0
+
