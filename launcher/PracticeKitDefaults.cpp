@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -241,15 +242,24 @@ void applyToInstance(MinecraftInstance* instance)
         const QString characters = FS::PathCombine(dir, "live2d");
         if (hasPracticeKit && !installedOf("live2dhud").isEmpty() && QDir(characters).exists()) {
             const QString target = FS::PathCombine(instance->gameRoot(), "live2d");
-            for (const auto& name : QDir(characters).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-                const QString dst = FS::PathCombine(target, name);
+            // copies only files the instance doesn't have (new characters, and new files such as the AI-upscaled
+            // parts@2x of characters it already has); never overwrites what is there
+            const QDir from(characters);
+            int added = 0;
+            QDirIterator it(characters, QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString src = it.next();
+                const QString dst = FS::PathCombine(target, from.relativeFilePath(src));
                 if (QFileInfo::exists(dst))
                     continue;
-                if (FS::copy(FS::PathCombine(characters, name), dst)())
-                    qInfo() << "PracticeKit: added Live2D character" << name;
+                FS::ensureFilePathExists(dst);
+                if (QFile::copy(src, dst))
+                    added++;
                 else
-                    qWarning() << "PracticeKit: could not copy Live2D character" << name;
+                    qWarning() << "PracticeKit: could not copy" << src;
             }
+            if (added > 0)
+                qInfo() << "PracticeKit: added" << added << "Live2D character files";
         }
     }
 

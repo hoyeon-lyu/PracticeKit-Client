@@ -35,7 +35,8 @@ import java.util.List;
 public final class Live2DHud implements ClientModInitializer {
 	static final Logger LOG = LoggerFactory.getLogger("live2dhud");
 	private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("live2dhud", "main"));
-	private static KeyMapping toggle, next;
+	private static KeyMapping toggle, next, menu;
+	private static boolean openMenu;
 	static Config cfg;
 	static final Hud HUD = new Hud();
 
@@ -44,16 +45,18 @@ public final class Live2DHud implements ClientModInitializer {
 		cfg = Config.load();
 		toggle = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.live2dhud.toggle", InputConstants.KEY_F6, CATEGORY));
 		next = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.live2dhud.next", InputConstants.KEY_F8, CATEGORY));
+		menu = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.live2dhud.menu", InputConstants.UNKNOWN.getValue(), CATEGORY));
 
 		// behind the chat, so chat lines stay readable over the character
 		//#if MC >= 26.4
-		//$$ HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("live2dhud", "character"), g -> HUD.render(g, cfg));
+		//$$ HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("live2dhud", "character"), g -> drawHud(g));
 		//#else
-		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("live2dhud", "character"), (g, delta) -> HUD.render(g, cfg));
+		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("live2dhud", "character"), (g, delta) -> drawHud(g));
 		//#endif
 
 		HUD.select(pick(cfg.character));
 		Talk.setMic(cfg.mic, cfg.micSensitivity);
+		if (cfg.webcam) Webcam.set(true, cfg.camera);
 
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			while (toggle.consumeClick()) {
@@ -62,6 +65,11 @@ public final class Live2DHud implements ClientModInitializer {
 				Mc.actionBar(Component.translatable(cfg.visible ? "live2dhud.shown" : "live2dhud.hidden"));
 			}
 			while (next.consumeClick()) switchCharacter(1);
+			while (menu.consumeClick()) openMenu = true;
+			if (openMenu) {
+				openMenu = false;
+				Mc.setScreen(new Live2DScreen(Mc.screen()));
+			}
 			Talk.chatTick(chatLength(Mc.screen()));
 			if (HUD.lastError != null) {
 				Mc.chat(Component.translatable("live2dhud.load_failed", HUD.lastError).withStyle(ChatFormatting.RED));
@@ -70,7 +78,11 @@ public final class Live2DHud implements ClientModInitializer {
 		});
 
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, ctx) -> dispatcher.register(ClientCommands.literal("live2d")
-			.executes(Live2DHud::status)
+			.executes(c -> {
+				openMenu = true; // after the chat screen has closed
+				return 1;
+			})
+			.then(ClientCommands.literal("status").executes(Live2DHud::status))
 			.then(ClientCommands.literal("next").executes(c -> {
 				switchCharacter(1);
 				return 1;
@@ -93,7 +105,7 @@ public final class Live2DHud implements ClientModInitializer {
 				say(c, Component.translatable(cfg.visible ? "live2dhud.shown" : "live2dhud.hidden"));
 				return 1;
 			}))
-			.then(ClientCommands.literal("size").then(ClientCommands.argument("percent", FloatArgumentType.floatArg(10, 100)).executes(c -> {
+			.then(ClientCommands.literal("size").then(ClientCommands.argument("percent", FloatArgumentType.floatArg(2, 5000)).executes(c -> {
 				cfg.size = FloatArgumentType.getFloat(c, "percent") / 100F;
 				cfg.save();
 				say(c, Component.translatable("live2dhud.size", Math.round(cfg.size * 100)));
@@ -131,7 +143,14 @@ public final class Live2DHud implements ClientModInitializer {
 		return all.isEmpty() ? null : all.get(0);
 	}
 
-	private static void switchCharacter(int step) {
+	/** The HUD element (not while the settings screen draws the character itself). */
+	private static void drawHud(net.minecraft.client.gui.GuiGraphicsExtractor g) {
+		if (Mc.screen() instanceof Live2DScreen) return;
+		Keys.poll();
+		HUD.render(g, cfg);
+	}
+
+	static void switchCharacter(int step) {
 		List<Path> all = Hud.characters();
 		if (all.isEmpty()) {
 			Mc.actionBar(Component.translatable("live2dhud.none", Hud.folder().toString()));
@@ -181,7 +200,7 @@ public final class Live2DHud implements ClientModInitializer {
 		c.getSource().sendFeedback(msg);
 	}
 
-	private static void openFolder(Path dir) {
+	static void openFolder(Path dir) {
 		String p = dir.toAbsolutePath().toString();
 		String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
 		String[] cmd = os.contains("mac") ? new String[]{"open", p} : os.contains("win") ? new String[]{"explorer", p} : new String[]{"xdg-open", p};

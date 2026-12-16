@@ -13,12 +13,23 @@ final class Config {
 	boolean visible = true;
 	/** Folder name of the character shown. */
 	String character = "";
-	/** Height of the character as a share of the screen height. */
+	/** Height of the character as a share of the screen height (no upper limit; 1 = as tall as the screen). */
 	float size = 0.42F;
+	/** Left edge of the character as a share of the screen width (may be off screen). */
+	float x = 0.005F;
+	/** Bottom edge (the feet) as a share of the screen height; 1 = the bottom of the screen. */
+	float y = 1F;
 	/** Open the mouth with the microphone. */
 	boolean mic = true;
 	/** 0.5 (needs a loud voice) .. 2 (reacts to whispers). */
 	float micSensitivity = 1F;
+	/** A keyboard and mouse in front of the character: the hands press what the player presses. */
+	boolean keyboard = true;
+	/** Head follows the player's face in the webcam. */
+	boolean webcam = false;
+	int camera = 0;
+	/** Webcam like a mirror (tilt right -> the character tilts to the screen's right). */
+	boolean mirror = true;
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -38,9 +49,15 @@ final class Config {
 		return new Config();
 	}
 
-	private Config clean() {
+	Config clean() {
 		if (character == null) character = "";
-		size = Math.max(0.1F, Math.min(1F, size));
+		if (!Float.isFinite(size)) size = 0.42F;
+		size = Math.max(0.02F, Math.min(50F, size)); // 50 screens tall is "no limit" in practice and keeps the maths sane
+		if (!Float.isFinite(x)) x = 0.005F;
+		if (!Float.isFinite(y)) y = 1F;
+		x = Math.max(-50F, Math.min(50F, x));
+		y = Math.max(-50F, Math.min(50F, y));
+		camera = Math.max(0, Math.min(9, camera));
 		micSensitivity = Math.max(0.25F, Math.min(4F, micSensitivity));
 		return this;
 	}

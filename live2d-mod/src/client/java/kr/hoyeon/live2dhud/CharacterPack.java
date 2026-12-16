@@ -26,7 +26,8 @@ final class CharacterPack {
 	enum Role {
 		BODY, ARM, CORD, HEAD, HAIR,
 		EYE_OPEN, EYE_CLOSED, BROW,
-		MOUTH_OPEN, MOUTH_CLOSED, HIDDEN
+		MOUTH_OPEN, MOUTH_CLOSED, HIDDEN,
+		DESK, KEY // the desk with keyboard and mouse, and its lit keys (made by Desk, not in the pack)
 	}
 
 	static final class Layer {
@@ -38,9 +39,13 @@ final class CharacterPack {
 		final float[] pivot;
 		final float physics;
 		final float opacity;
-		Images.Img image; // full resolution; dropped once the HUD has made its textures
+		Images.Img image; // the part at the pack's own resolution (clipped parts baked in)
+		final String file; // parts/<name>.png
+		final List<Clip> clips = new ArrayList<>(); // parts baked into this one, in drawing order
+		/** Image pixels per canvas unit. */
+		final float srcScale;
 
-		Layer(String id, Role role, char side, int z, float[] box, float[] pivot, float physics, float opacity, Images.Img image) {
+		Layer(String id, Role role, char side, int z, float[] box, float[] pivot, float physics, float opacity, Images.Img image, String file) {
 			this.id = id;
 			this.role = role;
 			this.side = side;
@@ -50,7 +55,38 @@ final class CharacterPack {
 			this.physics = physics;
 			this.opacity = opacity;
 			this.image = image;
+			this.file = file;
+			this.srcScale = image.w() / Math.max(1F, box[2]);
 		}
+	}
+
+	record Clip(String file, float[] box) {
+	}
+
+	/**
+	 * The part from the AI-upscaled set (parts@2x/, made with Real-ESRGAN animevideov3 at twice the pack's resolution),
+	 * with its clipped parts baked in the same way; null when the pack has no such set. Used when the character is
+	 * drawn larger than the normal images allow.
+	 */
+	Images.Img hd(Layer l) {
+		Path f = folder.resolve(l.file.replace("parts/", "parts@2x/"));
+		if (!Files.isRegularFile(f)) return null;
+		try {
+			Images.Img base = Images.read(f);
+			for (Clip c : l.clips) {
+				Path hc = folder.resolve(c.file.replace("parts/", "parts@2x/"));
+				Path pc = Files.isRegularFile(hc) ? hc : folder.resolve(c.file);
+				if (Files.isRegularFile(pc)) Images.drawClipped(base, l.box, Images.read(pc), c.box);
+			}
+			return base;
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
+	/** True when the pack has the AI-upscaled set. */
+	boolean hasHd() {
+		return Files.isDirectory(folder.resolve("parts@2x"));
 	}
 
 	final Path folder;
@@ -58,6 +94,8 @@ final class CharacterPack {
 	final float canvasW, canvasH;
 	final float[] headPivot, neckPivot, eyeL, eyeR, mouth;
 	final List<Layer> layers = new ArrayList<>();
+	/** The desk, keyboard and mouse for this character (made right after loading). */
+	Desk.Built desk;
 	/** The part of the canvas the character covers (x, y, w, h). */
 	final float[] extent;
 
@@ -148,7 +186,11 @@ final class CharacterPack {
 			if (im == null) continue;
 			Role role = roleOf(p.id, p.group, p.visible);
 			char side = p.id.contains("_L") || p.id.endsWith("L") ? 'L' : p.id.contains("_R") || p.id.endsWith("R") ? 'R' : 0;
-			layers.add(new Layer(p.id, role, side, p.z, p.box, p.pivot, p.physics, p.opacity, im));
+			Layer layer = new Layer(p.id, role, side, p.z, p.box, p.pivot, p.physics, p.opacity, im, p.file);
+			for (Part q : parts) {
+				if (p.id.equals(q.clipBy) && images.containsKey(q.id)) layer.clips.add(new Clip(q.file, q.box));
+			}
+			layers.add(layer);
 			if (role == Role.HIDDEN) continue;
 			x0 = Math.min(x0, p.box[0]);
 			y0 = Math.min(y0, p.box[1]);

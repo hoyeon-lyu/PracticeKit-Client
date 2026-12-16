@@ -34,15 +34,18 @@ final class Motion {
 		return i < springAngle.length ? springAngle[i] : 0;
 	}
 
-	/** Advances by dt seconds; talk is the voice level 0 .. 1. */
-	void step(double dt, float talk, float[] swing) {
+	/**
+	 * Advances by dt seconds; talk is the voice level 0 .. 1, head an extra head tilt in degrees (the webcam) and
+	 * idle how much of the idle sway to keep (less while the webcam moves the head).
+	 */
+	void step(double dt, float talk, float[] swing, float head, float idle) {
 		dt = Math.min(dt, 0.1);
 		time += dt;
 		double t = time;
 		breath = (float) Math.sin(t * 2 * Math.PI / 3.8);
 		bodyLift = -3.0F * breath;
 		headLastAngle = headAngle;
-		headAngle = (float) (1.4 * Math.sin(t * 2 * Math.PI / 7.3) + 0.5 * Math.sin(t * 2 * Math.PI / 3.1 + 1.0));
+		headAngle = idle * (float) (1.4 * Math.sin(t * 2 * Math.PI / 7.3) + 0.5 * Math.sin(t * 2 * Math.PI / 3.1 + 1.0)) + head;
 		headVelocity = dt > 0 ? (float) ((headAngle - headLastAngle) / dt) : 0;
 
 		// springs pulled back against the head's turning, plus a breeze

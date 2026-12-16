@@ -116,7 +116,7 @@ final class Images {
 		float scale = (float) src.w / dw;
 		for (int x = 0; x < dw; x++) {
 			float x0 = x * scale, x1 = x0 + scale;
-			if (scale < 1) { // enlarging: plain linear
+			if (scale < 1) { // enlarging: interpolate
 				float c = (x + 0.5F) * scale - 0.5F;
 				x0 = Math.max(0, c);
 				x1 = x0;
@@ -153,13 +153,17 @@ final class Images {
 		return new Img(ow, oh, out);
 	}
 
-	/** Average of row[off .. off+n) over [x0, x1) with partial pixels weighted; x0 == x1 means linear interpolation. */
+	/** Average of row[off .. off+n) over [x0, x1) with partial pixels weighted; x0 == x1 means cubic interpolation. */
 	private static float area(float[] row, int off, int n, float x0, float x1) {
-		if (x1 <= x0) {
+		if (x1 <= x0) { // enlarging: Catmull-Rom cubic (sharper than linear, no blocks)
 			int i = (int) x0;
 			float f = x0 - i;
-			float v0 = row[off + Math.min(i, n - 1)], v1 = row[off + Math.min(i + 1, n - 1)];
-			return v0 + (v1 - v0) * f;
+			float p0 = row[off + Math.max(0, Math.min(i - 1, n - 1))], p1 = row[off + Math.min(i, n - 1)];
+			float p2 = row[off + Math.min(i + 1, n - 1)], p3 = row[off + Math.min(i + 2, n - 1)];
+			float v = p1 + 0.5F * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+			// no overshoot past the neighbours (keeps edges free of halos)
+			float lo = Math.min(p1, p2), hi = Math.max(p1, p2);
+			return Math.max(lo, Math.min(hi, v));
 		}
 		float sum = 0, wsum = 0;
 		int i0 = (int) x0, i1 = (int) Math.ceil(x1);

@@ -12,7 +12,13 @@ loom {
 	}
 }
 
+repositories {
+	mavenCentral()
+}
+
 dependencies {
+	// webcam face tracking: compiled against OpenCV, which is downloaded at run time (see Webcam.java)
+	compileOnly "org.openpnp:opencv:4.9.0-0"
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
