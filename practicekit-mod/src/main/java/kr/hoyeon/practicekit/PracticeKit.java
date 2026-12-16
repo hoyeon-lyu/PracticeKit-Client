@@ -42,9 +42,16 @@ public final class PracticeKit implements ModInitializer {
 		//#if MC >= 26.2
 		FabricDefaultAttributeRegistry.MODIFY.register(ctx -> ctx.modify(EntityTypes.MANNEQUIN, (type, builder) ->
 			builder.add(Attributes.ATTACK_DAMAGE, 1.0).add(Attributes.ATTACK_SPEED, 4.0).add(Attributes.MOVEMENT_SPEED, 0.1)));
-		//#else
+		//#elif MC >= 26.1
 		//$$ FabricDefaultAttributeRegistry.register(EntityType.MANNEQUIN, LivingEntity.createLivingAttributes()
 		//$$ 	.add(Attributes.ATTACK_DAMAGE, 1.0).add(Attributes.ATTACK_SPEED, 4.0).add(Attributes.MOVEMENT_SPEED, 0.1));
+		//#else
+		//$$ // before 26.1 only players have entity_interaction_range, and vanilla spear code (jab, charge, the default
+		//$$ // attack range) reads it from the attacker: without it a mannequin with a spear throws and the bot stops.
+		//$$ // 26.1 gives it to every living entity; this does the same for the practice bots.
+		//$$ FabricDefaultAttributeRegistry.register(EntityType.MANNEQUIN, LivingEntity.createLivingAttributes()
+		//$$ 	.add(Attributes.ATTACK_DAMAGE, 1.0).add(Attributes.ATTACK_SPEED, 4.0).add(Attributes.MOVEMENT_SPEED, 0.1)
+		//$$ 	.add(Attributes.ENTITY_INTERACTION_RANGE));
 		//#endif
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
 			kr.hoyeon.practicekit.bot.BotCommands.register(dispatcher);
