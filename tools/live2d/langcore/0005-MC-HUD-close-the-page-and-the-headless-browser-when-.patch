@@ -1,0 +1,50 @@
+From 980eead2c8ffd1810c314124b4ee9142c00c7e29 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 01:10:52 +0900
+Subject: [PATCH 5/5] MC HUD: close the page (and the headless browser) when
+ the game stops answering
+
+---
+ src/mc/McApp.ts | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/src/mc/McApp.ts b/src/mc/McApp.ts
+index 74cda42..fdf7bf6 100644
+--- a/src/mc/McApp.ts
++++ b/src/mc/McApp.ts
+@@ -139,6 +139,8 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+   let lastSend = 0;
+   let sending = false;
+   let seq = 0;
++  /** Last time the mod answered; when the game is gone the page closes itself (and with it the headless browser). */
++  let lastOk = performance.now();
+   let pixels = new Uint8Array(0);
+   let width = 600;
+   let height = 800;
+@@ -357,7 +359,10 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+         body: pixels,
+         headers: { 'Content-Type': 'application/octet-stream' },
+       });
+-      if (res.ok) applyControl((await res.json()) as McControl);
++      if (res.ok) {
++        lastOk = performance.now();
++        applyControl((await res.json()) as McControl);
++      }
+     } catch {
+       // the mod is gone or busy; try again with the next frame
+     } finally {
+@@ -377,6 +382,11 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+ 
+   let last = performance.now();
+   const frame = (now: number) => {
++    if (now - lastOk > 15000) {
++      tracker.stop();
++      window.close();
++      return;
++    }
+     requestAnimationFrame(frame);
+     const dt = Math.min((now - last) / 1000, 0.05);
+     last = now;
+-- 
+2.43.0
+

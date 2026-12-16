@@ -30,6 +30,20 @@ final class Config {
 	int camera = 0;
 	/** Webcam like a mirror (tilt right -> the character tilts to the screen's right). */
 	boolean mirror = true;
+	/** Draw with the LangCore Live2D Studio engine (in a headless Chrome / Edge); off = the built-in renderer. */
+	boolean langcore = true;
+	/** stand, desk (at the keyboard), wave, cheer, think, hips (LangCore). */
+	String pose = "desk";
+	/** The character's expression (LangCore; ids come from the character). */
+	String expression = "default";
+	/** Worn accessories (keys: built-in names, or "user:file.png" from live2d/accessories/). */
+	java.util.List<String> accessories = new java.util.ArrayList<>();
+	/** Path to chrome / msedge when it is not in the usual place. */
+	String browser = "";
+	/** Frames per second from the LangCore renderer. */
+	int fps = 30;
+	/** Widest frame from the LangCore renderer (pixels): sharper when bigger, slower too. */
+	int maxWidth = 1100;
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -58,6 +72,15 @@ final class Config {
 		x = Math.max(-50F, Math.min(50F, x));
 		y = Math.max(-50F, Math.min(50F, y));
 		camera = Math.max(0, Math.min(9, camera));
+		if (pose == null || pose.isBlank()) pose = keyboard ? "desk" : "stand";
+		if (expression == null || expression.isBlank()) expression = "default";
+		if (accessories == null) accessories = new java.util.ArrayList<>();
+		accessories.removeIf(java.util.Objects::isNull);
+		while (accessories.size() > 6) accessories.remove(accessories.size() - 1);
+		if (browser == null) browser = "";
+		fps = Math.max(5, Math.min(60, fps));
+		maxWidth = Math.max(200, Math.min(2048, maxWidth));
+		keyboard = pose.equals("desk");
 		micSensitivity = Math.max(0.25F, Math.min(4F, micSensitivity));
 		return this;
 	}

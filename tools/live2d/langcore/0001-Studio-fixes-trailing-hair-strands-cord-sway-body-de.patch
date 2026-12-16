@@ -1,0 +1,552 @@
+From 332207feee98faa76a312d4333f921c5fbf95ced Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Thu, 17 Dec 2026 00:33:07 +0900
+Subject: [PATCH 1/5] =?UTF-8?q?Studio=20fixes:=20trailing=20hair=20strands?=
+ =?UTF-8?q?,=20cord=20sway,=20body=20delay=20(from=20=EA=B0=9C=EC=84=A0?=
+ =?UTF-8?q?=ED=8C=90/engine-source)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/App.tsx                 |   7 +-
+ src/PetApp.tsx              |   7 +-
+ src/characters/parseRig.ts  |  83 +++++++++++++
+ src/characters/types.ts     |  45 +++++++
+ src/engine/cursorGaze.ts    |   8 +-
+ src/engine/webglRenderer.ts | 238 +++++++++++++++++++++++++++++++++++-
+ 6 files changed, 379 insertions(+), 9 deletions(-)
+
+diff --git a/src/App.tsx b/src/App.tsx
+index 0e08f40..0c1e9fa 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -2239,7 +2239,12 @@ export function App() {
+           eyesOnly: cursorEyesOnlyRef.current,
+         });
+         stepCursorGaze(cursorEyeSmoothRef.current, cursorSmoothRef.current, targets, dt);
+-        applyCursorGazeParams(working, cursorEyeSmoothRef.current, cursorSmoothRef.current);
++        applyCursorGazeParams(
++          working,
++          cursorEyeSmoothRef.current,
++          cursorSmoothRef.current,
++          rendererRef.current?.cursorLean
++        );
+       } else if (mode === 'gyro' && gyroTrackerRef.current.isRunning()) {
+         const gyroSample = gyroTrackerRef.current.step(
+           dt,
+diff --git a/src/PetApp.tsx b/src/PetApp.tsx
+index 4baac46..db31690 100644
+--- a/src/PetApp.tsx
++++ b/src/PetApp.tsx
+@@ -963,7 +963,12 @@ export function PetApp() {
+             eyesOnly: cursorEyesOnlyRef.current,
+           });
+           stepCursorGaze(cursorEyeSmoothRef.current, cursorSmoothRef.current, targets, dt);
+-          applyCursorGazeParams(working, cursorEyeSmoothRef.current, cursorSmoothRef.current);
++          applyCursorGazeParams(
++          working,
++          cursorEyeSmoothRef.current,
++          cursorSmoothRef.current,
++          rendererRef.current?.cursorLean
++        );
+         }
+       }
+ 
+diff --git a/src/characters/parseRig.ts b/src/characters/parseRig.ts
+index e11ef2d..3d82a84 100644
+--- a/src/characters/parseRig.ts
++++ b/src/characters/parseRig.ts
+@@ -2,6 +2,7 @@ import type { Live2DPartMeta, PartRect } from '../types/live2d';
+ import type {
+   CharacterId,
+   ParsedRigManifest,
++  TurnStrand,
+   PropAttachAnchor,
+   RigBustConfig,
+   RigCapabilities,
+@@ -308,6 +309,75 @@ function parseHead9AxisGridSet(
+ }
+ 
+ const GROUP_META_KEYS = new Set(['bounds', 'exclude']);
++type TurnFollow = { delay: number; from: number; to: number; damping?: number; swing?: number; breeze?: number; strands?: TurnStrand[] };
++type TurnHang = { delay: number; damping: number; swing: number; from: number; to: number; breeze?: number };
++
++function parseTurnStrand(raw: unknown, at: string): TurnStrand {
++  if (!isRecord(raw)) throw new Error(`Invalid "${at}": expected an object`);
++  const n = (k: string) => asNumber(raw[k], `${at}.${k}`);
++  return {
++    x: asPair(raw.x, `${at}.x`),
++    feather: Math.max(0.5, n('feather')),
++    from: n('from'),
++    to: n('to'),
++    delay: Math.max(0.02, Math.min(0.5, n('delay'))),
++    damping: Math.max(0.1, Math.min(1.5, n('damping'))),
++    swing: n('swing'),
++    breeze: n('breeze'),
++  };
++}
++
++function parseTurnHang(raw: unknown): Record<string, TurnHang> {
++  if (!isRecord(raw)) throw new Error('Invalid "faceTurn.hang": expected an object');
++  return Object.fromEntries(
++    Object.entries(raw).map(([id, v]) => {
++      const s = parseTurnStrand({ x: [0, 0], feather: 1, breeze: 0, ...(isRecord(v) ? v : {}) }, `faceTurn.hang.${id}`);
++      return [id, { delay: s.delay, damping: s.damping, swing: s.swing, from: s.from, to: s.to, breeze: s.breeze }];
++    })
++  );
++}
++
++function parseTurnFollow(raw: unknown): Record<string, TurnFollow> {
++  if (!isRecord(raw)) throw new Error('Invalid "faceTurn.follow": expected an object');
++  const out: Record<string, TurnFollow> = {};
++  for (const [id, v] of Object.entries(raw)) {
++    if (!isRecord(v)) throw new Error(`Invalid "faceTurn.follow.${id}": expected an object`);
++    const delay = asNumber(v.delay, `faceTurn.follow.${id}.delay`);
++    if (delay < 0.02 || delay > 0.5) throw new Error(`Invalid "faceTurn.follow.${id}.delay": expected 0.02-0.5 s`);
++    out[id] = {
++      delay,
++      from: asNumber(v.from, `faceTurn.follow.${id}.from`),
++      to: asNumber(v.to, `faceTurn.follow.${id}.to`),
++      ...(v.damping === undefined
++        ? {}
++        : { damping: Math.max(0.2, Math.min(1.5, asNumber(v.damping, `faceTurn.follow.${id}.damping`))) }),
++      ...(v.breeze === undefined ? {} : { breeze: asNumber(v.breeze, `faceTurn.follow.${id}.breeze`) }),
++      ...(v.strands === undefined || !Array.isArray(v.strands)
++        ? {}
++        : { strands: v.strands.slice(0, 12).map((s, i) => parseTurnStrand(s, `faceTurn.follow.${id}.strands[${i}]`)) }),
++      ...(v.swing === undefined ? {} : { swing: asNumber(v.swing, `faceTurn.follow.${id}.swing`) }),
++    };
++  }
++  return out;
++}
++
++function parseTurnLayers(raw: unknown) {
++  if (!isRecord(raw) || !isRecord(raw.parts)) throw new Error('Invalid "faceTurn.layers": expected an object with parts');
++  const pairs = (v: unknown, at: string) =>
++    Object.fromEntries(Object.entries(isRecord(v) ? v : {}).map(([id, p]) => [id, asPair(p, `${at}.${id}`)]));
++  const span = asNumber(raw.span, 'faceTurn.layers.span');
++  if (!(span > 0)) throw new Error('Invalid "faceTurn.layers.span": expected a positive number');
++  return {
++    pivot: asPair(raw.pivot, 'faceTurn.layers.pivot'),
++    span,
++    tilt: Math.max(-15, Math.min(15, asNumber(raw.tilt, 'faceTurn.layers.tilt'))),
++    shift: asPair(raw.shift, 'faceTurn.layers.shift'),
++    squeeze: Math.max(0, Math.min(0.4, asNumber(raw.squeeze, 'faceTurn.layers.squeeze'))),
++    parts: pairs(raw.parts, 'faceTurn.layers.parts'),
++    anchor: pairs(raw.anchor, 'faceTurn.layers.anchor'),
++  };
++}
++
+ const HEAD_9_AXIS_ROOT_KEYS = new Set(['version', 'parallaxScale', 'groups', 'parts']);
+ 
+ function resolveRigHead9Axis(
+@@ -685,6 +755,19 @@ export function parseRigManifest(
+         neckJoin: raw.faceTurn.neckJoin === undefined
+           ? undefined
+           : asPair(raw.faceTurn.neckJoin, 'faceTurn.neckJoin'),
++        ...(raw.faceTurn.follow === undefined ? {} : { follow: parseTurnFollow(raw.faceTurn.follow) }),
++        ...(raw.faceTurn.hang === undefined ? {} : { hang: parseTurnHang(raw.faceTurn.hang) }),
++        ...(raw.faceTurn.closedArch === undefined
++          ? {}
++          : { closedArch: Math.max(0, Math.min(30, asNumber(raw.faceTurn.closedArch, 'faceTurn.closedArch'))) }),
++        ...(raw.faceTurn.bodyDelay === undefined
++          ? {}
++          : { bodyDelay: Math.max(0.02, Math.min(0.5, asNumber(raw.faceTurn.bodyDelay, 'faceTurn.bodyDelay'))) }),
++        ...(raw.faceTurn.dip === undefined ? {} : { dip: asNumber(raw.faceTurn.dip, 'faceTurn.dip') }),
++        ...(raw.faceTurn.layers === undefined ? {} : { layers: parseTurnLayers(raw.faceTurn.layers) }),
++        ...(raw.faceTurn.cursorLean === undefined
++          ? {}
++          : { cursorLean: Math.max(-1, Math.min(1, asNumber(raw.faceTurn.cursorLean, 'faceTurn.cursorLean'))) }),
+       }
+     : undefined;
+ 
+diff --git a/src/characters/types.ts b/src/characters/types.ts
+index 83a1c58..474e617 100644
+--- a/src/characters/types.ts
++++ b/src/characters/types.ts
+@@ -164,10 +164,55 @@ export interface RigBustConfig {
+ }
+ 
+ /** Normalized schema-2 RigManifest with guaranteed pixel-space anchors and part pivots. */
++/** One lock inside a hair part: columns `x` (soft edge `feather`) with their own lag, rebound and reach. Rig px. */
++export interface TurnStrand {
++  readonly x: readonly [number, number];
++  readonly feather: number;
++  readonly from: number;
++  readonly to: number;
++  readonly delay: number;
++  readonly damping: number;
++  readonly swing: number;
++  readonly breeze: number;
++}
++
+ export interface ParsedRigManifest {
+   readonly faceTurn?: {
+     readonly chinHeight: number;
+     readonly neckJoin?: readonly [number, number];
++    /** Parts whose free end trails the head: `delay` in seconds, blended in from rest row `from` (0) to `to` (1). `swing` (rig px) exaggerates the trailing, `damping` sets the rebound, `breeze` (rig px) is the idle sway of the free end. */
++    readonly follow?: Readonly<
++      Record<string, { readonly delay: number; readonly from: number; readonly to: number; readonly damping?: number; readonly swing?: number; readonly breeze?: number; readonly strands?: readonly TurnStrand[] }>
++    >;
++    /** Body parts that hang and swing like a pendulum: cords, tassels. Driven by the torso, rows `from` (0) to `to` (1). */
++    readonly hang?: Readonly<
++      Record<string, { readonly delay: number; readonly damping: number; readonly swing: number; readonly from: number; readonly to: number; readonly breeze?: number }>
++    >;
++    /** Peak arch (rig px) a closed eye travels between a resting lid and a smile (default 6). */
++    readonly closedArch?: number;
++    /** Seconds the torso trails the head's own lean and turn. */
++    readonly bodyDelay?: number;
++    /** Dip of the head (rig px) while it is travelling fast, so a turn reads as an arc. */
++    readonly dip?: number;
++    /**
++     * Layered turn: the head swings as one rigid piece about `pivot`, each part slides by its own constant
++     * offset, and only the side facing away narrows. Nothing is ever stretched. Offsets are rig px at 30 degrees.
++     */
++    readonly layers?: {
++      readonly pivot: readonly [number, number];
++      /** Interocular span the profile is measured in. */
++      readonly span: number;
++      /** Degrees the head tips into a full turn. */
++      readonly tilt: number;
++      readonly shift: readonly [number, number];
++      /** Peak narrowing of the far side, 0-0.4. */
++      readonly squeeze: number;
++      readonly parts: Readonly<Record<string, readonly [number, number]>>;
++      /** Parts sewn to the body: the shift fades out from row `from` to row `to`. */
++      readonly anchor: Readonly<Record<string, readonly [number, number]>>;
++    };
++    /** Scale of the cursor mode's counter-tilt in [-1, 1] (default 1). */
++    readonly cursorLean?: number;
+   };
+   readonly schema: 2;
+   readonly packId: CharacterId;
+diff --git a/src/engine/cursorGaze.ts b/src/engine/cursorGaze.ts
+index 9b89505..17c52af 100644
+--- a/src/engine/cursorGaze.ts
++++ b/src/engine/cursorGaze.ts
+@@ -82,7 +82,9 @@ export function stepCursorGaze(
+ export function applyCursorGazeParams(
+   working: ParamValues,
+   eyeSmooth: Point2D,
+-  headSmooth: Point2D
++  headSmooth: Point2D,
++  /** Scales the counter-tilt of head and torso; 0 keeps them upright, negative tips into the turn. */
++  lean = 1
+ ): void {
+   working.ParamEyeBallX = clamp(eyeSmooth.x * 0.96, -1, 1);
+   working.ParamEyeBallY = clamp(eyeSmooth.y * 0.92, -1, 1);
+@@ -92,10 +94,10 @@ export function applyCursorGazeParams(
+   if (Math.abs(hx) > 0.0005 || Math.abs(hy) > 0.0005) {
+     working.ParamAngleX = clamp(working.ParamAngleX + hx * 22, -30, 30);
+     working.ParamAngleY = clamp(working.ParamAngleY + hy * 16, -30, 30);
+-    working.ParamAngleZ = clamp(working.ParamAngleZ + hx * -6.5, -30, 30);
++    working.ParamAngleZ = clamp(working.ParamAngleZ + hx * -6.5 * lean, -30, 30);
+     working.ParamBodyAngleX = clamp(working.ParamBodyAngleX + hx * 8.5, -15, 15);
+     working.ParamBodyAngleY = clamp(working.ParamBodyAngleY + hy * 4.0, -10, 10);
+-    working.ParamBodyAngleZ = clamp(working.ParamBodyAngleZ + hx * -4.8, -12, 12);
++    working.ParamBodyAngleZ = clamp(working.ParamBodyAngleZ + hx * -4.8 * lean, -12, 12);
+     working.ParamArmL = clamp(working.ParamArmL - hx * 0.12 + hy * 0.06, -1, 1);
+     working.ParamArmR = clamp(working.ParamArmR + hx * 0.12 + hy * 0.06, -1, 1);
+   }
+diff --git a/src/engine/webglRenderer.ts b/src/engine/webglRenderer.ts
+index 0348d68..67a3c5c 100644
+--- a/src/engine/webglRenderer.ts
++++ b/src/engine/webglRenderer.ts
+@@ -732,6 +732,9 @@ const enum BustMode {
+   RIGID = 2,
+ }
+ 
++/** Damping ratio of the trailing head angle: settles softly with a slight overshoot. */
++const FOLLOW_DAMPING = 0.68;
++
+ interface LoadedHead9AxisGroup {
+   group: Head9AxisGroupId;
+   bounds: PartRect;
+@@ -1447,6 +1450,11 @@ export class Live2DWebGLRenderer {
+   private poseSpan = 0;
+   private shoulderLift = 0;
+   private shoulderSlope = 0;
++  private followSprings = new Map<string, { x: number; y: number; vx: number; vy: number }>();
++  private followTime = 0;
++  private followRig: RigManifest | null = null;
++  private followScratch = new Float32Array(0);
++  private bodyParams: ParamValues | null = null;
+   private fHead9AxisActive = false;
+   private fHead9AxisParallaxScale = 1;
+   private fAx = 0;
+@@ -2198,6 +2206,11 @@ export class Live2DWebGLRenderer {
+    * Moves / resizes one loaded part in place (no texture reload): rebuilds its rest-pose grid from
+    * the stored UVs and re-roots its pivot. Used for live placement of user-attached accessories.
+    */
++  /** Rig-declared scale for the cursor mode's counter-tilt (1 when the rig does not set one). */
++  public get cursorLean(): number {
++    return this.manifest?.faceTurn?.cursorLean ?? 1;
++  }
++
+   /** Rest and deformed mesh vertices of a loaded part, in rig pixels (read-only views, updated by render()). */
+   public getPartPositions(partId: string): { base: Float32Array; deformed: Float32Array } | null {
+     const part = this.partMap.get(partId);
+@@ -3061,6 +3074,214 @@ export class Live2DWebGLRenderer {
+     }
+   }
+ 
++  /**
++   * Advances the trailing head angles used by `faceTurn.follow`. Each distinct delay is one
++   * lightly under-damped spring on yaw and pitch. Returns true while any of them is still moving.
++   */
++  private stepTurnFollow(manifest: RigManifest, p: ParamValues, timeSec: number): boolean {
++    const turn = manifest.faceTurn;
++    if (!turn || (!turn.follow && !turn.bodyDelay && !turn.hang)) return false;
++    const dt = Math.min(0.1, Math.max(0, timeSec - this.followTime));
++    if (this.followRig !== manifest) this.followSprings.clear();
++    this.followTime = timeSec;
++    this.followRig = manifest;
++    const tx = p.ParamAngleX / 30;
++    const ty = p.ParamAngleY / 30;
++    let moving = false;
++    for (const id in turn.follow) {
++      const f = turn.follow[id];
++      if (this.stepSpring(id, tx, ty, f.delay, f.damping ?? FOLLOW_DAMPING, dt)) moving = true;
++      if (f.breeze) moving = true;
++      for (let i = 0; i < (f.strands?.length ?? 0); i++) {
++        const q = f.strands![i];
++        if (this.stepSpring(`${id}#${i}`, tx, ty, q.delay, q.damping, dt)) moving = true;
++      }
++    }
++    for (const id in turn.hang) {
++      const h = turn.hang[id];
++      const sway = p.ParamBodyAngleX / 15 + p.ParamBodyAngleZ / 12 + tx * 0.35;
++      if (this.stepSpring(id, sway, p.ParamBodyAngleY / 10, h.delay, h.damping, dt)) moving = true;
++      if (h.breeze) moving = true;
++    }
++    if (turn.bodyDelay) {
++      if (this.stepSpring(':body', p.ParamBodyAngleX / 15, p.ParamBodyAngleZ / 12, turn.bodyDelay, FOLLOW_DAMPING, dt)) {
++        moving = true;
++      }
++    }
++    return moving;
++  }
++
++  /** One under-damped spring on a pair of values; `delay` is its lag behind a steady motion. */
++  private stepSpring(id: string, tx: number, ty: number, delay: number, damping: number, dt: number): boolean {
++    let s = this.followSprings.get(id);
++    if (!s) {
++      s = { x: tx, y: ty, vx: 0, vy: 0 };
++      this.followSprings.set(id, s);
++    }
++    const w = (2 * damping) / delay;
++    const steps = Math.max(1, Math.ceil(dt / 0.004));
++    const h = dt / steps;
++    for (let i = 0; i < steps; i++) {
++      s.vx += (w * w * (tx - s.x) - 2 * damping * w * s.vx) * h;
++      s.vy += (w * w * (ty - s.y) - 2 * damping * w * s.vy) * h;
++      s.x += s.vx * h;
++      s.y += s.vy * h;
++    }
++    return Math.abs(s.x - tx) + Math.abs(s.y - ty) + (Math.abs(s.vx) + Math.abs(s.vy)) * 0.05 > 5e-4;
++  }
++
++  /**
++   * Turns a part as one sheet of a layered head: posed facing front first, then slid, narrowed on the
++   * far side only and swung about the neck. Free ends use the trailing angle.
++   */
++  private deformPartByLayer(part: LoadedPart, p: ParamValues, anchors: UnifiedRigAnchors): void {
++    const manifest = this.manifest!;
++    const L = manifest.faceTurn!.layers!;
++    const own = L.parts[part.meta.id];
++    const fade = L.anchor[part.meta.id];
++    const ax = this.fAx;
++    const ay = this.fAy;
++    const ps = this.fHead9AxisParallaxScale;
++    this.fAx = 0;
++    this.fAy = 0;
++    this.skull.prepare(manifest, this.poseSpan, 0, 0);
++    this.deformPart(part, p, anchors);
++    this.fAx = ax;
++    this.fAy = ay;
++    this.skull.prepare(manifest, this.poseSpan, ax * ps, ay * ps);
++
++    const follow = manifest.faceTurn!.follow?.[part.meta.id];
++    const s = follow && this.followSprings.get(part.meta.id);
++    const span = follow ? follow.to - follow.from : 1;
++    // Small motions still have to loosen the ends: boost them, ease off as the trailing grows.
++    const loose = (v: number) => (v * 1.7) / (1 + 2.3 * Math.abs(v));
++    const strands = follow?.strands;
++    const wind = (amount: number, seed: number) => {
++      const t = this.followTime;
++      return amount * (0.65 * Math.sin(t * 1.35 + seed) + 0.35 * Math.sin(t * 2.3 + seed * 1.7));
++    };
++    let breeze = 0;
++    if (follow?.breeze) {
++      let seed = 0;
++      for (let i = 0; i < part.meta.id.length; i++) seed += part.meta.id.charCodeAt(i) * (i + 1);
++      const t = this.followTime;
++      breeze = follow.breeze * (0.65 * Math.sin(t * 1.35 + seed) + 0.35 * Math.sin(t * 2.3 + seed * 1.7));
++    }
++    const lead = this.followSprings.get(':body');
++    const speed = lead ? Math.min(1, Math.abs(lead.vx) / 2.5) : 0;
++    const dip = (manifest.faceTurn!.dip ?? 0) * speed * speed * (3 - 2 * speed);
++    const c = Math.cos(this.fAzRad);
++    const r = Math.sin(this.fAzRad);
++    const base = part.basePositions;
++    const dst = part.deformedPositions;
++    for (let i = 0; i < dst.length; i += 2) {
++      const x = base[i] - L.pivot[0];
++      const y = base[i + 1] - L.pivot[1];
++      let tx = ax;
++      let ty = ay;
++      let swayX = 0;
++      let swayY = dip;
++      if (follow && s) {
++        const t = span === 0 ? 1 : Math.max(0, Math.min(1, (base[i + 1] - follow.from) / span));
++        const w = t * t * (3 - 2 * t);
++        tx += (s.x - ax) * w;
++        ty += (s.y - ay) * w;
++        swayX = ((follow.swing ?? 0) * loose(s.x - ax) + breeze) * w;
++        swayY -= (follow.swing ?? 0) * 0.35 * loose(s.y - ay) * w;
++      }
++      if (strands) {
++        for (let k = 0; k < strands.length; k++) {
++          const q = strands[k];
++          const z = this.followSprings.get(`${part.meta.id}#${k}`);
++          if (!z) continue;
++          const cx = Math.max(0, Math.min(1, Math.min(base[i] - q.x[0], q.x[1] - base[i]) / q.feather + 0.5));
++          const cy = Math.max(0, Math.min(1, (base[i + 1] - q.from) / (q.to - q.from)));
++          if (cx === 0 || cy === 0) continue;
++          const w = cx * cx * (3 - 2 * cx) * cy * cy * (3 - 2 * cy);
++          swayX += (q.swing * loose(z.x - ax) + wind(q.breeze, k * 2.1 + q.x[0])) * w;
++          swayY -= q.swing * 0.4 * loose(z.y - ay) * w;
++        }
++      }
++      let keep = 1;
++      if (fade) {
++        const t = Math.max(0, Math.min(1, (base[i + 1] - fade[0]) / (fade[1] - fade[0])));
++        keep = 1 - t * t * (3 - 2 * t);
++      }
++      const away = Math.max(0, tx < 0 ? -x : x) / L.span;
++      // Integral of a narrowing that ramps in over 0.7 spans and eases to 40% past 1.6 spans.
++      const narrow = away < 0.7 ? (away * away) / 1.4 : away < 1.6 ? away - 0.35 : 1.25 + (away - 1.6) * 0.4;
++      const sx = (L.shift[0] + own[0] - L.squeeze * L.span * narrow) * tx * keep + swayX * keep;
++      const sy = (swayY - (L.shift[1] + own[1]) * ty) * keep;
++      const a = (L.tilt * Math.PI / 180) * tx;
++      const px = x + sx;
++      const py = y + sy;
++      const ox = px * Math.cos(a) - py * Math.sin(a) - x;
++      const oy = px * Math.sin(a) + py * Math.cos(a) - y;
++      dst[i] += ox * c - oy * r;
++      dst[i + 1] += ox * r + oy * c;
++    }
++    part.bufferDirty = true;
++  }
++
++  /** Deforms a part at the live head angle, then blends its free end toward the trailing angle. */
++  private deformPartFollowing(part: LoadedPart, p: ParamValues, anchors: UnifiedRigAnchors): void {
++    if (this.manifest?.faceTurn?.layers?.parts[part.meta.id]) {
++      this.deformPartByLayer(part, p, anchors);
++      return;
++    }
++    this.deformPart(part, p, anchors);
++    const hang = this.manifest?.faceTurn?.hang?.[part.meta.id];
++    if (hang) {
++      const z = this.followSprings.get(part.meta.id);
++      if (!z) return;
++      const sway = p.ParamBodyAngleX / 15 + p.ParamBodyAngleZ / 12 + (p.ParamAngleX / 30) * 0.35;
++      const t = this.followTime;
++      const lift = (v: number) => (v * 1.7) / (1 + 2.3 * Math.abs(v));
++      const reach =
++        hang.swing * lift(z.x - sway) +
++        (hang.breeze ?? 0) * Math.sin(t * 1.5 + part.meta.bounds.x) -
++        hang.swing * 0.4 * z.x;
++      const len = hang.to - hang.from;
++      const base = part.basePositions;
++      const dst = part.deformedPositions;
++      for (let i = 0; i < dst.length; i += 2) {
++        const k = Math.max(0, (base[i + 1] - hang.from) / len);
++        const w = Math.pow(k, 1.35);
++        dst[i] += reach * w;
++        dst[i + 1] -= ((reach * reach) / (2 * len)) * w;
++      }
++      part.bufferDirty = true;
++      return;
++    }
++    const manifest = this.manifest;
++    const follow = manifest?.faceTurn?.follow?.[part.meta.id];
++    const s = follow && this.followSprings.get(part.meta.id);
++    if (!manifest || !follow || !s || !this.skull.active) return;
++    const ax = this.fAx;
++    const ay = this.fAy;
++    if (Math.abs(s.x - ax) + Math.abs(s.y - ay) < 1e-4) return;
++    const dst = part.deformedPositions;
++    if (this.followScratch.length < dst.length) this.followScratch = new Float32Array(dst.length);
++    const live = this.followScratch;
++    live.set(dst);
++    const ps = this.fHead9AxisParallaxScale;
++    this.fAx = s.x;
++    this.fAy = s.y;
++    this.skull.prepare(manifest, this.poseSpan, s.x * ps, s.y * ps);
++    this.deformPart(part, p, anchors);
++    this.fAx = ax;
++    this.fAy = ay;
++    this.skull.prepare(manifest, this.poseSpan, ax * ps, ay * ps);
++    const base = part.basePositions;
++    const span = follow.to - follow.from;
++    for (let i = 0; i < dst.length; i += 2) {
++      const t = span === 0 ? 1 : Math.max(0, Math.min(1, (base[i + 1] - follow.from) / span));
++      const w = t * t * (3 - 2 * t);
++      dst[i] = live[i] + (dst[i] - live[i]) * w;
++      dst[i + 1] = live[i + 1] + (dst[i + 1] - live[i + 1]) * w;
++    }
++  }
++
+   private deformPart(part: LoadedPart, p: ParamValues, anchors: UnifiedRigAnchors): void {
+     const role = part.role;
+     const base = part.basePositions;
+@@ -4023,7 +4244,7 @@ export class Live2DWebGLRenderer {
+         case PartRole.EYE_CLOSED: {
+           const smile = isLeftPart ? smileL : smileR;
+           const arch = evalBezierPath1D(u, 0.1, 1.1, 1.1, 0.1);
+-          y += (0.55 - smile) * 6.0 * arch;
++          y += (0.55 - smile) * (this.manifest?.faceTurn?.closedArch ?? 6.0) * arch;
+           const sideSign = isLeftPart ? 1 : -1;
+           x = boxCx + (x - boxCx) * (1 - Math.max(0, -axParallax * sideSign) * 0.10);
+           this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05, true);
+@@ -4447,7 +4668,8 @@ export class Live2DWebGLRenderer {
+   ): void {
+     const gl = this.gl;
+ 
+-    if (mode === 0 && part.role === PartRole.FACE_BASE && this.skull.active && this.manifest) {
++    if (mode === 0 && part.role === PartRole.FACE_BASE && this.skull.active && this.manifest &&
++        !this.manifest.faceTurn?.layers?.parts[part.meta.id]) {
+       const {eyeLCenter:l, eyeRCenter:r} = this.manifest;
+       const b = part.meta.bounds, unit = this.poseSpan;
+       gl.uniform2f(
+@@ -4601,7 +4823,15 @@ export class Live2DWebGLRenderer {
+     if (head9AxisChanged) {
+       this.lastHead9AxisActive = active9Axis;
+     }
+-    const frameChanged = this.shouldDeformFrame(params) || head9AxisChanged;
++    const following = this.stepTurnFollow(manifest, params, timeSec);
++    const torso = manifest.faceTurn?.bodyDelay ? this.followSprings.get(':body') : undefined;
++    if (torso) {
++      this.bodyParams = Object.assign(this.bodyParams ?? ({} as ParamValues), params);
++      this.bodyParams.ParamBodyAngleX = torso.x * 15;
++      this.bodyParams.ParamBodyAngleZ = torso.y * 12;
++      params = this.bodyParams;
++    }
++    const frameChanged = this.shouldDeformFrame(params) || head9AxisChanged || following;
+ 
+     let anyDirty = frameChanged;
+     if (!anyDirty) {
+@@ -4620,7 +4850,7 @@ export class Live2DWebGLRenderer {
+         const part = this.parts[i];
+         if (!part.meta.visible) continue;
+         if (frameChanged || part.needsDeform || part.meta.grip) {
+-          this.deformPart(part, params, anchors);
++          this.deformPartFollowing(part, params, anchors);
+         }
+       }
+       this.applyGripBindings();
+-- 
+2.43.0
+

@@ -52,7 +52,7 @@ final class Live2DScreen extends Screen {
 		panelW = Math.min(230, width / 2);
 		panelX = width - panelW - 6;
 		// rows shrink on small screens so everything fits
-		row = Math.max(16, Math.min(22, (height - 40) / 9));
+		row = Math.max(14, Math.min(22, (height - 40) / 12));
 		btnH = row - 2;
 		int pw = panelW, px = panelX, half = (pw - 2) / 2, y = 22;
 		// character
@@ -107,27 +107,56 @@ final class Live2DScreen extends Screen {
 			Talk.setMic(c.mic, c.micSensitivity);
 		}, v -> Component.literal(String.format(Locale.ROOT, "%.2f", 0.25 + v * 3.75)), px, y, pw));
 		y += row;
-		addRenderableWidget(toggle("keyboard", c.keyboard, v -> c.keyboard = v, px, y, half));
-		addRenderableWidget(toggle("webcam", c.webcam, v -> {
-			c.webcam = v;
-			Webcam.set(v, c.camera);
-		}, px + half + 2, y, half));
+		// pose (the desk = at the keyboard) and expression
+		List<String> poses = new java.util.ArrayList<>(Studio.poses());
+		if (!poses.contains(c.pose)) poses.add(0, c.pose);
+		addRenderableWidget(Cycles.cycle((String v) -> poseName(v), c.pose).withValues(poses)
+			.withTooltip(v -> Tooltip.create(t("pose.tip")))
+			.create(px, y, half, btnH, t("pose"), (btn, v) -> {
+				c.pose = v;
+				c.clean().save();
+			}));
+		List<String[]> exprs = Studio.expressions();
+		List<String> ids = new java.util.ArrayList<>();
+		java.util.Map<String, String> names = new java.util.HashMap<>();
+		for (String[] e : exprs) {
+			ids.add(e[0]);
+			names.put(e[0], e[1]);
+		}
+		if (!ids.contains(c.expression)) ids.add(0, c.expression);
+		infoSeen = Studio.info();
+		CycleButton<String> expr = Cycles.cycle((String v) -> Component.literal(names.getOrDefault(v, v)), c.expression).withValues(ids)
+			.create(px + half + 2, y, half, btnH, t("expression"), (btn, v) -> {
+				c.expression = v;
+				c.save();
+			});
+		expr.active = c.langcore;
+		addRenderableWidget(expr);
 		y += row;
+		addRenderableWidget(toggle("langcore", c.langcore, v -> {
+			c.langcore = v;
+			rebuildWidgets();
+		}, px, y, half));
+		Button acc = Button.builder(t("accessories", c.accessories.size()), b -> Mc.setScreen(new AccessoryScreen(this)))
+			.bounds(px + half + 2, y, half, btnH).tooltip(Tooltip.create(t("accessories.tip"))).build();
+		acc.active = c.langcore;
+		addRenderableWidget(acc);
+		y += row;
+		addRenderableWidget(toggle("webcam", c.webcam, v -> c.webcam = v, px, y, half));
 		CycleButton<Integer> cam = Cycles.cycle((Integer v) -> Component.literal(String.valueOf(v)), c.camera)
 			.withValues(List.of(0, 1, 2, 3))
-			.create(px, y, half, btnH, t("camera"), (btn, v) -> {
+			.create(px + half + 2, y, half, btnH, t("camera"), (btn, v) -> {
 				c.camera = v;
-				if (c.webcam) Webcam.restart(v);
 				c.save();
 			});
 		addRenderableWidget(cam);
-		addRenderableWidget(toggle("mirror", c.mirror, v -> c.mirror = v, px + half + 2, y, half));
 		y += row;
-		addRenderableWidget(Button.builder(t("recenter"), b -> Webcam.recenter()).bounds(px, y, pw, btnH)
+		addRenderableWidget(toggle("mirror", c.mirror, v -> c.mirror = v, px, y, half));
+		addRenderableWidget(Button.builder(t("recenter"), b -> Live2DHud.HUD.recenter()).bounds(px + half + 2, y, half, btnH)
 			.tooltip(Tooltip.create(t("recenter.tip"))).build());
 		y += row;
 		statusY = y + 1;
-		y += 12;
+		y += 22;
 		addRenderableWidget(Button.builder(t("folder"), b -> {
 			try {
 				Files.createDirectories(Hud.folder());
@@ -137,6 +166,20 @@ final class Live2DScreen extends Screen {
 		}).bounds(px, y, half, btnH).build());
 		addRenderableWidget(Button.builder(t("done"), b -> onClose()).bounds(px + half + 2, y, half, btnH).build());
 		panelBottom = y + btnH + 4;
+	}
+
+	private com.google.gson.JsonObject infoSeen;
+
+	@Override
+	public void tick() {
+		super.tick();
+		// the character's expressions arrive from the renderer after it loaded the character
+		if (drag == Drag.NONE && Studio.info() != infoSeen && !(getFocused() instanceof EditBox)) rebuildWidgets();
+	}
+
+	private static Component poseName(String id) {
+		String key = "live2dhud.ui.pose." + id;
+		return net.minecraft.locale.Language.getInstance().has(key) ? Component.translatable(key) : Component.literal(id);
 	}
 
 	private String nameOf() {
@@ -319,14 +362,27 @@ final class Live2DScreen extends Screen {
 		int lw = font.width(t("size").getString()) + 6;
 		g.text(font, "%", panelX + lw + 55, 22 + row + (btnH - 8) / 2, 0xFFA0A0A0, false);
 		g.text(font, webcamLine(), panelX, statusY, 0xFFC0C0C0, false);
+		g.text(font, studioLine(), panelX, statusY + 11, 0xFFC0C0C0, false);
 		for (var line : font.split(t("hint"), Math.max(60, panelX - 16))) {
 			g.text(font, line, 6, 6, 0xFFFFFFFF, true);
 			break;
 		}
 	}
 
+	private String studioLine() {
+		String text;
+		if (!c.langcore) text = t("studio.classic").getString();
+		else {
+			String s = Studio.state();
+			text = s.startsWith("failed") ? t("studio.failed", s.substring(Math.min(s.length(), 8))).getString() : t("studio." + s).getString();
+		}
+		while (text.length() > 2 && font.width(text) > panelW) text = text.substring(0, text.length() - 2) + "…";
+		return text;
+	}
+
 	private String webcamLine() {
 		if (!c.webcam) return t("cam.off").getString();
+		if (c.langcore && Studio.live() && "webcam".equals(Studio.camStatus())) return t("cam.langcore").getString();
 		String s = Webcam.state();
 		String text;
 		if (s.equals("downloading")) text = t("cam.downloading", Math.max(0, Webcam.downloadPercent())).getString();

@@ -57,6 +57,12 @@ final class Hud {
 
 	/** The figure's place for these settings on a sw x sh GUI screen, or null while no character is loaded. */
 	Box box(Config cfg, float sw, float sh) {
+		if (studioShown(cfg)) {
+			// the LangCore frame: as wide as a 3:4 full figure of this height; a pose that shows less (behind a desk)
+			// makes the frame shorter, not the character bigger. The bottom edge stays where the player put it.
+			float w = cfg.size * sh * 0.75F, h = w / studioAspect;
+			return new Box(cfg.x * sw, cfg.y * sh - h, w, h, 1);
+		}
 		if (pack == null) return null;
 		float[] ext = extent(cfg);
 		float h = cfg.size * sh, s = h / ext[3], w = ext[2] * s;
@@ -259,15 +265,174 @@ final class Hud {
 		return out;
 	}
 
+	// ------------------------------------------------------------------ LangCore renderer
+
+	private Identifier streamId, retiredStream;
+	private int streamW, streamH, streamGen;
+	private long streamSeq = -1;
+	private float studioAspect = 0.75F;
+	private boolean javaCam;
+	private int javaCamera = -1;
+	private long camAskedNanos;
+	private int recenterCount;
+
+	/** The LangCore frames are what is drawn (on, and frames arriving). */
+	boolean studioShown(Config cfg) {
+		return cfg.langcore && Studio.live() && streamId != null;
+	}
+
+	/** Bumps the "take this face as straight ahead" counter for the LangCore webcam (and the built-in one). */
+	void recenter() {
+		recenterCount++;
+		Webcam.recenter();
+	}
+
+	private static final String[][] KEY_NAMES = {
+		{"FORWARD", "w"}, {"LEFT", "a"}, {"BACK", "s"}, {"RIGHT", "d"}, {"JUMP", "space"}, {"SNEAK", "shift"}, {"SPRINT", "ctrl"},
+		{"ATTACK", "attack"}, {"USE", "use"}};
+
+	/** The control state for the page, every frame. */
+	private void sendControl(Config cfg, float boxW) {
+		Minecraft mc = Minecraft.getInstance();
+		if (javaCam) Webcam.update(cfg.mirror);
+		com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+		o.addProperty("character", cfg.character);
+		float px = boxW * (float) mc.getWindow().getGuiScale();
+		int w = Math.max(160, Math.min(cfg.maxWidth, Math.round(px / 32F) * 32));
+		o.addProperty("width", w);
+		o.addProperty("height", Math.round(w * 4F / 3F));
+		o.addProperty("fps", cfg.visible ? cfg.fps : 2);
+		o.addProperty("visible", cfg.visible);
+		o.addProperty("mouth", Talk.level());
+		o.addProperty("expression", cfg.expression);
+		o.addProperty("mirror", cfg.mirror);
+		o.addProperty("recenter", recenterCount);
+		// the webcam: LangCore's own face tracking first; if it cannot open the camera, the built-in tracker's head angles
+		boolean studioCam = cfg.webcam && !javaCam;
+		o.addProperty("webcam", studioCam);
+		if (javaCam && Webcam.seen > 0) {
+			com.google.gson.JsonObject p = new com.google.gson.JsonObject();
+			float seen = Webcam.seen;
+			p.addProperty("ParamAngleX", seen * clamp(Webcam.yaw * 50, -30, 30));
+			p.addProperty("ParamAngleY", seen * clamp(-Webcam.pitch * 70, -30, 30));
+			p.addProperty("ParamAngleZ", seen * clamp(Webcam.roll * 1.2F, -30, 30));
+			p.addProperty("ParamBodyAngleX", seen * clamp(Webcam.x * 8, -10, 10));
+			o.add("params", p);
+		}
+		com.google.gson.JsonObject pose = new com.google.gson.JsonObject();
+		pose.addProperty("id", cfg.pose);
+		com.google.gson.JsonArray keys = new com.google.gson.JsonArray();
+		for (String[] k : KEY_NAMES) if (Keys.down(Keys.Key.valueOf(k[0]))) keys.add(k[1]);
+		pose.add("keys", keys);
+		com.google.gson.JsonArray mouse = new com.google.gson.JsonArray();
+		mouse.add(clamp(Keys.mouseX / 22F, -1, 1));
+		mouse.add(clamp(Keys.mouseY / 10F, -1, 1));
+		pose.add("mouse", mouse);
+		pose.addProperty("mainHand", mouseLeft() ? "right" : "left");
+		o.add("pose", pose);
+		com.google.gson.JsonArray acc = new com.google.gson.JsonArray();
+		if (!cfg.accessories.isEmpty()) {
+			for (Studio.Accessory a : Studio.accessories()) {
+				if (!cfg.accessories.contains(a.key())) continue;
+				com.google.gson.JsonObject j = new com.google.gson.JsonObject();
+				j.addProperty("key", a.key());
+				j.addProperty("name", a.name());
+				j.addProperty("src", a.src());
+				j.addProperty("anchor", a.anchor());
+				j.addProperty("width", a.w());
+				j.addProperty("height", a.h());
+				com.google.gson.JsonObject pl = new com.google.gson.JsonObject();
+				pl.addProperty("x", a.x());
+				pl.addProperty("y", a.y());
+				pl.addProperty("size", a.size());
+				j.add("placement", pl);
+				acc.add(j);
+			}
+		}
+		o.add("accessories", acc);
+		Studio.control(o.toString());
+	}
+
+	/** Which webcam tracker runs: LangCore's (in the browser) or, when that one cannot get the camera, the built-in one. */
+	private void pickWebcam(Config cfg, boolean studio) {
+		long now = System.nanoTime();
+		boolean want;
+		if (!cfg.webcam) {
+			camAskedNanos = 0;
+			want = false;
+		} else if (!studio) {
+			want = true;
+		} else {
+			if (camAskedNanos == 0) camAskedNanos = now;
+			// LangCore had 10 s to open the camera
+			want = javaCam || !"webcam".equals(Studio.camStatus()) && now - camAskedNanos > 10_000_000_000L;
+		}
+		if (want != javaCam || want && javaCamera != cfg.camera) {
+			if (want && javaCam) Webcam.restart(cfg.camera);
+			else Webcam.set(want, cfg.camera);
+			javaCam = want;
+			javaCamera = cfg.camera;
+		}
+	}
+
+	/** Puts the newest frame into the stream texture. */
+	private void takeFrame() {
+		if (retiredStream != null) {
+			LinearTexture.releaseStream(retiredStream);
+			retiredStream = null;
+		}
+		Studio.Frame f = Studio.frame();
+		if (f == null || f.seq() == streamSeq && streamId != null) return;
+		if (streamId == null || f.w() != streamW || f.h() != streamH) {
+			if (streamId != null) retiredStream = streamId;
+			streamId = Identifier.fromNamespaceAndPath("live2dhud", "stream" + (++streamGen));
+			streamW = f.w();
+			streamH = f.h();
+			LinearTexture.registerStream(streamId, streamW, streamH);
+		}
+		LinearTexture.writeStream(streamId, f.rgba(), f.w(), f.h());
+		streamSeq = f.seq();
+		studioAspect = f.w() / (float) f.h();
+	}
+
+	private void drawStudio(GuiGraphicsExtractor g, Box b) {
+		Matrix3x2fStack pose = g.pose();
+		pose.pushMatrix();
+		pose.translate(b.x(), b.y());
+		pose.scale(b.w() / streamW, b.h() / streamH);
+		g.blit(RenderPipelines.GUI_TEXTURED, streamId, 0, 0, 0F, 0F, streamW, streamH, streamW, streamH, streamW, streamH, 0xFFFFFFFF);
+		pose.popMatrix();
+	}
+
+	private boolean studioWanted;
+
 	void render(GuiGraphicsExtractor g, Config cfg) {
 		freeRetired();
 		takeLoaded();
 		long now = System.nanoTime();
 		double dt = lastNanos == 0 ? 0 : (now - lastNanos) / 1e9;
 		lastNanos = now;
+		if (cfg.langcore != studioWanted) {
+			studioWanted = cfg.langcore;
+			Studio.want(cfg.langcore);
+		}
+		boolean studio = cfg.langcore && Studio.live();
+		pickWebcam(cfg, studio);
+		if (cfg.langcore) {
+			Minecraft m = Minecraft.getInstance();
+			float sw = m.getWindow().getGuiScaledWidth(), sh = m.getWindow().getGuiScaledHeight();
+			sendControl(cfg, cfg.size * sh * 0.75F);
+			if (studio) {
+				takeFrame();
+				if (streamId != null) {
+					if (cfg.visible) drawStudio(g, box(cfg, sw, sh));
+					return;
+				}
+			}
+		}
 		if (pack == null || !cfg.visible) return;
 		if (cfg.keyboard) checkDesk();
-		boolean cam = cfg.webcam;
+		boolean cam = cfg.webcam && javaCam;
 		if (cam) Webcam.update(cfg.mirror);
 		float seen = cam ? Webcam.seen : 0;
 		float camRoll = seen * clamp(Webcam.roll * 1.3F, -22, 22);

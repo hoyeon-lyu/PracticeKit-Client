@@ -1,0 +1,487 @@
+From 160e28b82a3fec63eb72fcf4c2e43440eacf703a Mon Sep 17 00:00:00 2001
+From: x <x@x>
+Date: Thu, 17 Dec 2026 00:38:22 +0900
+Subject: [PATCH 2/5] Minecraft HUD mode (?mode=mc): stream frames to the
+ Live2D HUD mod
+
+---
+ src/characters/registry.ts |   5 +
+ src/main.tsx               |   9 +-
+ src/mc/McApp.ts            | 381 +++++++++++++++++++++++++++++++++++++
+ src/mc/mcPose.ts           |  36 ++++
+ 4 files changed, 430 insertions(+), 1 deletion(-)
+ create mode 100644 src/mc/McApp.ts
+ create mode 100644 src/mc/mcPose.ts
+
+diff --git a/src/characters/registry.ts b/src/characters/registry.ts
+index 1a15893..572ba2c 100644
+--- a/src/characters/registry.ts
++++ b/src/characters/registry.ts
+@@ -302,3 +302,8 @@ export function resolveTransformLabel(
+ ): string {
+   return transform.label[locale] ?? transform.label.en ?? transform.label['zh-CN'];
+ }
++
++/** Parses a pack.json object loaded at run time (the Minecraft HUD's packs come from the game folder). */
++export function parseCharacterPackJson(raw: unknown, sourcePath: string): CharacterPack {
++  return parseCharacterPack(raw, sourcePath);
++}
+diff --git a/src/main.tsx b/src/main.tsx
+index 4392460..d6df62b 100644
+--- a/src/main.tsx
++++ b/src/main.tsx
+@@ -7,6 +7,10 @@ import { installFastTooltips } from './utils/fastTooltip';
+ 
+ const PetApp = lazy(() => import('./PetApp'));
+ 
++const isMcMode =
++  typeof window !== 'undefined' &&
++  new URLSearchParams(window.location.search).get('mode') === 'mc';
++
+ const isPetMode =
+   typeof window !== 'undefined' &&
+   new URLSearchParams(window.location.search).get('mode') === 'pet';
+@@ -19,7 +23,10 @@ if (typeof document !== 'undefined') {
+   installFastTooltips(document);
+ }
+ 
+-createRoot(document.getElementById('root')!).render(
++if (isMcMode) {
++  // Minecraft HUD: no React UI, just the engine streaming frames to the mod
++  void import('./mc/McApp').then((m) => m.startMcApp(document.getElementById('root')!));
++} else createRoot(document.getElementById('root')!).render(
+   <StrictMode>
+     <I18nProvider>
+       {isPetMode ? (
+diff --git a/src/mc/McApp.ts b/src/mc/McApp.ts
+new file mode 100644
+index 0000000..d35449f
+--- /dev/null
++++ b/src/mc/McApp.ts
+@@ -0,0 +1,381 @@
++/**
++ * Minecraft HUD mode (`?mode=mc`): renders one character on a transparent canvas with the regular
++ * LangCore engine (renderer, physics, expressions, props, accessories, MediaPipe face tracking) and
++ * streams the frames to the Live2D HUD mod, which shows them in the game.
++ *
++ * The page talks only to the mod's local server (same origin, 127.0.0.1):
++ *   GET  mc/packs         the characters the player has: [{ folder, pack }] (pack = raw pack.json)
++ *   POST mc/frame?...     one frame (RGBA, premultiplied, bottom-up rows); the answer is the newest
++ *                         control state (McControl, JSON)
++ *   POST mc/info          what the loaded character offers (expressions, props), sent when it changes
++ *
++ * There is no UI here: the mod's own settings screen drives everything through McControl.
++ */
++import {
++  createDefaultParams,
++  createDefaultTrackingConfig,
++  type ParamId,
++  type ParamValues,
++  type PhysicsConfig,
++  type RenderOptions,
++} from '../types/live2d';
++import { parseCharacterPackJson } from '../characters/registry';
++import { parseRigManifest } from '../characters/parseRig';
++import type { CharacterPack, ParsedRigManifest } from '../characters/types';
++import { listExpressionPresets, resolveExpressionPreset } from '../characters/expressions';
++import { composePartStates, resolveEffectivePartVisibility } from '../characters/partVisibility';
++import { Live2DPhysicsEngine } from '../engine/physics';
++import { Live2DWebGLRenderer } from '../engine/webglRenderer';
++import { WebcamFaceTracker } from '../engine/faceTracker';
++import {
++  accessoryPartGeometry,
++  accessoryPartId,
++  augmentRigManifest,
++  type WornAccessory,
++} from '../accessories/userAccessories';
++import { McPose, type McPoseState } from './mcPose';
++
++/** The mod's control state; every field optional so an older mod still works. */
++export interface McControl {
++  character?: string;
++  /** Canvas size in pixels (3:4). */
++  width?: number;
++  height?: number;
++  /** Frames per second to send (the page renders at the display rate). */
++  fps?: number;
++  visible?: boolean;
++  /** 0..1, the mod's microphone / chat typing level. */
++  mouth?: number;
++  expression?: string;
++  /** Part id -> visible, for the character's own props. */
++  props?: Record<string, boolean>;
++  accessories?: WornAccessory[];
++  webcam?: boolean;
++  mirror?: boolean;
++  /** Bumped by the mod to take the current face as straight ahead. */
++  recenter?: number;
++  /** Extra parameters (e.g. the head following the view while the webcam is off). */
++  params?: Partial<Record<ParamId, number>>;
++  pose?: McPoseState;
++}
++
++interface PackEntry {
++  folder: string;
++  pack: CharacterPack;
++}
++
++const PHYSICS: PhysicsConfig = {
++  enabled: true,
++  hairStiffness: 1.0,
++  hairDamping: 0.72,
++  eyeJellyIntensity: 1.15,
++  clothIntensity: 1.15,
++  earBounce: 1.1,
++  bustIntensity: 1.0,
++  bustSoftness: 1.0,
++  breathEnabled: true,
++  breathSpeed: 1.0,
++  breathAmp: 1.0,
++  autoBlink: true,
++  blinkInterval: 3.4,
++  ledPulse: true,
++};
++
++const RENDER: RenderOptions = {
++  showMeshWireframe: false,
++  showPivots: false,
++  showBounds: false,
++  head9AxisEnabled: true,
++  backgroundStyle: 'transparent',
++  zoom: 1,
++  panX: 0,
++  panY: 0,
++};
++
++function lerp(a: number, b: number, t: number): number {
++  return a + (b - a) * t;
++}
++
++export async function startMcApp(root: HTMLElement): Promise<void> {
++  document.title = 'Live2D HUD';
++  document.documentElement.style.background = 'transparent';
++  document.body.style.background = 'transparent';
++  document.body.style.margin = '0';
++  document.body.style.overflow = 'hidden';
++  root.style.position = 'fixed';
++  root.style.left = '0';
++  root.style.top = '0';
++
++  const canvas = document.createElement('canvas');
++  canvas.style.display = 'block';
++  canvas.style.width = '600px';
++  canvas.style.height = '800px';
++  root.appendChild(canvas);
++  const video = document.createElement('video');
++  video.playsInline = true;
++  video.muted = true;
++  video.style.display = 'none';
++  root.appendChild(video);
++
++  const renderer = new Live2DWebGLRenderer(canvas);
++  const physics = new Live2DPhysicsEngine();
++  const tracker = new WebcamFaceTracker();
++  const trackingConfig = createDefaultTrackingConfig({ showLandmarks: false });
++  const pose = new McPose();
++  const gl = canvas.getContext('webgl2');
++
++  let control: McControl = {};
++  let packs: PackEntry[] = [];
++  let pack: CharacterPack | null = null;
++  let baseRig: ParsedRigManifest | null = null;
++  let loadedKey = '';
++  let loading: Promise<void> | null = null;
++  let manual: ParamValues = createDefaultParams();
++  let target: ParamValues | null = null;
++  let expressionId = 'default';
++  let lastRecenter = 0;
++  let webcamStarting = false;
++  let infoKey = '';
++  let lastSend = 0;
++  let sending = false;
++  let seq = 0;
++  let pixels = new Uint8Array(0);
++  let width = 600;
++  let height = 800;
++
++  async function loadPacks(): Promise<void> {
++    try {
++      const res = await fetch('mc/packs', { cache: 'no-store' });
++      const raw = (await res.json()) as Array<{ folder: string; pack: Record<string, unknown> }>;
++      const next: PackEntry[] = [];
++      for (const entry of raw) {
++        try {
++          // assets come from the mod's server under characters/<pack id>/ (the rig resolves parts by id)
++          const id = String(entry.pack.id ?? entry.folder);
++          const json = { ...entry.pack, assetBase: `./characters/${encodeURIComponent(id)}` };
++          next.push({ folder: entry.folder, pack: parseCharacterPackJson(json, entry.folder) });
++        } catch (err) {
++          console.warn('[mc] bad pack', entry.folder, err);
++        }
++      }
++      packs = next;
++    } catch (err) {
++      console.warn('[mc] no packs', err);
++    }
++  }
++
++  function accessoriesKey(list: readonly WornAccessory[] | undefined): string {
++    return (list ?? []).map((w) => `${accessoryPartId(w.anchor, w.key)}@${w.src}`).join(',');
++  }
++
++  function partStates(): Record<string, { visible: boolean; opacity: number }> {
++    if (!pack || !baseRig) return {};
++    const rigDefaults: Record<string, boolean> = {};
++    const opacities: Record<string, number> = {};
++    for (const p of baseRig.parts) {
++      rigDefaults[p.id] = p.visible;
++      opacities[p.id] = p.opacity;
++    }
++    const preset = resolveExpressionPreset(expressionId, pack);
++    const base: Record<string, boolean> = { ...(control.props ?? {}) };
++    const vis = resolveEffectivePartVisibility({
++      rigDefaults,
++      baseVisibility: base,
++      expressionVisibility: preset?.partVisibility,
++      exprPartOverrides: {},
++      props: pack.props,
++    });
++    const states: Record<string, { visible: boolean; opacity: number }> = {};
++    for (const [id, v] of Object.entries(control.props ?? {})) states[id] = { visible: v, opacity: 1 };
++    const composed = composePartStates(states, vis, opacities);
++    return { ...composed, ...pose.partStates(baseRig) };
++  }
++
++  async function ensureCharacter(): Promise<void> {
++    const want = control.character ?? packs[0]?.folder;
++    if (!want) return;
++    const entry = packs.find((p) => p.folder === want) ?? packs[0];
++    if (!entry) return;
++    const key = `${entry.folder}|${accessoriesKey(control.accessories)}|${pose.structureKey()}`;
++    if (key === loadedKey || loading) return;
++    loading = (async () => {
++      try {
++        const res = await fetch(entry.pack.rigUrl, { cache: 'no-store' });
++        if (!res.ok) throw new Error(`rig HTTP ${res.status}`);
++        const rig = parseRigManifest(await res.json(), entry.pack.id);
++        const characterChanged = !pack || pack.id !== entry.pack.id;
++        pack = entry.pack;
++        baseRig = rig;
++        const withPose = pose.augment(rig, entry.pack.assetBase);
++        const full = augmentRigManifest(withPose, control.accessories ?? []);
++        await renderer.loadRig(full, entry.pack.render);
++        if (characterChanged) {
++          physics.reset();
++          manual = { ...createDefaultParams(), ...(resolveExpressionPreset('default', entry.pack)?.params ?? {}) };
++          expressionId = 'default';
++        }
++        applyAccessoryPlacement();
++        renderer.updatePartState(partStates());
++        loadedKey = key;
++        void sendInfo();
++      } catch (err) {
++        console.warn('[mc] load failed', err);
++        loadedKey = key; // don't retry every frame; a new control state retries
++      } finally {
++        loading = null;
++      }
++    })();
++  }
++
++  function applyAccessoryPlacement(): void {
++    if (!baseRig) return;
++    for (const w of control.accessories ?? []) {
++      const g = accessoryPartGeometry(baseRig, w);
++      renderer.updatePartGeometry(accessoryPartId(w.anchor, w.key), g.bounds, g.pivot);
++    }
++  }
++
++  async function sendInfo(): Promise<void> {
++    if (!pack) return;
++    const info = {
++      character: packs.find((p) => p.pack.id === pack!.id)?.folder,
++      id: pack.id,
++      expressions: listExpressionPresets(pack).map((e) => ({ id: e.id, name: e.name })),
++      props: pack.props.map((p) => ({ id: p.id, name: p.label.en, ko: p.label.ko ?? p.label.en })),
++      poses: pose.available(),
++      canvas: baseRig ? [baseRig.canvasWidth, baseRig.canvasHeight] : null,
++    };
++    const key = JSON.stringify(info);
++    if (key === infoKey) return;
++    infoKey = key;
++    try {
++      await fetch('mc/info', { method: 'POST', body: key, headers: { 'Content-Type': 'application/json' } });
++    } catch {
++      infoKey = '';
++    }
++  }
++
++  function applyControl(next: McControl): void {
++    const prev = control;
++    control = next;
++    if (typeof next.width === 'number' && typeof next.height === 'number') {
++      const w = Math.max(60, Math.min(2048, Math.round(next.width)));
++      const h = Math.max(80, Math.min(2730, Math.round(next.height)));
++      if (w !== width || h !== height) {
++        width = w;
++        height = h;
++        canvas.style.width = `${w}px`;
++        canvas.style.height = `${h}px`;
++      }
++    }
++    if (next.pose) pose.set(next.pose);
++    if (pack && next.expression && next.expression !== expressionId) {
++      const preset = resolveExpressionPreset(next.expression, pack);
++      if (preset) {
++        expressionId = preset.id;
++        target = { ...manual, ...preset.params };
++      }
++    }
++    if (JSON.stringify(prev.props ?? {}) !== JSON.stringify(next.props ?? {}) || prev.expression !== next.expression) {
++      renderer.updatePartState(partStates());
++    }
++    if (JSON.stringify(prev.accessories ?? []) !== JSON.stringify(next.accessories ?? [])) applyAccessoryPlacement();
++    trackingConfig.mirror = next.mirror !== false;
++    if (next.webcam && !tracker.isRunning() && !webcamStarting) {
++      webcamStarting = true;
++      tracker
++        .start(video, 'Camera access is unavailable.')
++        .catch((err) => console.warn('[mc] webcam', err))
++        .finally(() => {
++          webcamStarting = false;
++        });
++    } else if (!next.webcam && tracker.isRunning()) {
++      tracker.stop();
++    }
++    if (typeof next.recenter === 'number' && next.recenter !== lastRecenter) {
++      lastRecenter = next.recenter;
++      if (tracker.isRunning()) tracker.calibrateNeutral();
++    }
++    void ensureCharacter();
++  }
++
++  async function sendFrame(): Promise<void> {
++    if (!gl) return;
++    const w = canvas.width;
++    const h = canvas.height;
++    if (w <= 0 || h <= 0) return;
++    if (pixels.length !== w * h * 4) pixels = new Uint8Array(w * h * 4);
++    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
++    sending = true;
++    try {
++      const status = tracker.isRunning() ? 'webcam' : webcamStarting ? 'starting' : 'off';
++      const res = await fetch(`mc/frame?w=${w}&h=${h}&seq=${++seq}&cam=${status}`, {
++        method: 'POST',
++        body: pixels,
++        headers: { 'Content-Type': 'application/octet-stream' },
++      });
++      if (res.ok) applyControl((await res.json()) as McControl);
++    } catch {
++      // the mod is gone or busy; try again with the next frame
++    } finally {
++      sending = false;
++    }
++  }
++
++  await loadPacks();
++  try {
++    const res = await fetch('mc/control', { cache: 'no-store' });
++    if (res.ok) applyControl((await res.json()) as McControl);
++  } catch {
++    // keep defaults
++  }
++  void ensureCharacter();
++  window.setInterval(() => void loadPacks().then(() => void ensureCharacter()), 5000);
++
++  let last = performance.now();
++  const frame = (now: number) => {
++    requestAnimationFrame(frame);
++    const dt = Math.min((now - last) / 1000, 0.05);
++    last = now;
++    if (target) {
++      const a = 1 - Math.exp(-11 * dt);
++      let diff = 0;
++      for (const [k, v] of Object.entries(target)) {
++        const id = k as ParamId;
++        manual[id] = lerp(manual[id], v, a);
++        diff = Math.max(diff, Math.abs(manual[id] - v));
++      }
++      if (diff < 0.004) {
++        manual = { ...target };
++        target = null;
++      }
++    }
++    const working: ParamValues = { ...manual };
++    let blink = true;
++    if (tracker.isRunning()) {
++      const { params, telemetry } = tracker.step(trackingConfig, { petEyeCompensation: true });
++      if (params && telemetry.faceDetected) {
++        Object.assign(working, params);
++        blink = false;
++      }
++    }
++    if (control.params) {
++      for (const [k, v] of Object.entries(control.params)) {
++        if (typeof v === 'number') working[k as ParamId] = (working[k as ParamId] ?? 0) + v;
++      }
++    }
++    const mouth = control.mouth ?? 0;
++    if (mouth > 0.02) working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, mouth);
++    const final = physics.update(dt, working, PHYSICS, blink);
++    if (control.visible !== false && baseRig) {
++      pose.apply(renderer, baseRig, final, dt);
++      renderer.render(final, RENDER);
++    }
++    const fps = Math.max(5, Math.min(60, control.fps ?? 30));
++    if (!sending && now - lastSend >= 1000 / fps - 2) {
++      lastSend = now;
++      void sendFrame();
++    }
++  };
++  requestAnimationFrame(frame);
++}
+diff --git a/src/mc/mcPose.ts b/src/mc/mcPose.ts
+new file mode 100644
+index 0000000..bd3065e
+--- /dev/null
++++ b/src/mc/mcPose.ts
+@@ -0,0 +1,36 @@
++/**
++ * Poses for the Minecraft HUD (filled in by later steps; for now only the character's own pose).
++ */
++import type { ParsedRigManifest } from '../characters/types';
++import type { ParamValues } from '../types/live2d';
++import type { Live2DWebGLRenderer } from '../engine/webglRenderer';
++
++export interface McPoseState {
++  id?: string;
++}
++
++export class McPose {
++  private state: McPoseState = {};
++
++  set(next: McPoseState): void {
++    this.state = { ...next };
++  }
++
++  available(): string[] {
++    return ['stand'];
++  }
++
++  structureKey(): string {
++    return this.state.id ?? 'stand';
++  }
++
++  augment(rig: ParsedRigManifest, _assetBase: string): ParsedRigManifest {
++    return rig;
++  }
++
++  partStates(_rig: ParsedRigManifest): Record<string, { visible: boolean; opacity: number }> {
++    return {};
++  }
++
++  apply(_renderer: Live2DWebGLRenderer, _rig: ParsedRigManifest, _params: ParamValues, _dt: number): void {}
++}
+-- 
+2.43.0
+

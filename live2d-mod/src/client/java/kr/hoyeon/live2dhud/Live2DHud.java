@@ -56,7 +56,6 @@ public final class Live2DHud implements ClientModInitializer {
 
 		HUD.select(pick(cfg.character));
 		Talk.setMic(cfg.mic, cfg.micSensitivity);
-		if (cfg.webcam) Webcam.set(true, cfg.camera);
 
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			while (toggle.consumeClick()) {
@@ -145,7 +144,7 @@ public final class Live2DHud implements ClientModInitializer {
 
 	/** The HUD element (not while the settings screen draws the character itself). */
 	private static void drawHud(net.minecraft.client.gui.GuiGraphicsExtractor g) {
-		if (Mc.screen() instanceof Live2DScreen) return;
+		if (Mc.screen() instanceof Live2DScreen || Mc.screen() instanceof AccessoryScreen) return;
 		Keys.poll();
 		HUD.render(g, cfg);
 	}

@@ -1,0 +1,1041 @@
+From cf5224a336f13a8f4662eb7693319f4e8a798624 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 00:54:14 +0900
+Subject: [PATCH 3/5] MC HUD poses: jointed arms (cut at the elbow) and a desk
+ scene
+
+- renderer: per-part rest pose (setPartPose), host scenery parts (scene_*) that the
+  body never moves, no idle swing on posed limbs
+- mcPose: stand / desk / wave / cheer / think / hips / custom; desk = keyboard hand
+  on the movement keys (held keys light up and pull the hand), main hand on a mouse
+  that slides with the view; the frame is cropped to the desk top
+- McApp: async pose parts, view cropping via zoom/pan
+---
+ src/engine/webglRenderer.ts |  53 ++-
+ src/mc/McApp.ts             |  48 ++-
+ src/mc/mcPose.ts            | 803 +++++++++++++++++++++++++++++++++++-
+ 3 files changed, 882 insertions(+), 22 deletions(-)
+
+diff --git a/src/engine/webglRenderer.ts b/src/engine/webglRenderer.ts
+index 67a3c5c..9bd0c2e 100644
+--- a/src/engine/webglRenderer.ts
++++ b/src/engine/webglRenderer.ts
+@@ -2245,6 +2245,35 @@ export class Live2DWebGLRenderer {
+     return true;
+   }
+ 
++  /**
++   * Per-part rest-pose transform (a 2x3 affine [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f)
++   * applied to the part's rest mesh before every other deformation. Lets a host pose jointed
++   * limbs (an upper arm about its shoulder, a forearm about its elbow) while the engine keeps
++   * moving them with the body. null removes it.
++   */
++  private partPoses = new Map<string, Float32Array>();
++
++  public setPartPose(partId: string, m: ArrayLike<number> | null): void {
++    const part = this.parts.find((p) => p.meta.id === partId);
++    if (!m) {
++      if (this.partPoses.delete(partId) && part) part.needsDeform = true;
++      return;
++    }
++    let cur = this.partPoses.get(partId);
++    if (!cur) {
++      cur = new Float32Array(6);
++      this.partPoses.set(partId, cur);
++    }
++    let changed = false;
++    for (let i = 0; i < 6; i++) {
++      if (Math.abs(cur[i] - m[i]) > 1e-6) {
++        cur[i] = m[i];
++        changed = true;
++      }
++    }
++    if (changed && part) part.needsDeform = true;
++  }
++
+   public updatePartState(partStates: Record<string, { visible: boolean; opacity: number }>): void {
+     let anyAnimProp = false;
+     for (const p of this.parts) {
+@@ -3531,15 +3560,21 @@ export class Live2DWebGLRenderer {
+       );
+     const hasH9Warp = h9GroupActive || h9PartActive;
+ 
++    const pose = this.partPoses.size > 0 ? this.partPoses.get(part.meta.id) : undefined;
++    const sceneStatic = part.meta.id.startsWith('scene_');
+     for (let i = 0; i < base.length; i += 2) {
+-      const bx0 = base[i];
+-      const by0 = base[i + 1];
++      const rx = base[i];
++      const ry = base[i + 1];
++      const bx0 = pose ? pose[0] * rx + pose[2] * ry + pose[4] : rx;
++      const by0 = pose ? pose[1] * rx + pose[3] * ry + pose[5] : ry;
+       const u = uvs[i];
+       const v = uvs[i + 1];
+ 
+       let x = bx0;
+       let y = by0;
+-      if (bustSoft) {
++      if (sceneStatic) {
++        // host-drawn scenery (a desk in front of the character) stays put
++      } else if (bustSoft) {
+         this.applyBustFieldInPlace(bx0, by0);
+         x = this.tmpX;
+         y = this.tmpY;
+@@ -3548,7 +3583,9 @@ export class Live2DWebGLRenderer {
+         y += bustRigidDy;
+       }
+ 
+-      if (frame && mouthLayer) {
++      if (sceneStatic) {
++        // no body / head deformation
++      } else if (frame && mouthLayer) {
+         deformExpressionMouthPoint(
+           this.expressionPoint,
+           frame,
+@@ -3779,14 +3816,16 @@ export class Live2DWebGLRenderer {
+         case PartRole.ARM_LIMB: {
+           // All arm sub-parts (arm, puff, cuff, hand) share the exact shoulder pivot & armV!
+           const armParam = isLeftArm ? p.ParamArmL : p.ParamArmR;
++          // a host-posed limb (hands on a keyboard) keeps its pose: no idle swing, only the body follow
++          const swingW = pose ? 0.12 : 1;
+           const breathSwing = (breath - 0.5) * 0.048 * (isLeftArm ? -1 : 1);
+           const physicsSwing = -p.ParamSkirtSway * 0.058;
+           const manualSwing = armParam * 0.25 * (isLeftArm ? -1 : 1);
+           const armV = Math.max(0, Math.min(1, (by0 - armTopY) / armH));
+           const cuffWeight = Math.pow(armV, 1.65);
+-          x += p.ParamRibbonSway * 9.5 * cuffWeight;
++          x += p.ParamRibbonSway * 9.5 * cuffWeight * swingW;
+ 
+-          this.rotate2DInPlace(x, y, armShX, armShY, breathSwing + physicsSwing + manualSwing);
++          this.rotate2DInPlace(x, y, armShX, armShY, (breathSwing + physicsSwing + manualSwing) * swingW);
+           const armLocalX = this.tmpX - armShX;
+           const armLocalY = this.tmpY - armShY;
+ 
+@@ -4566,7 +4605,7 @@ export class Live2DWebGLRenderer {
+         x += h9dx * this.fCosHeadRoll - h9dy * this.fSinHeadRoll;
+         y += h9dx * this.fSinHeadRoll + h9dy * this.fCosHeadRoll;
+       }
+-      if (this.body6Dof.active) {
++      if (this.body6Dof.active && !sceneStatic) {
+         const w = role === PartRole.PROP_FLOAT ? 0.45 : 1;
+         projectBody6DofPoint(this.body6Dof, x, y, this.body6DofOut, w);
+         x = this.body6DofOut[0];
+diff --git a/src/mc/McApp.ts b/src/mc/McApp.ts
+index d35449f..fb9e24c 100644
+--- a/src/mc/McApp.ts
++++ b/src/mc/McApp.ts
+@@ -206,7 +206,7 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+         const characterChanged = !pack || pack.id !== entry.pack.id;
+         pack = entry.pack;
+         baseRig = rig;
+-        const withPose = pose.augment(rig, entry.pack.assetBase);
++        const withPose = await pose.augment(rig);
+         const full = augmentRigManifest(withPose, control.accessories ?? []);
+         await renderer.loadRig(full, entry.pack.render);
+         if (characterChanged) {
+@@ -261,12 +261,8 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+     if (typeof next.width === 'number' && typeof next.height === 'number') {
+       const w = Math.max(60, Math.min(2048, Math.round(next.width)));
+       const h = Math.max(80, Math.min(2730, Math.round(next.height)));
+-      if (w !== width || h !== height) {
+-        width = w;
+-        height = h;
+-        canvas.style.width = `${w}px`;
+-        canvas.style.height = `${h}px`;
+-      }
++      width = w;
++      height = h;
+     }
+     if (next.pose) pose.set(next.pose);
+     if (pack && next.expression && next.expression !== expressionId) {
+@@ -299,6 +295,43 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+     void ensureCharacter();
+   }
+ 
++  /**
++   * Sizes the canvas and frames the rig: the whole rig canvas at the mod's size, or (for a pose that
++   * shows only part of it, e.g. behind a desk) that part, as wide as asked and as tall as it needs.
++   */
++  let styleKey = '';
++  function layout(rig: ParsedRigManifest): void {
++    const view = pose.view(rig);
++    const W = rig.canvasWidth;
++    const H = rig.canvasHeight;
++    let w = width;
++    let h = height;
++    if (view) h = Math.max(60, Math.min(2730, Math.round((width * view.h) / view.w)));
++    const key = `${w}x${h}`;
++    if (key !== styleKey) {
++      styleKey = key;
++      canvas.style.width = `${w}px`;
++      canvas.style.height = `${h}px`;
++    }
++    if (!view) {
++      RENDER.zoom = 1;
++      RENDER.panX = 0;
++      RENDER.panY = 0;
++      return;
++    }
++    // the shader fits the rig canvas into the viewport (contain), then zooms and pans in NDC
++    const modelAspect = W / H;
++    const viewAspect = w / h;
++    const sx = viewAspect > modelAspect ? modelAspect / viewAspect : 1;
++    const sy = viewAspect > modelAspect ? 1 : viewAspect / modelAspect;
++    const zoom = Math.min((2 / ((2 * view.w) / W)) / sx, (2 / ((2 * view.h) / H)) / sy);
++    const cx = view.x + view.w / 2;
++    const cy = view.y + view.h / 2;
++    RENDER.zoom = zoom;
++    RENDER.panX = -((2 * cx) / W - 1) * sx * zoom;
++    RENDER.panY = -(1 - (2 * cy) / H) * sy * zoom;
++  }
++
+   async function sendFrame(): Promise<void> {
+     if (!gl) return;
+     const w = canvas.width;
+@@ -368,6 +401,7 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+     if (mouth > 0.02) working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, mouth);
+     const final = physics.update(dt, working, PHYSICS, blink);
+     if (control.visible !== false && baseRig) {
++      layout(baseRig);
+       pose.apply(renderer, baseRig, final, dt);
+       renderer.render(final, RENDER);
+     }
+diff --git a/src/mc/mcPose.ts b/src/mc/mcPose.ts
+index bd3065e..ba65b43 100644
+--- a/src/mc/mcPose.ts
++++ b/src/mc/mcPose.ts
+@@ -1,36 +1,823 @@
+ /**
+- * Poses for the Minecraft HUD (filled in by later steps; for now only the character's own pose).
++ * Poses for the Minecraft HUD.
++ *
++ * Every pack's arms are single pictures (`arm_R`, `arm_L`) hanging from the shoulder. For a pose the
++ * arm is cut at the elbow into an upper arm and a forearm (+ hand), each ending in a round joint so
++ * the two overlap cleanly at any angle (a paper doll). The engine keeps moving them with the body
++ * (they are still `arm_*` parts); this file only sets each piece's rest transform per frame through
++ * `renderer.setPartPose`.
++ *
++ * The `desk` pose seats the character behind a desk: one hand on the keyboard (the movement keys,
++ * which light up and pull the hand while pressed) and the main hand on the mouse, which slides with
++ * the view. The desk, keyboard, mouse and key lights are drawn here (`scene_*` parts, which the
++ * engine leaves in place).
+  */
+ import type { ParsedRigManifest } from '../characters/types';
+-import type { ParamValues } from '../types/live2d';
++import type { Live2DPartMeta, ParamValues } from '../types/live2d';
+ import type { Live2DWebGLRenderer } from '../engine/webglRenderer';
+ 
+ export interface McPoseState {
++  /** stand | desk | wave | cheer | think | hips | custom */
+   id?: string;
++  /** Held keys: w a s d space shift ctrl attack use (and any letter). */
++  keys?: string[];
++  /** View speed, -1..1 each way: the mouse slides with it. */
++  mouse?: [number, number];
++  /** The hand on the mouse (Minecraft's main hand). */
++  mainHand?: 'right' | 'left';
++  /** Angles in degrees for `custom`: upper arm out from the side, elbow bend. */
++  custom?: { rUpper?: number; rBend?: number; lUpper?: number; lBend?: number };
++}
++
++export const POSES = ['stand', 'desk', 'wave', 'cheer', 'think', 'hips', 'custom'] as const;
++
++type Side = 'R' | 'L';
++type Vec = [number, number];
++type Mat = [number, number, number, number, number, number]; // x' = a x + c y + e, y' = b x + d y + f
++
++interface ArmRig {
++  side: Side;
++  /** +1 when "outward" is +x on screen (the L arm, drawn on the right). */
++  out: number;
++  shoulder: Vec;
++  elbow: Vec;
++  /** Fingertip of the hanging hand. */
++  tip: Vec;
++  /** Joint radius (rig px). */
++  radius: number;
++  upperSrc: string;
++  foreSrc: string;
++  meta: Live2DPartMeta;
++}
++
++interface Scene {
++  deskSrc: string;
++  kbSrc: string;
++  mouseSrc: string;
++  glowSrc: string;
++  deskBounds: Rect;
++  kbBounds: Rect;
++  mouseBounds: Rect;
++  glowBounds: Rect;
++  /** Screen point of a key (u along the row from the player's left, row 0 = number row). */
++  key: (u: number, row: number) => Vec;
++  mouseAt: Vec;
++  /** Fingertip rest points. */
++  kbHome: Vec;
++  mouseGrip: Vec;
++  /** The keyboard hand's side for this layout. */
++  kbSide: Side;
++  /** Lowest rig y worth showing (a little of the desk's front). */
++  viewBottom: number;
++}
++
++interface Rect {
++  x: number;
++  y: number;
++  w: number;
++  h: number;
++}
++
++/** Key centres in key units (u, row) on a standard layout. */
++const KEY_AT: Record<string, [number, number]> = {
++  w: [3.0, 1],
++  a: [2.25, 2],
++  s: [3.25, 2],
++  d: [4.25, 2],
++  q: [2.0, 1],
++  e: [4.0, 1],
++  r: [5.0, 1],
++  f: [5.25, 2],
++  space: [6.9, 4],
++  shift: [1.1, 3],
++  ctrl: [0.65, 4],
++  tab: [0.75, 1],
++  '1': [1.5, 0],
++  '2': [2.5, 0],
++  '3': [3.5, 0],
++};
++const GLOWS = 4;
++const SC = 2; // scene textures are drawn at twice the rig resolution
++
++const mul = (m: Mat, n: Mat): Mat => [
++  m[0] * n[0] + m[2] * n[1],
++  m[1] * n[0] + m[3] * n[1],
++  m[0] * n[2] + m[2] * n[3],
++  m[1] * n[2] + m[3] * n[3],
++  m[0] * n[4] + m[2] * n[5] + m[4],
++  m[1] * n[4] + m[3] * n[5] + m[5],
++];
++const translate = (x: number, y: number): Mat => [1, 0, 0, 1, x, y];
++const rotate = (a: number): Mat => [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a), 0, 0];
++const apply = (m: Mat, p: Vec): Vec => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]];
++/** Rotation by `a` about point `p`. */
++const rotAbout = (p: Vec, a: number): Mat => mul(translate(p[0], p[1]), mul(rotate(a), translate(-p[0], -p[1])));
++/** Scale by `s` along unit direction `d` (and `w` across it). */
++const axisScale = (d: Vec, s: number, w: number): Mat => {
++  const [x, y] = d;
++  return [
++    s * x * x + w * y * y,
++    (s - w) * x * y,
++    (s - w) * x * y,
++    s * y * y + w * x * x,
++    0,
++    0,
++  ];
++};
++const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
++const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
++
++async function loadImage(src: string): Promise<ImageBitmap> {
++  const res = await fetch(src);
++  if (!res.ok) throw new Error(`HTTP ${res.status} ${src}`);
++  return createImageBitmap(await res.blob());
++}
++
++function canvas(w: number, h: number): [OffscreenCanvas, OffscreenCanvasRenderingContext2D] {
++  const c = new OffscreenCanvas(Math.max(1, Math.ceil(w)), Math.max(1, Math.ceil(h)));
++  const g = c.getContext('2d');
++  if (!g) throw new Error('2d context');
++  return [c, g];
++}
++
++async function blobUrl(c: OffscreenCanvas): Promise<string> {
++  return URL.createObjectURL(await c.convertToBlob({ type: 'image/png' }));
++}
++
++/** Measures one arm picture and cuts it at the elbow. */
++async function buildArm(meta: Live2DPartMeta, side: Side): Promise<ArmRig> {
++  const img = await loadImage(meta.src);
++  const W = img.width;
++  const H = img.height;
++  const [c0, g0] = canvas(W, H);
++  g0.drawImage(img, 0, 0);
++  const data = g0.getImageData(0, 0, W, H).data;
++  const b = meta.bounds;
++  const sx = b.w / W;
++  const sy = b.h / H;
++  const toRig = (ix: number, iy: number): Vec => [b.x + ix * sx, b.y + iy * sy];
++  const rowSpan = (iy: number): [number, number] | null => {
++    let lo = -1;
++    let hi = -1;
++    const o = iy * W * 4;
++    for (let x = 0; x < W; x++) {
++      if (data[o + x * 4 + 3] > 140) {
++        if (lo < 0) lo = x;
++        hi = x;
++      }
++    }
++    return lo < 0 ? null : [lo, hi];
++  };
++  let top = 0;
++  while (top < H - 1 && !rowSpan(top)) top++;
++  let bottom = H - 1;
++  while (bottom > top && !rowSpan(bottom)) bottom--;
++  const pivotIy = clamp((meta.pivot[1] - b.y) / sy, top, bottom);
++  const elbowIy = Math.round(pivotIy + (bottom - pivotIy) * 0.45);
++  const span = rowSpan(elbowIy) ?? [0, W - 1];
++  const elbowIx = (span[0] + span[1]) / 2;
++  const radiusI = Math.max(6, (span[1] - span[0]) / 2);
++  // fingertip: centre of the lowest few rows
++  let tx = 0;
++  let tn = 0;
++  const tipRows = Math.max(2, Math.round((bottom - top) * 0.03));
++  for (let y = bottom - tipRows; y <= bottom; y++) {
++    const s = rowSpan(y);
++    if (s) {
++      tx += (s[0] + s[1]) / 2;
++      tn++;
++    }
++  }
++  const tipIx = tn ? tx / tn : elbowIx;
++  // outline colour: the darkest opaque pixels
++  let dr = 90;
++  let dg = 70;
++  let db = 80;
++  {
++    let best = 1e9;
++    for (let i = 0; i < data.length; i += 4 * 7) {
++      if (data[i + 3] < 230) continue;
++      const l = data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11;
++      if (l < best) {
++        best = l;
++        dr = data[i];
++        dg = data[i + 1];
++        db = data[i + 2];
++      }
++    }
++  }
++  const outline = `rgb(${dr},${dg},${db})`;
++  const lineW = Math.max(2, radiusI * 0.06);
++
++  // upper arm: everything above the elbow plus the round joint
++  const [cu, gu] = canvas(W, H);
++  gu.drawImage(img, 0, 0);
++  gu.globalCompositeOperation = 'destination-in';
++  gu.beginPath();
++  gu.rect(0, 0, W, elbowIy);
++  gu.moveTo(elbowIx + radiusI, elbowIy);
++  gu.arc(elbowIx, elbowIy, radiusI, 0, Math.PI * 2);
++  gu.fill();
++  // forearm: everything below the elbow plus the round joint, with its rim drawn
++  const [cf, gf] = canvas(W, H);
++  gf.drawImage(img, 0, 0);
++  gf.globalCompositeOperation = 'destination-in';
++  gf.beginPath();
++  gf.rect(0, elbowIy, W, H - elbowIy);
++  gf.moveTo(elbowIx + radiusI, elbowIy);
++  gf.arc(elbowIx, elbowIy, radiusI, 0, Math.PI * 2);
++  gf.fill();
++  gf.globalCompositeOperation = 'source-atop';
++  gf.strokeStyle = outline;
++  gf.lineWidth = lineW;
++  gf.beginPath();
++  gf.arc(elbowIx, elbowIy, radiusI - lineW * 0.5, Math.PI * 1.04, Math.PI * 1.96);
++  gf.stroke();
++  // a soft crease shadow under the rim
++  const grad = gf.createRadialGradient(elbowIx, elbowIy, radiusI * 0.55, elbowIx, elbowIy, radiusI);
++  grad.addColorStop(0, 'rgba(60,40,60,0)');
++  grad.addColorStop(1, 'rgba(60,40,60,0.18)');
++  gf.fillStyle = grad;
++  gf.beginPath();
++  gf.rect(0, elbowIy - radiusI, W, radiusI);
++  gf.fill();
++  img.close();
++  c0.width = 1;
++
++  return {
++    side,
++    out: side === 'L' ? 1 : -1,
++    shoulder: [meta.pivot[0], meta.pivot[1]],
++    elbow: toRig(elbowIx, elbowIy),
++    tip: toRig(tipIx, bottom),
++    radius: radiusI * sx,
++    upperSrc: await blobUrl(cu),
++    foreSrc: await blobUrl(cf),
++    meta,
++  };
++}
++
++function roundRect(g: OffscreenCanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
++  g.beginPath();
++  g.moveTo(x + r, y);
++  g.arcTo(x + w, y, x + w, y + h, r);
++  g.arcTo(x + w, y + h, x, y + h, r);
++  g.arcTo(x, y + h, x, y, r);
++  g.arcTo(x, y, x + w, y, r);
++  g.closePath();
++}
++
++/** Draws the desk, keyboard, mouse and key light for one character and layout. */
++async function buildScene(rig: ParsedRigManifest, arms: Record<Side, ArmRig>, mouseSide: Side): Promise<Scene> {
++  const W = rig.canvasWidth;
++  const H = rig.canvasHeight;
++  const R = arms.R;
++  const L = arms.L;
++  const sw = Math.abs(L.shoulder[0] - R.shoulder[0]);
++  const cx = (L.shoulder[0] + R.shoulder[0]) / 2;
++  const armLen = ((R.tip[1] - R.shoulder[1]) + (L.tip[1] - L.shoulder[1])) / 2;
++  const elbowY = (R.elbow[1] + L.elbow[1]) / 2;
++  const backY = elbowY + armLen * 0.33;
++  const frontY = backY + armLen * 0.36;
++  const edge = armLen * 0.07;
++  const backHalf = Math.min(W * 0.48, sw * 2.1);
++  const frontHalf = Math.min(W * 0.5, sw * 2.6);
++  const ink = 'rgb(84,62,58)';
++  const outW = 2.2;
++
++  // ---- desk (top, front edge, panel down to the bottom)
++  const deskBounds: Rect = { x: 0, y: backY - 4, w: W, h: H - (backY - 4) };
++  const [cd, gd] = canvas(deskBounds.w * SC, deskBounds.h * SC);
++  gd.scale(SC, SC);
++  gd.translate(-deskBounds.x, -deskBounds.y);
++  gd.lineJoin = 'round';
++  // panel
++  const panel = gd.createLinearGradient(0, frontY + edge, 0, H);
++  panel.addColorStop(0, '#a87c5e');
++  panel.addColorStop(1, '#8a6249');
++  gd.fillStyle = panel;
++  gd.fillRect(cx - frontHalf + 12, frontY + edge, frontHalf * 2 - 24, H - frontY - edge);
++  gd.fillStyle = 'rgba(40,20,10,0.22)';
++  gd.fillRect(cx - frontHalf + 12, frontY + edge, frontHalf * 2 - 24, 10);
++  // top
++  const top = gd.createLinearGradient(0, backY, 0, frontY);
++  top.addColorStop(0, '#e2c29f');
++  top.addColorStop(1, '#d1ab84');
++  gd.fillStyle = top;
++  gd.beginPath();
++  gd.moveTo(cx - backHalf, backY);
++  gd.lineTo(cx + backHalf, backY);
++  gd.lineTo(cx + frontHalf, frontY);
++  gd.lineTo(cx - frontHalf, frontY);
++  gd.closePath();
++  gd.fill();
++  // wood grain
++  gd.save();
++  gd.clip();
++  gd.strokeStyle = 'rgba(150,105,70,0.16)';
++  gd.lineWidth = 1.4;
++  for (let i = 1; i < 9; i++) {
++    const t = i / 9;
++    const y = lerp(backY, frontY, t * t * 0.9 + t * 0.1);
++    gd.beginPath();
++    gd.moveTo(cx - frontHalf, y + Math.sin(i * 1.7) * 2);
++    gd.bezierCurveTo(cx - sw, y + 3, cx + sw, y - 3, cx + frontHalf, y + Math.cos(i) * 2);
++    gd.stroke();
++  }
++  gd.restore();
++  gd.beginPath();
++  gd.moveTo(cx - backHalf, backY);
++  gd.lineTo(cx + backHalf, backY);
++  gd.lineTo(cx + frontHalf, frontY);
++  gd.lineTo(cx - frontHalf, frontY);
++  gd.closePath();
++  gd.strokeStyle = ink;
++  gd.lineWidth = outW;
++  gd.stroke();
++  // front edge
++  gd.fillStyle = '#b98a66';
++  gd.beginPath();
++  gd.moveTo(cx - frontHalf, frontY);
++  gd.lineTo(cx + frontHalf, frontY);
++  gd.lineTo(cx + frontHalf, frontY + edge);
++  gd.lineTo(cx - frontHalf, frontY + edge);
++  gd.closePath();
++  gd.fill();
++  gd.stroke();
++  gd.strokeStyle = 'rgba(255,240,220,0.55)';
++  gd.lineWidth = 1.5;
++  gd.beginPath();
++  gd.moveTo(cx - frontHalf + 3, frontY + 2);
++  gd.lineTo(cx + frontHalf - 3, frontY + 2);
++  gd.stroke();
++
++  // ---- keyboard: a 15 x 5 key block seen from across the desk (space row nearest the player)
++  const kbSide: Side = mouseSide === 'R' ? 'L' : 'R';
++  const kbArm = arms[kbSide];
++  const unitBack = sw * 0.082;
++  const unitFront = unitBack * 1.16;
++  const rowH = armLen * 0.052;
++  const kbTop = backY + armLen * 0.06;
++  // the home keys (A..D, u ~ 3.2) sit under the keyboard hand; the board runs toward the middle
++  const dir = kbSide === 'L' ? -1 : 1; // screen direction of increasing u (the player's left -> right)
++  const homeX = kbArm.shoulder[0] - kbArm.out * sw * 0.02;
++  const rowY = (row: number) => kbTop + (4 - row) * rowH; // top of that row on screen
++  // x of key-unit position u on a row, keeping u = 3.2 under homeX
++  const xAt = (u: number, rowFrac: number) => homeX + dir * (u - 3.2) * lerp(unitBack, unitFront, rowFrac / 5);
++  const key = (u: number, row: number): Vec => [xAt(u, 4 - row + 0.5), rowY(row) + rowH * 0.5];
++  const corners: Vec[] = [
++    [xAt(-0.3, 0), kbTop - rowH * 0.3],
++    [xAt(15.3, 0), kbTop - rowH * 0.3],
++    [xAt(15.3, 5.3), kbTop + rowH * 5.3],
++    [xAt(-0.3, 5.3), kbTop + rowH * 5.3],
++  ];
++  const kx0 = Math.min(...corners.map((c) => c[0])) - 6;
++  const kx1 = Math.max(...corners.map((c) => c[0])) + 6;
++  const kbBounds: Rect = { x: kx0, y: kbTop - rowH * 0.3 - 6, w: kx1 - kx0, h: rowH * 5.6 + 14 };
++  const [ck, gk] = canvas(kbBounds.w * SC, kbBounds.h * SC);
++  gk.scale(SC, SC);
++  gk.translate(-kbBounds.x, -kbBounds.y);
++  gk.lineJoin = 'round';
++  // shadow + case
++  gk.fillStyle = 'rgba(70,40,25,0.25)';
++  gk.beginPath();
++  corners.forEach((c, i) => (i ? gk.lineTo(c[0], c[1] + 5) : gk.moveTo(c[0], c[1] + 5)));
++  gk.closePath();
++  gk.fill();
++  gk.fillStyle = '#3a3d4a';
++  gk.beginPath();
++  corners.forEach((c, i) => (i ? gk.lineTo(c[0], c[1]) : gk.moveTo(c[0], c[1])));
++  gk.closePath();
++  gk.fill();
++  gk.strokeStyle = '#1f2029';
++  gk.lineWidth = outW;
++  gk.stroke();
++  // case front lip (nearest the viewer = number row side)
++  gk.fillStyle = '#2b2d38';
++  gk.beginPath();
++  gk.moveTo(corners[3][0], corners[3][1]);
++  gk.lineTo(corners[2][0], corners[2][1]);
++  gk.lineTo(corners[2][0], corners[2][1] + 4);
++  gk.lineTo(corners[3][0], corners[3][1] + 4);
++  gk.closePath();
++  gk.fill();
++  const rows: [number, number][][] = [
++    [...Array.from({ length: 13 }, () => [1, 0] as [number, number]), [2, 0]],
++    [[1.5, 0], ...Array.from({ length: 12 }, () => [1, 0] as [number, number]), [1.5, 0]],
++    [[1.75, 0], ...Array.from({ length: 11 }, () => [1, 0] as [number, number]), [2.25, 0]],
++    [[2.25, 0], ...Array.from({ length: 10 }, () => [1, 0] as [number, number]), [2.75, 0]],
++    [[1.25, 0], [1.25, 0], [1.25, 0], [6.25, 0], [1.25, 0], [1.25, 0], [1.25, 0], [1.25, 0]],
++  ];
++  const wasd = new Set(['1,2', '2,1', '2,2', '2,3']); // row,index of W A S D
++  rows.forEach((row, r) => {
++    let u = 0;
++    row.forEach(([w], i) => {
++      const rf0 = 4 - r + 0.08;
++      const rf1 = 4 - r + 0.92;
++      const y0 = rowY(r) + rowH * 0.08;
++      const y1 = rowY(r) + rowH * 0.86;
++      const a0 = xAt(u + 0.07, rf0);
++      const a1 = xAt(u + w - 0.07, rf0);
++      const b0 = xAt(u + 0.07, rf1);
++      const b1 = xAt(u + w - 0.07, rf1);
++      gk.fillStyle = wasd.has(`${r},${i}`) ? '#e9ecf6' : '#d3d7e3';
++      gk.beginPath();
++      gk.moveTo(a0, y0);
++      gk.lineTo(a1, y0);
++      gk.lineTo(b1, y1);
++      gk.lineTo(b0, y1);
++      gk.closePath();
++      gk.fill();
++      gk.strokeStyle = '#7d8193';
++      gk.lineWidth = 1;
++      gk.stroke();
++      // key side (towards the viewer)
++      gk.fillStyle = '#9aa0b3';
++      gk.beginPath();
++      gk.moveTo(b0, y1);
++      gk.lineTo(b1, y1);
++      gk.lineTo(b1, y1 + rowH * 0.1);
++      gk.lineTo(b0, y1 + rowH * 0.1);
++      gk.closePath();
++      gk.fill();
++      u += w;
++    });
++  });
++
++  // ---- mouse + pad under the main hand
++  const mArm = arms[mouseSide];
++  const mouseAt: Vec = [mArm.shoulder[0] + mArm.out * sw * 0.18, kbTop + rowH * 2.6];
++  const mw = sw * 0.2;
++  const mh = rowH * 2.3;
++  const padW = sw * 0.62;
++  const padH = rowH * 4.4;
++  const mouseBounds: Rect = { x: mouseAt[0] - padW / 2 - 4, y: mouseAt[1] - padH / 2 - 4, w: padW + 8, h: padH + 12 };
++  const [cm, gm] = canvas(mouseBounds.w * SC, mouseBounds.h * SC);
++  gm.scale(SC, SC);
++  gm.translate(-mouseBounds.x, -mouseBounds.y);
++  gm.fillStyle = '#4b5a78';
++  gm.strokeStyle = '#2a3245';
++  gm.lineWidth = outW;
++  gm.beginPath();
++  gm.moveTo(mouseAt[0] - padW * 0.44, mouseAt[1] - padH / 2);
++  gm.lineTo(mouseAt[0] + padW * 0.44, mouseAt[1] - padH / 2);
++  gm.lineTo(mouseAt[0] + padW / 2, mouseAt[1] + padH / 2);
++  gm.lineTo(mouseAt[0] - padW / 2, mouseAt[1] + padH / 2);
++  gm.closePath();
++  gm.fill();
++  gm.stroke();
++  // the mouse itself is a separate layer so it can slide; draw it into the glow-sized sprite below
++  const [cmo, gmo] = canvas((mw + 8) * SC, (mh + 10) * SC);
++  gmo.scale(SC, SC);
++  gmo.translate(4, 4);
++  gmo.fillStyle = 'rgba(20,20,30,0.25)';
++  gmo.beginPath();
++  gmo.ellipse(mw / 2, mh / 2 + 3, mw / 2, mh / 2, 0, 0, Math.PI * 2);
++  gmo.fill();
++  const body = gmo.createLinearGradient(0, 0, 0, mh);
++  body.addColorStop(0, '#f4f5fa');
++  body.addColorStop(1, '#c9ccd8');
++  gmo.fillStyle = body;
++  gmo.strokeStyle = '#4d5060';
++  gmo.lineWidth = outW;
++  gmo.beginPath();
++  gmo.ellipse(mw / 2, mh / 2, mw / 2, mh / 2, 0, 0, Math.PI * 2);
++  gmo.fill();
++  gmo.stroke();
++  gmo.beginPath();
++  gmo.moveTo(mw / 2, mh * 0.55);
++  gmo.lineTo(mw / 2, mh);
++  gmo.stroke();
++  gmo.fillStyle = '#8890a8';
++  roundRect(gmo, mw / 2 - mw * 0.07, mh * 0.62, mw * 0.14, mh * 0.18, 2);
++  gmo.fill();
++  const mouseSprite: Rect = { x: mouseAt[0] - (mw + 8) / 2, y: mouseAt[1] - (mh + 10) / 2, w: mw + 8, h: mh + 10 };
++
++  // ---- one key light (moved onto each held key)
++  const gwid = unitFront * 1.25;
++  const ghei = rowH * 1.1;
++  const [cg, gg] = canvas(gwid * 2 * SC, ghei * 2 * SC);
++  gg.scale(SC, SC);
++  const rg = gg.createRadialGradient(gwid, ghei, 1, gwid, ghei, gwid);
++  rg.addColorStop(0, 'rgba(120,230,255,0.95)');
++  rg.addColorStop(0.45, 'rgba(90,200,255,0.55)');
++  rg.addColorStop(1, 'rgba(90,200,255,0)');
++  gg.fillStyle = rg;
++  gg.fillRect(0, 0, gwid * 2, ghei * 2);
++  const glowBounds: Rect = { x: -gwid, y: -ghei, w: gwid * 2, h: ghei * 2 };
++
++  // the pad is stamped onto the desk texture so it needs no part of its own
++  gd.drawImage(cm, mouseBounds.x, mouseBounds.y, mouseBounds.w, mouseBounds.h);
++  const home = key(3.3, 2);
++  return {
++    deskSrc: await blobUrl(cd),
++    kbSrc: await blobUrl(ck),
++    mouseSrc: await blobUrl(cmo),
++    glowSrc: await blobUrl(cg),
++    deskBounds,
++    kbBounds,
++    mouseBounds: mouseSprite,
++    glowBounds,
++    key,
++    mouseAt,
++    kbHome: [home[0], home[1] + rowH * 0.2],
++    mouseGrip: [mouseAt[0], mouseAt[1] - mh * 0.08],
++    kbSide,
++    viewBottom: Math.min(H, frontY + edge + armLen * 0.1),
++  };
++}
++
++function partMeta(id: string, src: string, z: number, b: Rect, pivot: Vec, base?: Live2DPartMeta): Live2DPartMeta {
++  return {
++    id,
++    name: id,
++    nameZh: id,
++    group: 'body',
++    src,
++    zIndex: z,
++    pivot: [pivot[0], pivot[1]],
++    bounds: { x: b.x, y: b.y, w: b.w, h: b.h },
++    meshCols: base ? Math.max(6, base.meshCols) : 2,
++    meshRows: base ? Math.max(10, base.meshRows) : 2,
++    visible: false,
++    opacity: 1,
++  };
++}
++
++interface ArmPose {
++  /** Upper arm rotation (rad) away from the body. */
++  upper: number;
++  /** Fingertip target, or null to use `bend`. */
++  target: Vec | null;
++  /** Elbow bend (rad) when there is no target: + folds the forearm toward the body, - lifts it outward. */
++  bend: number;
++  /** Foreshortening of the forearm along its length (1 = none). */
++  squash: number;
+ }
+ 
+ export class McPose {
+   private state: McPoseState = {};
++  private arms: Record<Side, ArmRig> | null = null;
++  private scene: Scene | null = null;
++  private sceneKey = '';
++  private time = 0;
++  private live: Record<Side, Vec | null> = { R: null, L: null };
++  private mouseOff: Vec = [0, 0];
++  private lastGlow = '';
++  private pressAmt = 0;
+ 
+   set(next: McPoseState): void {
+     this.state = { ...next };
+   }
+ 
+   available(): string[] {
+-    return ['stand'];
++    return [...POSES];
++  }
++
++  private id(): string {
++    const id = this.state.id ?? 'stand';
++    return (POSES as readonly string[]).includes(id) ? id : 'stand';
++  }
++
++  private mouseSide(): Side {
++    // the player's right hand is drawn on the left of the screen (we face the character)
++    return this.state.mainHand === 'left' ? 'L' : 'R';
+   }
+ 
++  /** Changes here reload the rig. */
+   structureKey(): string {
+-    return this.state.id ?? 'stand';
++    const id = this.id();
++    if (id === 'stand') return 'stand';
++    return id === 'desk' ? `desk-${this.mouseSide()}` : 'arms';
+   }
+ 
+-  augment(rig: ParsedRigManifest, _assetBase: string): ParsedRigManifest {
+-    return rig;
++  async augment(rig: ParsedRigManifest): Promise<ParsedRigManifest> {
++    this.live = { R: null, L: null };
++    this.lastGlow = '';
++    if (this.id() === 'stand') return rig;
++    const armR = rig.parts.find((p) => p.id === 'arm_R');
++    const armL = rig.parts.find((p) => p.id === 'arm_L');
++    if (!armR || !armL) return rig; // a pack without the two arm pictures keeps its own pose
++    try {
++      const key = `${rig.contentHash}`;
++      if (!this.arms || this.sceneKey.split('|')[0] !== key) {
++        this.arms = { R: await buildArm(armR, 'R'), L: await buildArm(armL, 'L') };
++        this.scene = null;
++      }
++      const sk = `${key}|${this.mouseSide()}`;
++      if (this.id() === 'desk' && (!this.scene || this.sceneKey !== sk)) {
++        this.scene = await buildScene(rig, this.arms, this.mouseSide());
++      }
++      this.sceneKey = sk;
++    } catch (err) {
++      console.warn('[mc] pose parts', err);
++      return rig;
++    }
++    const arms = this.arms;
++    let topZ = 0;
++    for (const p of rig.parts) topZ = Math.max(topZ, p.zIndex);
++    const extra: Live2DPartMeta[] = [];
++    for (const side of ['R', 'L'] as Side[]) {
++      const a = arms[side];
++      extra.push(partMeta(`arm_${side}_upper`, a.upperSrc, a.meta.zIndex, a.meta.bounds, a.shoulder, a.meta));
++      extra.push(partMeta(`arm_${side}_fore`, a.foreSrc, topZ + 10, a.meta.bounds, a.shoulder, a.meta));
++    }
++    if (this.id() === 'desk' && this.scene) {
++      const s = this.scene;
++      extra.push(partMeta('scene_desk', s.deskSrc, topZ + 2, s.deskBounds, [0, 0]));
++      extra.push(partMeta('scene_kb', s.kbSrc, topZ + 3, s.kbBounds, [0, 0]));
++      for (let i = 0; i < GLOWS; i++) extra.push(partMeta(`scene_glow${i}`, s.glowSrc, topZ + 4, s.glowBounds, [0, 0]));
++      extra.push(partMeta('scene_mouse', s.mouseSrc, topZ + 5, s.mouseBounds, [0, 0]));
++    }
++    return {
++      ...rig,
++      parts: [...rig.parts, ...extra],
++      contentHash: `${rig.contentHash}+pose:${this.structureKey()}`,
++    };
+   }
+ 
++  /**
++   * The part of the rig canvas to show, or null for all of it. Behind the desk only the top of the
++   * desk is worth the space, so the frame gets shorter instead of showing the desk's front panel.
++   */
++  view(rig: ParsedRigManifest): { x: number; y: number; w: number; h: number } | null {
++    if (this.id() !== 'desk' || !this.scene) return null;
++    let top = rig.canvasHeight;
++    for (const p of rig.parts) if (p.visible && !p.id.startsWith('scene_')) top = Math.min(top, p.bounds.y);
++    top = Math.max(0, top - rig.canvasHeight * 0.03);
++    return { x: 0, y: top, w: rig.canvasWidth, h: Math.max(1, this.scene.viewBottom - top) };
++  }
++
++  /** Visibility for the swapped arms and the scenery. */
+   partStates(_rig: ParsedRigManifest): Record<string, { visible: boolean; opacity: number }> {
+-    return {};
++    const id = this.id();
++    if (id === 'stand' || !this.arms) return {};
++    const on = { visible: true, opacity: 1 };
++    const off = { visible: false, opacity: 1 };
++    const out: Record<string, { visible: boolean; opacity: number }> = {
++      arm_R: off,
++      arm_L: off,
++      arm_R_upper: on,
++      arm_R_fore: on,
++      arm_L_upper: on,
++      arm_L_fore: on,
++    };
++    if (id === 'desk') {
++      out.scene_desk = on;
++      out.scene_kb = on;
++      out.scene_mouse = on;
++    }
++    return out;
+   }
+ 
+-  apply(_renderer: Live2DWebGLRenderer, _rig: ParsedRigManifest, _params: ParamValues, _dt: number): void {}
++  private armPoses(rig: ParsedRigManifest, dt: number): Record<Side, ArmPose> {
++    const t = this.time;
++    const id = this.id();
++    const rest: ArmPose = { upper: 0, target: null, bend: 0, squash: 1 };
++    const R = { ...rest };
++    const L = { ...rest };
++    switch (id) {
++      case 'desk': {
++        const s = this.scene;
++        if (!s) break;
++        const keys = new Set((this.state.keys ?? []).map((k) => k.toLowerCase()));
++        const kbSide = s.kbSide;
++        const mSide: Side = kbSide === 'R' ? 'L' : 'R';
++        // keyboard hand: pulled toward the held keys
++        let kt: Vec = [s.kbHome[0], s.kbHome[1]];
++        const held = [...keys].filter((k) => KEY_AT[k]);
++        if (held.length) {
++          let x = 0;
++          let y = 0;
++          for (const k of held) {
++            const p = s.key(...KEY_AT[k]);
++            x += p[0];
++            y += p[1];
++          }
++          x /= held.length;
++          y /= held.length;
++          kt = [lerp(kt[0], x, 0.55), lerp(kt[1], y, 0.55)];
++        }
++        const typing = held.length > 0 ? 1 : 0;
++        this.pressAmt = lerp(this.pressAmt, typing, 1 - Math.exp(-dt * 20));
++        kt = [kt[0], kt[1] + this.pressAmt * 2.5 + Math.sin(t * 1.3) * 0.8];
++        // mouse hand: rides the mouse, which slides with the view
++        const m = this.state.mouse ?? [0, 0];
++        const want: Vec = [clamp(m[0], -1, 1) * 20, clamp(m[1], -1, 1) * 7];
++        const k = 1 - Math.exp(-dt * 12);
++        this.mouseOff = [lerp(this.mouseOff[0], want[0], k), lerp(this.mouseOff[1], want[1], k)];
++        const click = keys.has('attack') || keys.has('use') ? 1.5 : 0;
++        const mt: Vec = [s.mouseGrip[0] + this.mouseOff[0], s.mouseGrip[1] + this.mouseOff[1] + click];
++        const kp = kbSide === 'R' ? R : L;
++        const mp = mSide === 'R' ? R : L;
++        kp.upper = 0.06;
++        kp.target = kt;
++        mp.upper = 0.1;
++        mp.target = mt;
++        break;
++      }
++      case 'wave': {
++        R.upper = 1.15;
++        R.bend = -1.75 + Math.sin(t * 7) * 0.35;
++        L.upper = -0.04;
++        break;
++      }
++      case 'cheer': {
++        const bob = Math.sin(t * 5) * 0.08;
++        R.upper = 2.3 + bob;
++        L.upper = 2.3 - bob;
++        R.bend = 0.25;
++        L.bend = 0.25;
++        break;
++      }
++      case 'think': {
++        const mouth = rig.mouthCenter;
++        R.upper = -0.05;
++        R.target = [mouth[0] - 6, mouth[1] + (rig.canvasHeight * 0.035)];
++        R.squash = 0.9;
++        L.upper = 0.08;
++        L.bend = 1.35;
++        break;
++      }
++      case 'hips': {
++        R.upper = 0.55;
++        L.upper = 0.55;
++        R.bend = 1.75;
++        L.bend = 1.75;
++        break;
++      }
++      case 'custom': {
++        const c = this.state.custom ?? {};
++        const d = Math.PI / 180;
++        R.upper = (c.rUpper ?? 0) * d;
++        R.bend = (c.rBend ?? 0) * d;
++        L.upper = (c.lUpper ?? 0) * d;
++        L.bend = (c.lBend ?? 0) * d;
++        break;
++      }
++    }
++    return { R, L };
++  }
++
++  apply(renderer: Live2DWebGLRenderer, rig: ParsedRigManifest, _params: ParamValues, dt: number): void {
++    this.time += dt;
++    const arms = this.arms;
++    if (this.id() === 'stand' || !arms) return;
++    const poses = this.armPoses(rig, dt);
++    for (const side of ['R', 'L'] as Side[]) {
++      const a = arms[side];
++      const p = poses[side];
++      // upper arm: about the shoulder, "away from the body" is toward a.out on screen
++      const upperRot = -a.out * p.upper;
++      const mu = rotAbout(a.shoulder, upperRot);
++      const elbow = apply(mu, a.elbow);
++      const rest: Vec = [a.tip[0] - a.elbow[0], a.tip[1] - a.elbow[1]];
++      const restLen = Math.hypot(rest[0], rest[1]) || 1;
++      const restDir: Vec = [rest[0] / restLen, rest[1] / restLen];
++      let want: Vec;
++      if (p.target) {
++        want = [p.target[0] - elbow[0], p.target[1] - elbow[1]];
++      } else {
++        // bend toward the body (and upward as it grows) from the upper arm's direction
++        const ang = upperRot + a.out * p.bend;
++        const d = apply(rotate(ang), restDir);
++        want = [d[0] * restLen * p.squash, d[1] * restLen * p.squash];
++      }
++      // smooth the fingertip so key changes read as quick moves, not jumps
++      const prev = this.live[side];
++      const cur: Vec = prev
++        ? [lerp(prev[0], want[0], 1 - Math.exp(-dt * 16)), lerp(prev[1], want[1], 1 - Math.exp(-dt * 16))]
++        : want;
++      this.live[side] = cur;
++      const len = Math.hypot(cur[0], cur[1]) || 1;
++      const squash = clamp(len / restLen, 0.42, 1.12);
++      const theta = Math.atan2(cur[1], cur[0]) - Math.atan2(rest[1], rest[0]);
++      // forearm: squash along its length about the elbow, turn, then hang it on the live elbow
++      const mf = mul(
++        translate(elbow[0], elbow[1]),
++        mul(rotate(theta), mul(axisScale(restDir, squash, lerp(1, 1.06, 1 - squash)), translate(-a.elbow[0], -a.elbow[1])))
++      );
++      renderer.setPartPose(`arm_${side}_upper`, mu);
++      renderer.setPartPose(`arm_${side}_fore`, mf);
++    }
++    const s = this.scene;
++    if (this.id() === 'desk' && s) {
++      renderer.setPartPose('scene_mouse', translate(this.mouseOff[0], this.mouseOff[1]));
++      const held = (this.state.keys ?? []).map((k) => k.toLowerCase()).filter((k) => KEY_AT[k]).slice(0, GLOWS);
++      const sig = held.join(',');
++      if (sig !== this.lastGlow) {
++        this.lastGlow = sig;
++        const states: Record<string, { visible: boolean; opacity: number }> = {};
++        for (let i = 0; i < GLOWS; i++) {
++          const k = held[i];
++          states[`scene_glow${i}`] = { visible: Boolean(k), opacity: 0.9 };
++          if (k) {
++            const p = s.key(...KEY_AT[k]);
++            renderer.setPartPose(`scene_glow${i}`, translate(p[0], p[1]));
++          }
++        }
++        renderer.updatePartState(states);
++      }
++    }
++  }
+ }
+-- 
+2.43.0
+

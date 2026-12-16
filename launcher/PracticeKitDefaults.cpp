@@ -261,6 +261,20 @@ void applyToInstance(MinecraftInstance* instance)
             if (added > 0)
                 qInfo() << "PracticeKit: added" << added << "Live2D character files";
         }
+        // the LangCore Live2D Studio page the HUD renders with (unpacked by the mod); replaced when the bundled one changed
+        const QString studio = FS::PathCombine(dir, "live2d-studio.zip");
+        if (!installedOf("live2dhud").isEmpty() && QFileInfo::exists(studio)) {
+            const QString dst = FS::PathCombine(instance->gameRoot(), "live2d", "studio.zip");
+            const QFileInfo have(dst);
+            if (!have.exists() || have.size() != QFileInfo(studio).size()) {
+                FS::ensureFilePathExists(dst);
+                QFile::remove(dst);
+                if (QFile::copy(studio, dst))
+                    qInfo() << "PracticeKit: installed the Live2D studio page";
+                else
+                    qWarning() << "PracticeKit: could not copy" << studio;
+            }
+        }
     }
 
     // Resource packs exist since 1.6.1 (2013-06-25 snapshots). Older versions use texture packs: leave them alone.

@@ -60,6 +60,64 @@ final class LinearTexture {
 		//#endif
 	}
 
+	// ------------------------------------------------------------------ a texture whose pixels change every frame
+
+	/** The streamed frame's pixel store per id (render thread only). */
+	private static final java.util.Map<Identifier, NativeImage> STREAMS = new java.util.HashMap<>();
+
+	/** Makes a w x h texture for frames that will be written with {@link #writeStream} (render thread). */
+	static void registerStream(Identifier id, int w, int h) {
+		NativeImage n = new NativeImage(w, h, true);
+		//#if MC >= 26.4
+		//$$ var device = RenderSystem.getDevice();
+		//$$ var tex = device.createTexture("live2dhud stream", com.mojang.renderpearl.api.textures.GpuTexture.USAGE_TEXTURE_BINDING
+		//$$ 	| com.mojang.renderpearl.api.textures.GpuTexture.USAGE_COPY_DST, com.mojang.renderpearl.api.GpuFormat.RGBA8_UNORM, w, h, 1, 1);
+		//$$ var view = device.createTextureView(tex);
+		//$$ var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+		//$$ OWNED.put(id, new Owned(tex, view));
+		//$$ net.minecraft.client.renderer.texture.TextureHandle handle = new net.minecraft.client.renderer.texture.TextureHandle() {
+		//$$ 	@Override
+		//$$ 	public com.mojang.renderpearl.api.textures.GpuTextureView textureView() {
+		//$$ 		return view;
+		//$$ 	}
+		//$$
+		//$$ 	@Override
+		//$$ 	public com.mojang.renderpearl.api.textures.GpuSampler sampler() {
+		//$$ 		return sampler;
+		//$$ 	}
+		//$$ };
+		//$$ Minecraft.getInstance().getTextureManager().registerProvider(id, new net.minecraft.client.renderer.texture.ExternalTextureProvider(handle, (i, p) -> {
+		//$$ }));
+		//$$ STREAMS.put(id, n);
+		//#else
+		Dynamic d = new Dynamic(n);
+		Minecraft.getInstance().getTextureManager().register(id, d);
+		STREAMS.put(id, d.getPixels());
+		//#endif
+	}
+
+	/** Writes one frame (RGBA bytes, straight alpha, rows top-down; see {@link Studio#straighten}) and uploads it (render thread). */
+	static void writeStream(Identifier id, byte[] rgba, int w, int h) {
+		NativeImage n = STREAMS.get(id);
+		if (n == null || n.getWidth() != w || n.getHeight() != h || rgba.length != w * h * 4) return;
+		org.lwjgl.system.MemoryUtil.memByteBuffer(n.getPointer(), rgba.length).put(0, rgba);
+		//#if MC >= 26.4
+		//$$ Owned o = OWNED.get(id);
+		//$$ if (o != null) n.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), o.tex);
+		//#else
+		if (Minecraft.getInstance().getTextureManager().getTexture(id) instanceof Dynamic d) d.upload();
+		//#endif
+	}
+
+	/** Frees a stream texture (render thread, once nothing queued still draws it). */
+	static void releaseStream(Identifier id) {
+		NativeImage n = STREAMS.remove(id);
+		release(id);
+		//#if MC >= 26.4
+		//$$ if (n != null) n.close();
+		//#endif
+	}
+
 	//#if MC >= 26.4
 	//$$ private record Owned(com.mojang.renderpearl.api.textures.GpuTexture tex, com.mojang.renderpearl.api.textures.GpuTextureView view) {
 	//$$ }
