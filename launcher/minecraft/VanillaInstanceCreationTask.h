@@ -22,4 +22,8 @@ class VanillaCreationTask final : public InstanceTask {
     bool m_usingLoader = false;
     QString m_loader;
     BaseVersion::Ptr m_loaderVersion;
+
+    // PracticeKit Client: Fabric and the default mods for versions the built-in mods support
+    bool m_practiceKit = false;
+    Task::Ptr m_defaultMods;
 };

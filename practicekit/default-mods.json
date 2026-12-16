@@ -1,0 +1,100 @@
+{
+ "comment": "Third-party mods every new Fabric instance gets (the 26.3 instance's mods). Each is looked up on Modrinth for the new instance's Minecraft version; mods without a build for that version are skipped.",
+ "mods": [
+  {
+   "file": "fabric-api-0.169.0+26.3.jar",
+   "project": "P7dR8mSH",
+   "sha1": "c44058a55280aea963774abe2861bdb21a22620f"
+  },
+  {
+   "file": "sodium-fabric-0.9.4+mc26.3.jar",
+   "project": "AANobbMI",
+   "sha1": "861d8a780378d6b4ee7aa0ec4b15a41ae8ef9d72"
+  },
+  {
+   "file": "sodium-extra-fabric-0.9.7+mc26.3.jar",
+   "project": "PtjYWJkn",
+   "sha1": "222c261b80f40b0cd7ebbcda2077fd3ccc87169e"
+  },
+  {
+   "file": "lithium-fabric-0.26.6+mc26.3.jar",
+   "project": "gvQqBUqZ",
+   "sha1": "c76412bbfb645652ca53e5d44c9419b431f18cd0"
+  },
+  {
+   "file": "entityculling-fabric-1.12.3-mc26.3.jar",
+   "project": "NNAgCjsB",
+   "sha1": "c16a0d4d72857fe7a19dafc9aea51421d0ebe06d"
+  },
+  {
+   "file": "modmenu-21.0.3.jar",
+   "project": "mOgUt4GM",
+   "sha1": "fbab367242194b331a0b143e668a4bd6a0e30278"
+  },
+  {
+   "file": "cloth-config-fabric-26.3.161.jar",
+   "project": "9s6osm5g",
+   "sha1": "60a093c15cd1a4c9791648445f06cf1af5c6b35a"
+  },
+  {
+   "file": "Gamma-Utils-Fabric-3.2.3+mc26.4.jar",
+   "project": "wdLuzzEP",
+   "sha1": "991f7d960fad6987e146c95f53dcfaeaa9a9f397"
+  },
+  {
+   "file": "BetterCommandBlockUI-0.5.4a-26.3.jar",
+   "project": "8iQcgjQ2",
+   "sha1": "d573f6182fc5336dc86a81f7e1ac47679b5906e0"
+  },
+  {
+   "file": "Flashback-0.50.0-for-MC26.3.jar",
+   "project": "4das1Fjq",
+   "sha1": "1ecb0a5a5b23bddb74301d181b8a20972af07b2b"
+  },
+  {
+   "file": "fabric-carpet-26.3+v260915.jar",
+   "project": "TQTTVgYE",
+   "sha1": "564c46b80e3a98430f0265b0485833f335d94a8d"
+  },
+  {
+   "file": "placeholder-api-3.2.0+26.3.jar",
+   "project": "eXts2L7r",
+   "sha1": "4c455faa6333dbaef72cedbb91fe4a2a03176741"
+  },
+  {
+   "file": "worldedit-mod-7.4.6.jar",
+   "project": "1u6JkXh5",
+   "sha1": "8f7962199ec8b3fef214b7f81c07fcf2d1eac28f"
+  },
+  {
+   "file": "BadOptimizations-3.0.2-26.1-4.jar",
+   "project": "g96Z4WVZ",
+   "sha1": "074b20e416206e11713fd98ede0e770bf3530146"
+  },
+  {
+   "file": "ImmediatelyFast-Fabric-1.17.1+26.3.jar",
+   "project": "5ZwdcRci",
+   "sha1": "f565bbeb201f2305e81761429d3f1f47e1c3a321"
+  },
+  {
+   "file": "citresewn-continuation-1.2.2-fork.14+26.3.jar",
+   "project": "8auYYPlH",
+   "sha1": "2975ec1f54de438b474b658afb295e9d5e9e7700"
+  },
+  {
+   "file": "dynamic-fps-3.11.11+minecraft-26.3.0-fabric.jar",
+   "project": "LQ3K71Q1",
+   "sha1": "dd0536ac827ea64e78748551a753f20a390d214c"
+  },
+  {
+   "file": "ferritecore-9.0.0-fabric.jar",
+   "project": "uXXizFIs",
+   "sha1": "eac76ff0f3753422c61b2c44487d0d195d88d4bc"
+  },
+  {
+   "file": "krypton-0.3.2.jar",
+   "project": "fQEb0iXm",
+   "sha1": "21b21cb88e412f0bce73b6609de6dd6aca958d7d"
+  }
+ ]
+}

@@ -9,10 +9,17 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QStringList>
 #include <QTimeZone>
 
+#include "Application.h"
+#include "BuildConfig.h"
 #include "FileSystem.h"
+#include "net/ApiRequest.h"
+#include "net/NetJob.h"
 #include "minecraft/Component.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
@@ -57,6 +64,102 @@ QString bundledModJar(const QString& mcVersion, const QString& prefix)
             matches << name;
     }
     return matches.size() == 1 ? bundledMods.filePath(matches.first()) : QString();
+}
+
+bool supportsVersion(const QString& mcVersion)
+{
+    return !bundledModJar(mcVersion, "practicekit").isEmpty();
+}
+
+namespace {
+class DefaultModsTask : public Task {
+   public:
+    DefaultModsTask(QString mcVersion, QString modsDir) : m_mc(std::move(mcVersion)), m_mods(std::move(modsDir)) {}
+
+   protected:
+    void executeTask() override
+    {
+        setStatus(QObject::tr("Installing the default mods"));
+        FS::ensureFolderPathExists(m_mods);
+        for (const QString& prefix : { QStringLiteral("practicekit"), QStringLiteral("screenrecorder"), QStringLiteral("pluginsp"),
+                                       QStringLiteral("live2dhud") }) {
+            const QString src = bundledModJar(m_mc, prefix);
+            if (!src.isEmpty() && !QFile::copy(src, FS::PathCombine(m_mods, QFileInfo(src).fileName())))
+                qWarning() << "PracticeKit: could not copy" << src;
+        }
+
+        QStringList hashes;
+        QFile list(FS::PathCombine(bundleDir(), "default-mods.json"));
+        if (list.open(QIODevice::ReadOnly)) {
+            for (const auto& m : QJsonDocument::fromJson(list.readAll()).object().value("mods").toArray())
+                hashes << m.toObject().value("sha1").toString();
+        }
+        if (hashes.isEmpty()) {
+            emitSucceeded();
+            return;
+        }
+        // Modrinth's "latest version of each of these files" for this Minecraft version and Fabric
+        QJsonObject body;
+        body["hashes"] = QJsonArray::fromStringList(hashes);
+        body["algorithm"] = "sha1";
+        body["loaders"] = QJsonArray{ "fabric" };
+        body["game_versions"] = QJsonArray{ m_mc };
+        m_job = makeShared<NetJob>("PracticeKit default mods", APPLICATION->network());
+        auto [request, response] = Net::ApiRequest::makeByteArray(QUrl(BuildConfig.MODRINTH_PROD_URL + "/version_files/update"),
+                                                                  QJsonDocument(body).toJson(QJsonDocument::Compact));
+        m_job->addNetAction(request);
+        connect(m_job.get(), &Task::finished, this, [this, response] {
+            if (!m_job->wasSuccessful()) {
+                qWarning() << "PracticeKit: Modrinth lookup failed:" << m_job->failReason();
+                emitSucceeded();
+                return;
+            }
+            download(QJsonDocument::fromJson(*response).object());
+        });
+        m_job->start();
+    }
+
+   private:
+    void download(const QJsonObject& versions)
+    {
+        m_files = makeShared<NetJob>("PracticeKit default mod files", APPLICATION->network());
+        QStringList names;
+        for (const auto& v : versions) {
+            const QJsonArray files = v.toObject().value("files").toArray();
+            QJsonObject file = files.isEmpty() ? QJsonObject() : files.first().toObject();
+            for (const auto& f : files)
+                if (f.toObject().value("primary").toBool())
+                    file = f.toObject();
+            const QString name = QFileInfo(file.value("filename").toString()).fileName();  // no paths from the network
+            const QString url = file.value("url").toString();
+            if (name.isEmpty() || !name.endsWith(".jar") || url.isEmpty() || names.contains(name))
+                continue;
+            names << name;
+            m_files->addNetAction(Net::ApiRequest::makeFile(QUrl(url), FS::PathCombine(m_mods, name)));
+        }
+        qInfo() << "PracticeKit: default mods for" << m_mc << names;
+        if (names.isEmpty()) {
+            emitSucceeded();
+            return;
+        }
+        setStatus(QObject::tr("Downloading %1 default mods").arg(names.size()));
+        propagateFromOther(m_files.get());
+        connect(m_files.get(), &Task::finished, this, [this] {
+            if (!m_files->wasSuccessful())
+                qWarning() << "PracticeKit: some default mods could not be downloaded:" << m_files->failReason();
+            emitSucceeded();
+        });
+        m_files->start();
+    }
+
+    QString m_mc, m_mods;
+    shared_qobject_ptr<NetJob> m_job, m_files;
+};
+}  // namespace
+
+Task::Ptr defaultModsTask(const QString& mcVersion, const QString& modsDir)
+{
+    return makeShared<DefaultModsTask>(mcVersion, modsDir);
 }
 
 QString defaultJvmArgs()
