@@ -61,6 +61,7 @@ def save_rgba(mask, name, src=None, feather=0):
 
 meta = {'size': [W, H], 'eyes': cfg['eyes'], 'deskY': deskY}
 upper_all = np.zeros((H, W), bool)
+ups = []
 hand_all = np.zeros((H, W), bool)
 for side in ('R', 'L'):
     c = cfg[side]
@@ -88,6 +89,11 @@ for side in ('R', 'L'):
         if stats[i, cv2.CC_STAT_AREA] > 400:
             keep |= lab == i
     m = keep
+    # the desk's back edge between the fingers: keep it in the arm piece (it is what shows between them), or the
+    # rows just above the desk would be empty there
+    hb = (np.arange(H)[:, None] >= deskY - 9) & (np.arange(H)[:, None] <= deskY + 2)
+    closed = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 31), np.uint8)) > 0
+    m = m | (closed & hb & ~white)
     # soft edge only where the cut runs through the body (the inner line); hard elsewhere
     inner = poly(c['innerSoft']) if 'innerSoft' in c else np.zeros_like(m)
     a = m.astype(np.uint8) * 255
@@ -113,11 +119,33 @@ for side in ('R', 'L'):
     au = np.where(yy < sp + 8, a, 0).astype(np.uint8)
     al = np.where(yy >= sp, a, 0).astype(np.uint8)
     cv2.imwrite(f'{out}/arm_{side}_up.png', np.dstack([im, au]))
+    ups.append((im, au))
     cv2.imwrite(f'{out}/arm_{side}_lo.png', np.dstack([im, al]))
     ys, xs = np.where(m)
     meta[f'arm_{side}'] = {'bbox': [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]}
     upper_all |= m
     hand_all |= m & (np.arange(H)[:, None] >= deskY - 6)
+
+# torso: the drawn body between the shoulders (under the hood, down to the desk) joined with both upper arms into
+# one picture, so arms and body come from the same drawing (no seam at the shoulders)
+if 'torso' in cfg:
+    t = cfg['torso']
+    # a little past the desk's back edge (the desk covers it): no gap opens there when the body moves
+    tm = poly(t['poly']) & ~white & ~chair_any & (np.arange(H)[:, None] < deskY + 14)
+    if 'under' in t:
+        # the strip just above and under the desk edge across the arms too (hidden by the desk and the hands)
+        tm |= poly(t['under']) & ~white & (np.arange(H)[:, None] >= deskY - 10) & (np.arange(H)[:, None] < deskY + 14)
+    tm = cv2.morphologyEx(tm.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
+    ta = tm.astype(np.uint8) * 255
+    if 'soft' in t:
+        wide = cv2.GaussianBlur(ta, (0, 0), t.get('sigma', 6))
+        ta = np.where(poly(t['soft']), np.minimum(ta, wide), ta)
+    tim = img.copy()
+    for im_s, a_s in ups:
+        sel = a_s > ta
+        tim[sel] = im_s[sel]
+        ta = np.maximum(ta, a_s)
+    cv2.imwrite(f'{out}/torso.png', np.dstack([tim, ta]))
 
 # mouse: the dark blob in the grip box
 mb = poly(cfg['mouseBox'])
@@ -241,18 +269,33 @@ json.dump(meta, open(f'{out}/meta.json', 'w'), indent=1)
 # export: each layer cropped to what it covers
 import os
 os.makedirs(f'{out}/desk', exist_ok=True)
-for name, key in (('arm_R_up.png', 'arm_R_up'), ('arm_R_lo.png', 'arm_R_lo'), ('arm_L_up.png', 'arm_L_up'), ('arm_L_lo.png', 'arm_L_lo'),
-                  ('mouse.png', 'mouse'), ('chair.png', 'chair'), ('desk.png', 'desk')):
+# the torso and the forearms share one box: the engine bends parts by where they sit in their own box, so pieces
+# of one drawing in one box bend alike and stay joined
+shared = None
+if 'torso' in cfg:
+    acc = np.zeros((H, W), bool)
+    for name in ('torso.png', 'arm_R_lo.png', 'arm_L_lo.png'):
+        acc |= cv2.imread(f'{out}/{name}', cv2.IMREAD_UNCHANGED)[:, :, 3] > 0
+    ys, xs = np.where(acc)
+    shared = (max(0, xs.min() - 2), max(0, ys.min() - 2), min(W, xs.max() + 3), min(H, ys.max() + 3))
+    meta['torso'] = True
+layers = [('arm_R_up.png', 'arm_R_up'), ('arm_R_lo.png', 'arm_R_lo'), ('arm_L_up.png', 'arm_L_up'), ('arm_L_lo.png', 'arm_L_lo'),
+          ('mouse.png', 'mouse'), ('chair.png', 'chair'), ('desk.png', 'desk')]
+if shared:
+    layers = [('torso.png', 'torso')] + layers
+for name, key in layers:
     L = cv2.imread(f'{out}/{name}', cv2.IMREAD_UNCHANGED)
     ys, xs = np.where(L[:, :, 3] > 0)
     x0, y0, x1, y1 = max(0, xs.min() - 2), max(0, ys.min() - 2), min(W, xs.max() + 3), min(H, ys.max() + 3)
+    if shared and key in ('torso', 'arm_R_lo', 'arm_L_lo'):
+        x0, y0, x1, y1 = shared
     cv2.imwrite(f'{out}/desk/{name}', L[y0:y1, x0:x1])
     meta[key] = {'bbox': [int(x0), int(y0), int(x1), int(y1)]}
 json.dump(meta, open(f'{out}/desk/meta.json', 'w'), indent=1)
 
 # preview: the layers composed on grey
 prev = np.full((H, W, 3), 128, np.uint8)
-for name in ('chair.png', 'arm_R_up.png', 'arm_L_up.png', 'desk.png', 'mouse.png', 'arm_R_lo.png', 'arm_L_lo.png'):
+for name in (('chair.png', 'torso.png') if 'torso' in cfg else ('chair.png', 'arm_R_up.png', 'arm_L_up.png')) + ('desk.png', 'mouse.png', 'arm_R_lo.png', 'arm_L_lo.png'):
     L = cv2.imread(f'{out}/{name}', cv2.IMREAD_UNCHANGED).astype(np.float32)
     al = L[:, :, 3:4] / 255
     prev = (prev * (1 - al) + L[:, :, :3] * al).astype(np.uint8)

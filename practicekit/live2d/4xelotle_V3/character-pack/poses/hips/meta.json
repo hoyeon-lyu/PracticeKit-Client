@@ -15,65 +15,25 @@
  ],
  "pieces": [
   {
-   "name": "arm_R_up",
+   "name": "upper",
    "bbox": [
     60,
-    264,
-    228,
-    388
-   ],
-   "z": "under",
-   "side": "R",
-   "pivot": [
-    170,
-    300
-   ]
-  },
-  {
-   "name": "arm_R",
-   "bbox": [
-    60,
-    376,
-    190,
-    506
+    262,
+    471,
+    551
    ],
    "z": "body",
-   "side": "R",
+   "side": "",
    "pivot": [
-    170,
-    300
-   ]
-  },
-  {
-   "name": "arm_L_up",
-   "bbox": [
-    313,
-    264,
-    471,
-    388
+    265,
+    420
    ],
-   "z": "under",
-   "side": "L",
-   "pivot": [
-    362,
-    300
-   ]
-  },
-  {
-   "name": "arm_L",
-   "bbox": [
-    345,
-    376,
-    471,
-    505
-   ],
-   "z": "body",
-   "side": "L",
-   "pivot": [
-    362,
-    300
-   ]
+   "part": "body"
   }
  ],
- "keepRigArms": []
+ "keepRigArms": [],
+ "hideRig": [
+  "cord_R",
+  "cord_L"
+ ]
 }

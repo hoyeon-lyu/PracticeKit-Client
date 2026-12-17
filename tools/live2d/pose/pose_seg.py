@@ -47,7 +47,8 @@ def poly(points):
     return m > 0
 
 
-meta = {'size': [W, H], 'eyes': cfg['eyes'], 'pieces': [], 'keepRigArms': cfg.get('keepRigArms', [])}
+alphas = {}
+meta = {'size': [W, H], 'eyes': cfg['eyes'], 'pieces': [], 'keepRigArms': cfg.get('keepRigArms', []), 'hideRig': cfg.get('hideRig', [])}
 for p in cfg['pieces']:
     m = poly(p['poly']) & ~white
     m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
@@ -64,11 +65,26 @@ for p in cfg['pieces']:
     if 'innerSoft' in p:
         soft = cv2.GaussianBlur(a, (0, 0), p.get('soft', 4))
         a = np.where(poly(p['innerSoft']), np.minimum(a, soft), a)
+    alphas[p['name']] = a
+metaPieces = []
+# sameBox: every piece is saved in one shared box - the engine bends a part by where a point sits in the part's own
+# box, so pieces of one drawing that share a box bend alike and never come apart
+shared = None
+if cfg.get('sameBox'):
+    acc = np.zeros((H, W), bool)
+    for a in alphas.values():
+        acc |= a > 0
+    ys, xs = np.where(acc)
+    shared = (max(0, xs.min() - 2), max(0, ys.min() - 2), min(W, xs.max() + 3), min(H, ys.max() + 3))
+for p in cfg['pieces']:
+    a = alphas[p['name']]
     ys, xs = np.where(a > 0)
-    x0, y0, x1, y1 = max(0, xs.min() - 2), max(0, ys.min() - 2), min(W, xs.max() + 3), min(H, ys.max() + 3)
+    x0, y0, x1, y1 = shared or (max(0, xs.min() - 2), max(0, ys.min() - 2), min(W, xs.max() + 3), min(H, ys.max() + 3))
     cv2.imwrite(f"{out}/{p['name']}.png", np.dstack([img, a])[y0:y1, x0:x1])
     entry = {'name': p['name'], 'bbox': [int(x0), int(y0), int(x1), int(y1)], 'z': p.get('z', 'front'),
              'side': p.get('side', p['name'][4] if p['name'].startswith('arm_') else ''), 'pivot': p.get('pivot')}
+    if p.get('part'):
+        entry['part'] = p['part']
     if 'anim' in p:
         entry['anim'] = p['anim']
     meta['pieces'].append(entry)

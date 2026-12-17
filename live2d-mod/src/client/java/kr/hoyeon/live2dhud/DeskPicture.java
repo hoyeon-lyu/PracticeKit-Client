@@ -21,6 +21,8 @@ import java.util.Map;
  */
 final class DeskPicture {
 	final CharacterPack.Layer chair, desk, mouse, upR, upL, loR, loL;
+	/** Newer packs: the drawn body with both upper arms in one picture (drawn instead of upR / upL), or null. */
+	CharacterPack.Layer torso;
 	/** One light per game key, placed on the key its finger presses. */
 	final Map<Keys.Key, CharacterPack.Layer> glows = new EnumMap<>(Keys.Key.class);
 	/** Everything worth showing (canvas units): the rig from the top of its head, down to the desk's front edge. */
@@ -45,6 +47,7 @@ final class DeskPicture {
 
 	List<CharacterPack.Layer> layers() {
 		List<CharacterPack.Layer> out = new ArrayList<>(List.of(chair, desk, mouse, upR, upL, loR, loL));
+		if (torso != null) out.add(torso);
 		out.addAll(glows.values());
 		return out;
 	}
@@ -110,6 +113,16 @@ final class DeskPicture {
 			x1 = Math.max(x1, l.box[0] + l.box[2]);
 		}
 		DeskPicture d = new DeskPicture(out, new float[]{x0, top, x1 - x0, bottom - top}, mouseLeft);
+		if (meta.has("torso") && meta.get("torso").isJsonObject() && Files.isRegularFile(dir.resolve("torso.png"))) {
+			JsonArray bb = meta.getAsJsonObject("torso").getAsJsonArray("bbox");
+			float[] a = map.apply(bb.get(0).getAsFloat(), bb.get(1).getAsFloat());
+			float[] b = map.apply(bb.get(2).getAsFloat(), bb.get(3).getAsFloat());
+			float[] box = {Math.min(a[0], b[0]), a[1], Math.abs(b[0] - a[0]), b[1] - a[1]};
+			Images.Img im = Images.read(dir.resolve("torso.png"));
+			if (mirror) im = flip(im);
+			d.torso = new CharacterPack.Layer("desk_torso", CharacterPack.Role.DESK, (char) 0, 0, box,
+				new float[]{box[0] + box[2] / 2, box[1]}, 0, 1, im, null);
+		}
 
 		// key lights
 		JsonObject fingers = meta.getAsJsonObject("fingers").getAsJsonObject("L");

@@ -15,45 +15,38 @@
  ],
  "pieces": [
   {
-   "name": "arm_R",
+   "name": "upper",
    "bbox": [
     24,
-    36,
-    239,
-    443
-   ],
-   "z": "under",
-   "side": "R",
-   "pivot": [
-    215,
-    470
-   ],
-   "anim": {
-    "type": "bob",
-    "amp": 3,
-    "speed": 5
-   }
-  },
-  {
-   "name": "arm_L",
-   "bbox": [
-    387,
     33,
     593,
-    443
+    618
    ],
-   "z": "under",
-   "side": "L",
+   "z": "body",
+   "side": "",
    "pivot": [
-    405,
-    470
+    310,
+    500
    ],
+   "part": "body",
    "anim": {
-    "type": "bob",
-    "amp": 3,
+    "type": "hands",
+    "points": [
+     [
+      70,
+      75
+     ],
+     [
+      550,
+      75
+     ]
+    ],
+    "r": 80,
+    "amp": 5,
     "speed": 5
    }
   }
  ],
- "keepRigArms": []
+ "keepRigArms": [],
+ "hideRig": []
 }

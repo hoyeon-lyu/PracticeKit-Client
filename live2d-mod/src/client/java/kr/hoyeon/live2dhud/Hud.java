@@ -117,7 +117,17 @@ final class Hud {
 	/** The figure's extent, with the desk when it is shown. */
 	private float[] extent(Config cfg) {
 		if (cfg.keyboard && pack.picture != null) return pack.picture.extent;
-		return cfg.keyboard && pack.desk != null ? pack.desk.extent() : pack.extent;
+		if (cfg.keyboard && pack.desk != null) return pack.desk.extent();
+		PosePicture pp = pack.posePicture;
+		if (pp == null) return pack.extent;
+		// the drawn pose can reach past the standing figure (arms raised)
+		float x0 = pack.extent[0], y0 = pack.extent[1], x1 = x0 + pack.extent[2], y1 = y0 + pack.extent[3];
+		for (CharacterPack.Layer l : pp.layers()) {
+			x0 = Math.min(x0, l.box[0]);
+			y0 = Math.min(y0, l.box[1]);
+			x1 = Math.max(x1, l.box[0] + l.box[2]);
+		}
+		return new float[]{x0, y0, x1 - x0, y1 - y0};
 	}
 
 	boolean loaded() {
@@ -328,11 +338,58 @@ final class Hud {
 
 	/** The character's layers and the desk's. */
 	private static List<CharacterPack.Layer> all(CharacterPack p) {
-		if (p.desk == null && p.picture == null) return p.layers;
+		if (p.desk == null && p.picture == null && p.posePicture == null) return p.layers;
 		List<CharacterPack.Layer> out = new ArrayList<>(p.layers);
 		if (p.desk != null) out.addAll(p.desk.layers());
 		if (p.picture != null) out.addAll(p.picture.layers());
+		if (p.posePicture != null) out.addAll(p.posePicture.layers());
 		return out;
+	}
+
+	private CompletableFuture<PosePicture> loadingPose;
+	private String poseLoading, poseTried;
+	private CharacterPack poseTriedFor;
+
+	/** Loads the pack's drawing of the chosen pose (poses/<id>/) when the pose changes; textures are made again. */
+	private void checkPose(Config cfg) {
+		String want = cfg.pose == null || cfg.pose.equals("stand") || cfg.pose.equals("desk") || cfg.pose.equals("custom") ? null : cfg.pose;
+		if (loadingPose != null) {
+			if (!loadingPose.isDone()) return;
+			PosePicture pp = null;
+			try {
+				pp = loadingPose.join();
+			} catch (Exception ignored) {
+			}
+			loadingPose = null;
+			if (java.util.Objects.equals(poseLoading, want) && poseTriedFor == pack) {
+				pack.posePicture = pp;
+				releaseTextures();
+				making = null;
+			}
+			return;
+		}
+		if (poseTriedFor != pack) {
+			poseTriedFor = pack;
+			poseTried = null;
+		}
+		String have = pack.posePicture == null ? null : pack.posePicture.id;
+		if (java.util.Objects.equals(want, have) || want != null && want.equals(poseTried)) return;
+		poseTried = want;
+		if (want == null) {
+			pack.posePicture = null;
+			releaseTextures();
+			making = null;
+			return;
+		}
+		CharacterPack p = pack;
+		poseLoading = want;
+		loadingPose = CompletableFuture.supplyAsync(() -> {
+			try {
+				return PosePicture.load(p, want);
+			} catch (IOException e) {
+				return null;
+			}
+		}, WORKER);
 	}
 
 	// ------------------------------------------------------------------ LangCore renderer
@@ -511,6 +568,7 @@ final class Hud {
 		}
 		if (pack == null || !cfg.visible) return;
 		if (cfg.keyboard) checkDesk();
+		else checkPose(cfg);
 		boolean cam = cfg.webcam && javaCam;
 		if (cam) Webcam.update(cfg.mirror);
 		float seen = cam ? Webcam.seen : 0;
@@ -558,6 +616,20 @@ final class Hud {
 		}
 		float faceX = camYaw * 32, faceY = camPitch * 60;
 		List<CharacterPack.Layer> layers = pack.layers;
+		PosePicture pp = typing || cfg.keyboard ? null : pack.posePicture;
+		if (pp != null) {
+			// the drawn pose: rig without its arms, the drawing right after the body, its front pieces on top
+			int bodyAt = -1;
+			for (int i = 0; i < layers.size(); i++) if (layers.get(i).role == CharacterPack.Role.BODY) bodyAt = i;
+			for (int i = 0; i < layers.size(); i++) {
+				CharacterPack.Layer l = layers.get(i);
+				if (pp.keeps(l)) drawLayer(g, pose, l, faceX, faceY, false);
+				if (i == bodyAt) for (CharacterPack.Layer pb : pp.body) drawLayer(g, pose, pb, faceX, faceY, false);
+			}
+			for (CharacterPack.Layer f : pp.front) drawLayer(g, pose, f, faceX, faceY, false);
+			pose.popMatrix();
+			return;
+		}
 		for (int i = 0; i < layers.size(); i++) {
 			CharacterPack.Layer l = layers.get(i);
 			if (!(typing && l.role == CharacterPack.Role.ARM)) drawLayer(g, pose, l, faceX, faceY, false);
@@ -608,16 +680,23 @@ final class Hud {
 			CharacterPack.Layer l = layers.get(i);
 			if (l.role != CharacterPack.Role.ARM) drawLayer(g, pose, l, faceX, faceY, false);
 			if (i == armsAfter) {
-				drawPic(g, pose, d.upR, d.mouseArm == d.loR ? picMouseX * 0.3F : 0, 0, 1);
-				drawPic(g, pose, d.upL, d.mouseArm == d.loL ? picMouseX * 0.3F : 0, 0, 1);
+				if (d.torso != null) {
+					// the drawn body with both upper arms: shoulders and arms from one drawing
+					drawPic(g, pose, d.torso, 0, 0, 1);
+				} else {
+					drawPic(g, pose, d.upR, d.mouseArm == d.loR ? picMouseX * 0.3F : 0, 0, 1);
+					drawPic(g, pose, d.upL, d.mouseArm == d.loL ? picMouseX * 0.3F : 0, 0, 1);
+				}
 			}
 		}
 		drawPic(g, pose, d.desk, 0, 0, 1);
-		drawPic(g, pose, d.mouse, picMouseX, picMouseY, 1);
+		// with the joined body the hand and mouse move less, so the elbow stays on the drawn upper arm
+		float follow = d.torso != null ? 0.45F : 1F;
+		drawPic(g, pose, d.mouse, picMouseX * follow, picMouseY * follow, 1);
 		for (var e : d.glows.entrySet()) if (Keys.down(e.getKey())) drawPic(g, pose, e.getValue(), 0, 0, 0.85F);
 		drawPic(g, pose, d.kbArm, 0, picPress * 1.6F, 1);
 		boolean click = Keys.down(Keys.Key.ATTACK) || Keys.down(Keys.Key.USE);
-		drawPic(g, pose, d.mouseArm, picMouseX, picMouseY + (click ? 1.2F : 0), 1);
+		drawPic(g, pose, d.mouseArm, picMouseX * follow, picMouseY * follow + (click ? 1.2F : 0), 1);
 	}
 
 	private void drawPic(GuiGraphicsExtractor g, Matrix3x2fStack pose, CharacterPack.Layer l, float dx, float dy, float alpha) {

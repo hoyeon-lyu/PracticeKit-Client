@@ -15,19 +15,20 @@
  ],
  "pieces": [
   {
-   "name": "arm_R",
+   "name": "upper",
    "bbox": [
-    201,
-    183,
-    333,
-    454
+    202,
+    184,
+    618,
+    634
    ],
-   "z": "under",
-   "side": "R",
+   "z": "body",
+   "side": "",
    "pivot": [
-    300,
-    300
+    400,
+    450
    ],
+   "part": "body",
    "anim": {
     "type": "wave",
     "at": [
@@ -38,7 +39,9 @@
    }
   }
  ],
- "keepRigArms": [
-  "L"
+ "keepRigArms": [],
+ "hideRig": [
+  "cord_R",
+  "cord_L"
  ]
 }

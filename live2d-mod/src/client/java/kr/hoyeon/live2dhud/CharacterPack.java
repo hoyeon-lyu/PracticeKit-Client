@@ -69,6 +69,7 @@ final class CharacterPack {
 	 * drawn larger than the normal images allow.
 	 */
 	Images.Img hd(Layer l) {
+		if (l.file == null) return null;
 		Path f = folder.resolve(l.file.replace("parts/", "parts@2x/"));
 		if (!Files.isRegularFile(f)) return null;
 		try {
@@ -98,6 +99,8 @@ final class CharacterPack {
 	Desk.Built desk;
 	/** The pack's own drawn desk scene (desk/), used instead of the made one when there. */
 	DeskPicture picture;
+	/** The drawn pose (poses/<id>/) shown now, or null (stand, desk, or the pack has none for the pose). */
+	PosePicture posePicture;
 	/** The part of the canvas the character covers (x, y, w, h). */
 	final float[] extent;
 

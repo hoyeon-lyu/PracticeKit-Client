@@ -1,0 +1,248 @@
+From 660412f1dd7df3cdb45b1f632df796b7fbb7c3ef Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 11:16:35 +0900
+Subject: [PATCH 11/11] MC HUD: drawn poses and the desk use one picture of the
+ whole upper body (torso + both arms, bending with the body as body parts), so
+ arms never come apart from the shoulders; hands pump in the cheer pose; the
+ mouse hand bends the forearm instead of turning the arm
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Fe7ewEcSZZ9Ym5FTYtGfFv
+---
+ src/mc/deskArt.ts | 81 +++++++++++++++++++++++++++++++++++++----------
+ src/mc/poseArt.ts | 30 +++++++++++++++---
+ 2 files changed, 90 insertions(+), 21 deletions(-)
+
+diff --git a/src/mc/deskArt.ts b/src/mc/deskArt.ts
+index ab71eae..f8011f0 100644
+--- a/src/mc/deskArt.ts
++++ b/src/mc/deskArt.ts
+@@ -8,6 +8,8 @@
+  * The upper pieces go just above the body (under the hair), so the shoulders join the body; the lower pieces
+  * (with the hands) go above the desk.
+  *   mouse.png   the mouse          desk.png  desk, pad, keyboard          chair.png  chair back
++ *   torso.png   (newer packs) the drawn body with both upper arms in one picture; it replaces the upper pieces and
++ *               shares one box with the forearm pieces, so all three bend with the body alike and never come apart
+  *
+  * The picture is placed on the rig by matching its eyes to the rig's (scale + offset). The body, head and hair
+  * stay the live rig; the arms come from the picture, still follow the body (they are `arm_*` parts), lean toward
+@@ -39,6 +41,7 @@ interface Meta {
+   arm_R_lo: Box;
+   arm_L_up: Box;
+   arm_L_lo: Box;
++  torso?: Box;
+   mouse: Box;
+   desk: Box;
+   chair: Box;
+@@ -69,7 +72,7 @@ const KEY_FINGER: Record<string, [Finger, number, number]> = {
+   '2': ['middle', 2, 0.2],
+   '3': ['index', 2, 0.2],
+ };
+-const LAYERS = ['arm_R_up', 'arm_R_lo', 'arm_L_up', 'arm_L_lo', 'mouse', 'desk', 'chair'] as const;
++const LAYERS = ['arm_R_up', 'arm_R_lo', 'arm_L_up', 'arm_L_lo', 'mouse', 'desk', 'chair', 'torso'] as const;
+ type Layer = (typeof LAYERS)[number];
+ 
+ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+@@ -160,6 +163,7 @@ export class DeskArt {
+     };
+     const srcs = {} as Record<Layer | 'glow', string>;
+     for (const l of LAYERS) {
++      if (l === 'torso' && !meta.torso) continue;
+       const url = new URL(`${l}.png`, base).href;
+       srcs[l] = mirror ? await flipped(url) : url;
+     }
+@@ -170,7 +174,7 @@ export class DeskArt {
+ 
+   /** Rig box of a layer (mirrored boxes swap their x ends). */
+   private box(l: Layer): { x: number; y: number; w: number; h: number } {
+-    const [x0, y0, x1, y1] = this.meta[l].bbox;
++    const [x0, y0, x1, y1] = (this.meta[l] as Box).bbox;
+     const a = this.map([x0, y0]);
+     const b = this.map([x1, y1]);
+     return { x: Math.min(a[0], b[0]), y: a[1], w: Math.abs(b[0] - a[0]), h: b[1] - a[1] };
+@@ -182,6 +186,16 @@ export class DeskArt {
+     return `arm_${pic}_${piece}` as Layer;
+   }
+ 
++  /** Drawn body and arms as body parts (torso.png packs) - they bend exactly like the body, together. */
++  private get joined(): boolean {
++    return Boolean(this.meta.torso);
++  }
++
++  /** Part id of the forearm + hand on a side. */
++  private lo(side: 'R' | 'L'): string {
++    return this.joined ? `body_desk_${side}` : `arm_${side}_desk`;
++  }
++
+   /** The arm's pivot (top middle of the whole arm) and length, rig px. */
+   private armFrame(side: 'R' | 'L'): { pivot: Vec; len: number } {
+     const u = this.box(this.armOn(side, 'up'));
+@@ -218,6 +232,14 @@ export class DeskArt {
+     out.push(meta('scene_mouse', this.srcs.mouse, top + 4, this.box('mouse'), [0, 0], [2, 2]));
+     const body = rig.parts.find((p) => p.id === 'body_inner') ?? rig.parts.find((p) => p.id === 'body');
+     const bodyZ = body ? body.zIndex : top;
++    if (this.joined) {
++      const b = this.box('torso');
++      const c: Vec = [b.x + b.w / 2, b.y + b.h / 2];
++      out.push(meta('body_desk_torso', this.srcs.torso, bodyZ + 0.5, b, c, [28, 34]));
++      for (const side of ['R', 'L'] as const)
++        out.push(meta(this.lo(side), this.srcs[this.armOn(side, 'lo')], top + 6, this.box(this.armOn(side, 'lo')), c, [48, 56]));
++      return out;
++    }
+     for (const side of ['R', 'L'] as const) {
+       const f = this.armFrame(side);
+       out.push(meta(`arm_${side}_deskup`, this.srcs[this.armOn(side, 'up')], bodyZ + 0.5, this.box(this.armOn(side, 'up')), f.pivot, [6, 8]));
+@@ -229,6 +251,19 @@ export class DeskArt {
+   partStates(): Record<string, { visible: boolean; opacity: number }> {
+     const on = { visible: true, opacity: 1 };
+     const off = { visible: false, opacity: 1 };
++    if (this.joined)
++      return {
++        arm_R: off,
++        arm_L: off,
++        cord_R: off,
++        cord_L: off,
++        body_desk_torso: on,
++        body_desk_R: on,
++        body_desk_L: on,
++        scene_desk: on,
++        scene_chair: on,
++        scene_mouse: on,
++      };
+     return {
+       arm_R: off,
+       arm_L: off,
+@@ -303,26 +338,38 @@ export class DeskArt {
+     }
+     const kbSide: 'R' | 'L' = this.mirror ? 'R' : 'L';
+     const mSide: 'R' | 'L' = kbSide === 'R' ? 'L' : 'R';
+-    renderer.setPartWarp(`arm_${kbSide}_desk`, warpsL);
+-    renderer.setPartWarp(`arm_${mSide}_desk`, warpsR);
+-
+     // the mouse (with its hand) slides with the view
+     const m = input.mouse;
+     const mw: Vec = [clamp(m[0], -1, 1) * 9 * s, clamp(m[1], -1, 1) * 4 * s];
+     const km = 1 - Math.exp(-dt * 12);
+     this.mouseOff = [lerp(this.mouseOff[0], mw[0], km), lerp(this.mouseOff[1], mw[1], km)];
+-    const armPose = (side: 'R' | 'L', off: Vec): Mat => {
+-      const { pivot, len } = this.armFrame(side);
+-      // the hand (at the bottom) moves by `off`: turn about the shoulder for x, stretch for y
+-      return turnAbout(pivot, -off[0] / len, 1 + off[1] / len);
+-    };
+-    const setArm = (side: 'R' | 'L', mat: Mat) => {
+-      renderer.setPartPose(`arm_${side}_deskup`, mat);
+-      renderer.setPartPose(`arm_${side}_desk`, mat);
+-    };
+-    setArm(kbSide, armPose(kbSide, [0, 0]));
+-    setArm(mSide, armPose(mSide, this.mouseOff));
+-    renderer.setPartPose('scene_mouse', translate(this.mouseOff[0], this.mouseOff[1]));
++    if (this.joined) {
++      // the hand moves with the mouse and the forearm bends along; nothing moves at the elbow, so the arm stays
++      // joined to the drawn shoulder
++      const g = this.map(this.meta.grip);
++      warpsR.push([g[0], g[1], 150 * s, this.mouseOff[0], this.mouseOff[1]]);
++      renderer.setPartWarp(this.lo(kbSide), warpsL);
++      renderer.setPartWarp(this.lo(mSide), warpsR);
++      renderer.setPartPose('body_desk_torso', [1, 0, 0, 1, 0, 0]);
++      renderer.setPartPose(this.lo('R'), [1, 0, 0, 1, 0, 0]);
++      renderer.setPartPose(this.lo('L'), [1, 0, 0, 1, 0, 0]);
++      renderer.setPartPose('scene_mouse', translate(this.mouseOff[0], this.mouseOff[1]));
++    } else {
++      renderer.setPartWarp(`arm_${kbSide}_desk`, warpsL);
++      renderer.setPartWarp(`arm_${mSide}_desk`, warpsR);
++      const armPose = (side: 'R' | 'L', off: Vec): Mat => {
++        const { pivot, len } = this.armFrame(side);
++        // the hand (at the bottom) moves by `off`: turn about the shoulder for x, stretch for y
++        return turnAbout(pivot, -off[0] / len, 1 + off[1] / len);
++      };
++      const setArm = (side: 'R' | 'L', mat: Mat) => {
++        renderer.setPartPose(`arm_${side}_deskup`, mat);
++        renderer.setPartPose(`arm_${side}_desk`, mat);
++      };
++      setArm(kbSide, armPose(kbSide, [0, 0]));
++      setArm(mSide, armPose(mSide, this.mouseOff));
++      renderer.setPartPose('scene_mouse', translate(this.mouseOff[0], this.mouseOff[1]));
++    }
+ 
+     // lights on the held keys
+     const held = keys.slice(0, GLOWS);
+diff --git a/src/mc/poseArt.ts b/src/mc/poseArt.ts
+index 7588962..fceb257 100644
+--- a/src/mc/poseArt.ts
++++ b/src/mc/poseArt.ts
+@@ -20,14 +20,19 @@ interface Piece {
+   /** front: over everything; body: just over the body; under: just under the body (sleeves that tuck under it). */
+   z: 'front' | 'body' | 'under';
+   side: 'R' | 'L' | '';
++  /** 'body': the whole drawn upper body (torso and both arms in one picture) - moves exactly like the rig's body */
++  part?: 'body';
+   pivot?: Vec | null;
+-  anim?: { type: 'wave' | 'bob'; at?: Vec; r?: number; amp?: number; speed?: number };
++  /** wave: the hand at `at` swings; bob: the piece lifts; hands: the hands at `points` pump up and down */
++  anim?: { type: 'wave' | 'bob' | 'hands'; at?: Vec; points?: Vec[]; r?: number; amp?: number; speed?: number };
+ }
+ 
+ interface Meta {
+   size: [number, number];
+   eyes: [Vec, Vec];
+   keepRigArms?: string[];
++  /** other rig parts the drawing replaces (the hoodie cords drawn in the picture, ...) */
++  hideRig?: string[];
+   pieces: Piece[];
+ }
+ 
+@@ -67,8 +72,12 @@ export class PoseArt {
+     return { x: a[0], y: a[1], w: b[0] - a[0], h: b[1] - a[1] };
+   }
+ 
+-  /** Part ids are arm_<side>_pose<i>, so the engine moves them with the body like arms. */
++  /**
++   * Part ids pick how the engine moves them: body_pose<i> deforms with the body like the rig's own torso (so drawn
++   * arms that are part of the drawn torso never come apart from it), arm_<side>_pose<i> moves like an arm.
++   */
+   private id(p: Piece, i: number): string {
++    if (p.part === 'body') return `body_pose${i}`;
+     return p.side ? `arm_${p.side}_pose${i}` : `scene_pose${i}`;
+   }
+ 
+@@ -89,8 +98,8 @@ export class PoseArt {
+         zIndex: p.z === 'body' ? bodyZ + 0.5 : p.z === 'under' ? bodyZ - 0.5 : top + 6,
+         pivot,
+         bounds: b,
+-        meshCols: p.anim ? 16 : 6,
+-        meshRows: p.anim ? 20 : 8,
++        meshCols: p.part === 'body' ? 28 : p.anim ? 16 : 6,
++        meshRows: p.part === 'body' ? 34 : p.anim ? 20 : 8,
+         visible: false,
+         opacity: 1,
+       };
+@@ -103,6 +112,7 @@ export class PoseArt {
+       arm_R: { visible: keep.has('R'), opacity: 1 },
+       arm_L: { visible: keep.has('L'), opacity: 1 },
+     };
++    for (const id of this.meta.hideRig ?? []) out[id] = { visible: false, opacity: 1 };
+     this.meta.pieces.forEach((p, i) => {
+       out[this.id(p, i)] = { visible: true, opacity: 1 };
+     });
+@@ -129,6 +139,18 @@ export class PoseArt {
+           [at[0], at[1] + r * 0.9, r * 0.9, sw * 0.35, 0],
+         ]);
+         renderer.setPartPose(id, [1, 0, 0, 1, 0, 0]);
++      } else if (a.type === 'hands' && a.points) {
++        // both hands lift and drop a little (cheering), the arms bend along through the wide falloff
++        const r = (a.r ?? 70) * s;
++        const dy = -Math.abs(Math.sin(this.t * (a.speed ?? 5))) * (a.amp ?? 6) * s;
++        renderer.setPartWarp(
++          id,
++          a.points.map((q) => {
++            const m = this.map(q);
++            return [m[0], m[1], r, 0, dy] as [number, number, number, number, number];
++          })
++        );
++        renderer.setPartPose(id, [1, 0, 0, 1, 0, 0]);
+       } else if (a.type === 'bob') {
+         const dy = Math.sin(this.t * (a.speed ?? 5)) * (a.amp ?? 3) * s;
+         renderer.setPartPose(id, [1, 0, 0, 1, 0, -Math.abs(dy)]);
+-- 
+2.43.0
+

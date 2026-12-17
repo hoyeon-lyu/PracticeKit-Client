@@ -18,32 +18,38 @@
    "name": "torso",
    "bbox": [
     141,
-    263,
+    216,
     383,
     510
    ],
    "z": "body",
-   "side": "R",
+   "side": "",
    "pivot": [
     265,
     380
-   ]
+   ],
+   "part": "body"
   },
   {
    "name": "hand",
    "bbox": [
-    192,
+    141,
     216,
-    266,
-    327
+    383,
+    510
    ],
    "z": "front",
-   "side": "R",
+   "side": "",
    "pivot": [
     230,
     300
-   ]
+   ],
+   "part": "body"
   }
  ],
- "keepRigArms": []
+ "keepRigArms": [],
+ "hideRig": [
+  "cord_R",
+  "cord_L"
+ ]
 }
