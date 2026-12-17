@@ -1,7 +1,7 @@
 From 22d1a12b22ba7ecc9a16b3eeaefdd8a0ee08bb5b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 22:42:00 +0900
-Subject: [PATCH 12/12] MC HUD: fill the hairline gaps between parts (gapFill
+Subject: [PATCH 12/13] MC HUD: fill the hairline gaps between parts (gapFill
  pass), draw only the frames that are sent, read frames back without stalling
  (pixel buffer + fence)
 

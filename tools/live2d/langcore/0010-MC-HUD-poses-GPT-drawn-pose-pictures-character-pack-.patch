@@ -1,7 +1,7 @@
 From 8619756ca7d52bf9a0f6992237d83a8b5516908b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 10:12:28 +0900
-Subject: [PATCH 10/12] MC HUD poses: GPT-drawn pose pictures
+Subject: [PATCH 10/13] MC HUD poses: GPT-drawn pose pictures
  (character-pack/poses/<id>/), arms tucked under the body or drawn over it,
  wave/bob animation
 
