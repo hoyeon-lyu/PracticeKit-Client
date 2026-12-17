@@ -1,0 +1,59 @@
+{
+ "size": [
+  700,
+  990
+ ],
+ "eyes": [
+  [
+   317.5,
+   270
+  ],
+  [
+   380,
+   270
+  ]
+ ],
+ "pieces": [
+  {
+   "name": "arm_R",
+   "bbox": [
+    81,
+    34,
+    273,
+    423
+   ],
+   "z": "under",
+   "side": "R",
+   "pivot": [
+    255,
+    400
+   ],
+   "anim": {
+    "type": "bob",
+    "amp": 3,
+    "speed": 5
+   }
+  },
+  {
+   "name": "arm_L",
+   "bbox": [
+    438,
+    23,
+    621,
+    423
+   ],
+   "z": "under",
+   "side": "L",
+   "pivot": [
+    450,
+    400
+   ],
+   "anim": {
+    "type": "bob",
+    "amp": 3,
+    "speed": 5
+   }
+  }
+ ],
+ "keepRigArms": []
+}

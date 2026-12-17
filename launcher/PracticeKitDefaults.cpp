@@ -4,6 +4,7 @@
 #include <QVersionNumber>
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -242,22 +243,78 @@ void applyToInstance(MinecraftInstance* instance)
         const QString characters = FS::PathCombine(dir, "live2d");
         if (hasPracticeKit && !installedOf("live2dhud").isEmpty() && QDir(characters).exists()) {
             const QString target = FS::PathCombine(instance->gameRoot(), "live2d");
-            // copies only files the instance doesn't have (new characters, and new files such as the AI-upscaled
-            // parts@2x of characters it already has); never overwrites what is there
+            // copies files the instance doesn't have (new characters, new poses, parts@2x...). A file it already has is
+            // replaced only when it is still exactly the copy the launcher put there before (its hash is in
+            // .practicekit-bundled.json) and the bundled one has changed since - files the player edited are left alone.
             const QDir from(characters);
-            int added = 0;
+            const QString recordPath = FS::PathCombine(target, ".practicekit-bundled.json");
+            QJsonObject record;
+            {
+                QFile f(recordPath);
+                if (f.open(QIODevice::ReadOnly))
+                    record = QJsonDocument::fromJson(f.readAll()).object();
+            }
+            // every version of each file that earlier PracticeKit builds shipped (instances set up before the record
+            // existed still get the fixed files)
+            QJsonObject history;
+            {
+                QFile f(FS::PathCombine(dir, "live2d-history.json"));
+                if (f.open(QIODevice::ReadOnly))
+                    history = QJsonDocument::fromJson(f.readAll()).object();
+            }
+            auto md5Of = [](const QString& path) -> QString {
+                QFile f(path);
+                if (!f.open(QIODevice::ReadOnly))
+                    return {};
+                QCryptographicHash h(QCryptographicHash::Md5);
+                h.addData(&f);
+                return QString::fromLatin1(h.result().toHex());
+            };
+            int added = 0, updated = 0;
+            bool recordChanged = false;
             QDirIterator it(characters, QDir::Files, QDirIterator::Subdirectories);
             while (it.hasNext()) {
                 const QString src = it.next();
-                const QString dst = FS::PathCombine(target, from.relativeFilePath(src));
-                if (QFileInfo::exists(dst))
+                const QString rel = from.relativeFilePath(src);
+                const QString dst = FS::PathCombine(target, rel);
+                const QString srcHash = md5Of(src);
+                if (QFileInfo::exists(dst)) {
+                    const QString dstHash = md5Of(dst);
+                    if (dstHash == srcHash) {
+                        if (record.value(rel).toString() != srcHash) {
+                            record.insert(rel, srcHash);
+                            recordChanged = true;
+                        }
+                        continue;
+                    }
+                    const bool ours = record.value(rel).toString() == dstHash ||
+                                      history.value(rel).toArray().contains(QJsonValue(dstHash));
+                    if (!ours)
+                        continue;  // not (or no longer) our copy: the player's file
+                    QFile::remove(dst);
+                    if (QFile::copy(src, dst)) {
+                        updated++;
+                        record.insert(rel, srcHash);
+                        recordChanged = true;
+                    } else
+                        qWarning() << "PracticeKit: could not update" << src;
                     continue;
+                }
                 FS::ensureFilePathExists(dst);
-                if (QFile::copy(src, dst))
+                if (QFile::copy(src, dst)) {
                     added++;
-                else
+                    record.insert(rel, srcHash);
+                    recordChanged = true;
+                } else
                     qWarning() << "PracticeKit: could not copy" << src;
             }
+            if (recordChanged) {
+                QFile f(recordPath);
+                if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                    f.write(QJsonDocument(record).toJson(QJsonDocument::Indented));
+            }
+            if (updated > 0)
+                qInfo() << "PracticeKit: updated" << updated << "Live2D character files";
             if (added > 0)
                 qInfo() << "PracticeKit: added" << added << "Live2D character files";
         }

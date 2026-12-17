@@ -1,7 +1,7 @@
 From 80eed5971b2c758ca41029e1662b15d9affe1885 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 08:40:57 +0900
-Subject: [PATCH 8/9] MC HUD desk picture: shoulders join the body (upper arm
+Subject: [PATCH 08/10] MC HUD desk picture: shoulders join the body (upper arm
  pieces under the hair, hands above the desk)
 
 ---

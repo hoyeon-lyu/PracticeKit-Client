@@ -1,9 +1,9 @@
 From adb7d8b0a5e202a82a69641fada1dc8c8467cce7 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 08:13:13 +0900
-Subject: [PATCH 6/9] =?UTF-8?q?MC=20HUD=20desk=20pose:=20seated=20look=20?=
- =?UTF-8?q?=E2=80=94=20desk=20just=20under=20the=20elbows,=20chair=20back?=
- =?UTF-8?q?=20behind=20the=20character?=
+Subject: [PATCH 06/10] =?UTF-8?q?MC=20HUD=20desk=20pose:=20seated=20look?=
+ =?UTF-8?q?=20=E2=80=94=20desk=20just=20under=20the=20elbows,=20chair=20ba?=
+ =?UTF-8?q?ck=20behind=20the=20character?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit

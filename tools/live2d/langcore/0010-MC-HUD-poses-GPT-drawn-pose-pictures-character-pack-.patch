@@ -1,0 +1,242 @@
+From 8619756ca7d52bf9a0f6992237d83a8b5516908b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 10:12:28 +0900
+Subject: [PATCH 10/10] MC HUD poses: GPT-drawn pose pictures
+ (character-pack/poses/<id>/), arms tucked under the body or drawn over it,
+ wave/bob animation
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Fe7ewEcSZZ9Ym5FTYtGfFv
+---
+ src/mc/mcPose.ts  |  32 ++++++++++-
+ src/mc/poseArt.ts | 138 ++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 169 insertions(+), 1 deletion(-)
+ create mode 100644 src/mc/poseArt.ts
+
+diff --git a/src/mc/mcPose.ts b/src/mc/mcPose.ts
+index 6f1d10b..5b022f9 100644
+--- a/src/mc/mcPose.ts
++++ b/src/mc/mcPose.ts
+@@ -16,6 +16,7 @@ import type { ParsedRigManifest } from '../characters/types';
+ import type { Live2DPartMeta, ParamValues } from '../types/live2d';
+ import type { Live2DWebGLRenderer } from '../engine/webglRenderer';
+ import { DeskArt } from './deskArt';
++import { PoseArt } from './poseArt';
+ 
+ export interface McPoseState {
+   /** stand | desk | wave | cheer | think | hips | custom */
+@@ -611,6 +612,9 @@ export class McPose {
+   /** The pack's own desk picture (desk/), when it has one. */
+   private art: DeskArt | null = null;
+   private artKey = '';
++  /** The pack's drawn arms for the current pose (poses/<id>/), when it has them. */
++  private poseArt: PoseArt | null = null;
++  private poseArtKey = '';
+ 
+   set(next: McPoseState): void {
+     this.state = { ...next };
+@@ -634,16 +638,37 @@ export class McPose {
+   structureKey(): string {
+     const id = this.id();
+     if (id === 'stand') return 'stand';
+-    return id === 'desk' ? `desk-${this.mouseSide()}` : 'arms';
++    return id === 'desk' ? `desk-${this.mouseSide()}` : `pose-${id}`;
+   }
+ 
+   async augment(rig: ParsedRigManifest): Promise<ParsedRigManifest> {
+     this.live = { R: null, L: null };
+     this.lastGlow = '';
++    if (this.id() === 'stand' || this.id() === 'desk' || this.id() === 'custom') {
++      this.poseArt = null;
++      this.poseArtKey = '';
++    }
+     if (this.id() === 'stand') return rig;
+     const armR = rig.parts.find((p) => p.id === 'arm_R');
+     const armL = rig.parts.find((p) => p.id === 'arm_L');
+     if (!armR || !armL) return rig; // a pack without the two arm pictures keeps its own pose
++    if (this.id() !== 'desk' && this.id() !== 'custom') {
++      const pk = `${rig.contentHash}|${this.id()}`;
++      if (this.poseArtKey !== pk) {
++        this.poseArtKey = pk;
++        this.poseArt = await PoseArt.load(rig, this.id()).catch(() => null);
++      }
++      if (this.poseArt) {
++        return {
++          ...rig,
++          parts: [...rig.parts, ...this.poseArt.parts(rig)],
++          contentHash: `${rig.contentHash}+pose:${this.structureKey()}+art`,
++        };
++      }
++    } else {
++      this.poseArt = null;
++      this.poseArtKey = '';
++    }
+     if (this.id() === 'desk') {
+       const ak = `${rig.contentHash}|${this.mouseSide()}`;
+       if (this.artKey !== ak) {
+@@ -725,6 +750,7 @@ export class McPose {
+   partStates(_rig: ParsedRigManifest): Record<string, { visible: boolean; opacity: number }> {
+     const id = this.id();
+     if (id === 'desk' && this.art) return this.art.partStates();
++    if (this.poseArt) return this.poseArt.partStates();
+     if (id === 'stand' || !this.arms) return {};
+     const on = { visible: true, opacity: 1 };
+     const off = { visible: false, opacity: 1 };
+@@ -836,6 +862,10 @@ export class McPose {
+ 
+   apply(renderer: Live2DWebGLRenderer, rig: ParsedRigManifest, params: ParamValues, dt: number): void {
+     this.time += dt;
++    if (this.poseArt) {
++      this.poseArt.apply(renderer, dt);
++      return;
++    }
+     if (this.id() === 'desk' && this.art) {
+       // seated with the hands on the desk: the body leans and sways much less (the head still turns)
+       for (const k of ['ParamBodyAngleX', 'ParamBodyAngleY', 'ParamBodyAngleZ', 'ParamBodyPosX', 'ParamBodyPosY', 'ParamBodyPosZ'] as const) {
+diff --git a/src/mc/poseArt.ts b/src/mc/poseArt.ts
+new file mode 100644
+index 0000000..7588962
+--- /dev/null
++++ b/src/mc/poseArt.ts
+@@ -0,0 +1,138 @@
++/**
++ * Hand-drawn arm poses (wave, cheer, think, hands on hips…): the pack's `poses/<id>/` holds arm pictures cut from a
++ * drawing of the character in that pose (tools/live2d/pose_seg.py), placed on the rig by matching the eyes.
++ *
++ *   meta.json  { size, eyes, keepRigArms: ['L'], pieces: [{ name, bbox, z: 'front'|'body', side, pivot?, anim? }] }
++ *   <name>.png one picture per piece
++ *
++ * The rig keeps its body, head and hair (and the arms listed in keepRigArms); the drawn arms replace the others and
++ * follow the body. `anim` adds a little life: `wave` swings the hand, `bob` lifts the piece in time.
++ */
++import type { ParsedRigManifest } from '../characters/types';
++import type { Live2DPartMeta } from '../types/live2d';
++import type { Live2DWebGLRenderer } from '../engine/webglRenderer';
++
++type Vec = [number, number];
++
++interface Piece {
++  name: string;
++  bbox: [number, number, number, number];
++  /** front: over everything; body: just over the body; under: just under the body (sleeves that tuck under it). */
++  z: 'front' | 'body' | 'under';
++  side: 'R' | 'L' | '';
++  pivot?: Vec | null;
++  anim?: { type: 'wave' | 'bob'; at?: Vec; r?: number; amp?: number; speed?: number };
++}
++
++interface Meta {
++  size: [number, number];
++  eyes: [Vec, Vec];
++  keepRigArms?: string[];
++  pieces: Piece[];
++}
++
++export class PoseArt {
++  private constructor(
++    private readonly meta: Meta,
++    private readonly map: (p: Vec) => Vec,
++    private readonly scale: number,
++    private readonly base: URL
++  ) {}
++
++  private t = 0;
++
++  static async load(rig: ParsedRigManifest, pose: string): Promise<PoseArt | null> {
++    const armR = rig.parts.find((p) => p.id === 'arm_R') ?? rig.parts[0];
++    if (!armR) return null;
++    const base = new URL(`../poses/${pose}/`, new URL(armR.src, location.href));
++    let meta: Meta;
++    try {
++      const res = await fetch(new URL('meta.json', base));
++      if (!res.ok) return null;
++      meta = (await res.json()) as Meta;
++    } catch {
++      return null;
++    }
++    const ge: Vec = [(meta.eyes[0][0] + meta.eyes[1][0]) / 2, (meta.eyes[0][1] + meta.eyes[1][1]) / 2];
++    const gd = Math.hypot(meta.eyes[1][0] - meta.eyes[0][0], meta.eyes[1][1] - meta.eyes[0][1]);
++    const re: Vec = [(rig.eyeLCenter[0] + rig.eyeRCenter[0]) / 2, (rig.eyeLCenter[1] + rig.eyeRCenter[1]) / 2];
++    const s = Math.hypot(rig.eyeLCenter[0] - rig.eyeRCenter[0], rig.eyeLCenter[1] - rig.eyeRCenter[1]) / gd;
++    const map = (p: Vec): Vec => [re[0] + (p[0] - ge[0]) * s, re[1] + (p[1] - ge[1]) * s];
++    return new PoseArt(meta, map, s, base);
++  }
++
++  private box(p: Piece): { x: number; y: number; w: number; h: number } {
++    const a = this.map([p.bbox[0], p.bbox[1]]);
++    const b = this.map([p.bbox[2], p.bbox[3]]);
++    return { x: a[0], y: a[1], w: b[0] - a[0], h: b[1] - a[1] };
++  }
++
++  /** Part ids are arm_<side>_pose<i>, so the engine moves them with the body like arms. */
++  private id(p: Piece, i: number): string {
++    return p.side ? `arm_${p.side}_pose${i}` : `scene_pose${i}`;
++  }
++
++  parts(rig: ParsedRigManifest): Live2DPartMeta[] {
++    let top = 0;
++    for (const p of rig.parts) top = Math.max(top, p.zIndex);
++    const body = rig.parts.find((p) => p.id === 'body_inner') ?? rig.parts.find((p) => p.id === 'body');
++    const bodyZ = body ? body.zIndex : 0;
++    return this.meta.pieces.map((p, i) => {
++      const b = this.box(p);
++      const pivot = p.pivot ? this.map(p.pivot) : ([b.x + b.w / 2, b.y + b.h / 2] as Vec);
++      return {
++        id: this.id(p, i),
++        name: p.name,
++        nameZh: p.name,
++        group: 'body' as const,
++        src: new URL(`${p.name}.png`, this.base).href,
++        zIndex: p.z === 'body' ? bodyZ + 0.5 : p.z === 'under' ? bodyZ - 0.5 : top + 6,
++        pivot,
++        bounds: b,
++        meshCols: p.anim ? 16 : 6,
++        meshRows: p.anim ? 20 : 8,
++        visible: false,
++        opacity: 1,
++      };
++    });
++  }
++
++  partStates(): Record<string, { visible: boolean; opacity: number }> {
++    const keep = new Set(this.meta.keepRigArms ?? []);
++    const out: Record<string, { visible: boolean; opacity: number }> = {
++      arm_R: { visible: keep.has('R'), opacity: 1 },
++      arm_L: { visible: keep.has('L'), opacity: 1 },
++    };
++    this.meta.pieces.forEach((p, i) => {
++      out[this.id(p, i)] = { visible: true, opacity: 1 };
++    });
++    return out;
++  }
++
++  apply(renderer: Live2DWebGLRenderer, dt: number): void {
++    this.t += dt;
++    const s = this.scale;
++    this.meta.pieces.forEach((p, i) => {
++      const id = this.id(p, i);
++      const a = p.anim;
++      if (!a) {
++        renderer.setPartPose(id, [1, 0, 0, 1, 0, 0]);
++        return;
++      }
++      if (a.type === 'wave' && a.at) {
++        // the hand swings side to side, the forearm follows a little
++        const at = this.map(a.at);
++        const r = (a.r ?? 60) * s;
++        const sw = Math.sin(this.t * (a.speed ?? 7)) * (a.amp ?? 9) * s;
++        renderer.setPartWarp(id, [
++          [at[0], at[1], r, sw, Math.abs(sw) * 0.15],
++          [at[0], at[1] + r * 0.9, r * 0.9, sw * 0.35, 0],
++        ]);
++        renderer.setPartPose(id, [1, 0, 0, 1, 0, 0]);
++      } else if (a.type === 'bob') {
++        const dy = Math.sin(this.t * (a.speed ?? 5)) * (a.amp ?? 3) * s;
++        renderer.setPartPose(id, [1, 0, 0, 1, 0, -Math.abs(dy)]);
++      }
++    });
++  }
++}
+-- 
+2.43.0
+
