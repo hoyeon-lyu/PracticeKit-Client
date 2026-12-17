@@ -1,0 +1,304 @@
+From 22d1a12b22ba7ecc9a16b3eeaefdd8a0ee08bb5b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 22:42:00 +0900
+Subject: [PATCH 12/12] MC HUD: fill the hairline gaps between parts (gapFill
+ pass), draw only the frames that are sent, read frames back without stalling
+ (pixel buffer + fence)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Fe7ewEcSZZ9Ym5FTYtGfFv
+---
+ src/mc/McApp.ts   |  72 ++++++++++++++++++---
+ src/mc/gapFill.ts | 159 ++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 222 insertions(+), 9 deletions(-)
+ create mode 100644 src/mc/gapFill.ts
+
+diff --git a/src/mc/McApp.ts b/src/mc/McApp.ts
+index d493a1c..d7e189e 100644
+--- a/src/mc/McApp.ts
++++ b/src/mc/McApp.ts
+@@ -11,6 +11,7 @@
+  *
+  * There is no UI here: the mod's own settings screen drives everything through McControl.
+  */
++import { GapFill } from './gapFill';
+ import {
+   createDefaultParams,
+   createDefaultTrackingConfig,
+@@ -356,18 +357,67 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+     RENDER.panY = -(1 - (2 * cy) / H) * sy * zoom;
+   }
+ 
++  // Frames are read back without stalling: the picture is copied into a pixel buffer on the GPU with a fence, and
++  // fetched (and sent) on a later tick once the copy is done - one frame late, but the page never waits on the GPU.
++  let pbo: WebGLBuffer | null = null;
++  let fence: WebGLSync | null = null;
++  let pending: { w: number; h: number } | null = null;
++  let asyncRead = true;
++
++  function startRead(g: WebGL2RenderingContext, w: number, h: number): void {
++    pbo ??= g.createBuffer();
++    g.bindBuffer(g.PIXEL_PACK_BUFFER, pbo);
++    g.bufferData(g.PIXEL_PACK_BUFFER, w * h * 4, g.STREAM_READ);
++    g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, 0);
++    g.bindBuffer(g.PIXEL_PACK_BUFFER, null);
++    fence = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0);
++    g.flush();
++    pending = { w, h };
++  }
++
++  /** The finished read, or null while the GPU is still copying. */
++  function finishRead(g: WebGL2RenderingContext): { w: number; h: number } | null {
++    if (!pending || !fence) return null;
++    const st = g.clientWaitSync(fence, 0, 0);
++    if (st !== g.ALREADY_SIGNALED && st !== g.CONDITION_SATISFIED) return null;
++    g.deleteSync(fence);
++    fence = null;
++    const done = pending;
++    pending = null;
++    if (pixels.length !== done.w * done.h * 4) pixels = new Uint8Array(done.w * done.h * 4);
++    g.bindBuffer(g.PIXEL_PACK_BUFFER, pbo);
++    g.getBufferSubData(g.PIXEL_PACK_BUFFER, 0, pixels);
++    g.bindBuffer(g.PIXEL_PACK_BUFFER, null);
++    return done;
++  }
++
+   async function sendFrame(): Promise<void> {
+     if (!gl) return;
+     const w = canvas.width;
+     const h = canvas.height;
+     if (w <= 0 || h <= 0) return;
+-    if (pixels.length !== w * h * 4) pixels = new Uint8Array(w * h * 4);
+-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
++    let size: { w: number; h: number } | null = null;
++    if (asyncRead) {
++      try {
++        size = finishRead(gl);
++        if (!fence) startRead(gl, w, h);
++      } catch {
++        asyncRead = false;
++        pending = null;
++        fence = null;
++      }
++    }
++    if (!asyncRead) {
++      if (pixels.length !== w * h * 4) pixels = new Uint8Array(w * h * 4);
++      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
++      size = { w, h };
++    }
++    if (!size) return;
+     sending = true;
+     try {
+       const status = tracker.isRunning() ? 'webcam' : webcamStarting ? 'starting' : webcamError ? `failed:${webcamError}` : 'off';
+       const load = loading ? 1 : lastLoadFailed ? 2 : 0;
+-      const res = await fetch(`mc/frame?w=${w}&h=${h}&seq=${++seq}&load=${load}&cam=${encodeURIComponent(status)}`, {
++      const res = await fetch(`mc/frame?w=${size.w}&h=${size.h}&seq=${++seq}&load=${load}&cam=${encodeURIComponent(status)}`, {
+         method: 'POST',
+         body: pixels,
+         headers: { 'Content-Type': 'application/octet-stream' },
+@@ -394,6 +444,7 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+   window.setInterval(() => void loadPacks().then(() => void ensureCharacter()), 5000);
+ 
+   let last = performance.now();
++  let gapFill: GapFill | null = null;
+   const frame = (now: number) => {
+     if (now - lastOk > 15000) {
+       tracker.stop();
+@@ -401,7 +452,12 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+       return;
+     }
+     requestAnimationFrame(frame);
+-    const dt = Math.min((now - last) / 1000, 0.05);
++    // only frames that go to the game are worked out and drawn (the page would otherwise draw at the display rate,
++    // twice or more what is sent, for nothing)
++    const fps = Math.max(5, Math.min(60, control.fps ?? 24));
++    if (sending || now - lastSend < 1000 / fps - 2) return;
++    lastSend = now;
++    const dt = Math.min((now - last) / 1000, 0.1);
+     last = now;
+     if (target) {
+       const a = 1 - Math.exp(-11 * dt);
+@@ -437,12 +493,10 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+       layout(baseRig);
+       pose.apply(renderer, baseRig, final, dt);
+       renderer.render(final, RENDER);
++      if (gl) gapFill ??= new GapFill(gl);
++      gapFill?.apply(canvas.width, canvas.height);
+     }
+-    const fps = Math.max(5, Math.min(60, control.fps ?? 30));
+-    if (!sending && now - lastSend >= 1000 / fps - 2) {
+-      lastSend = now;
+-      void sendFrame();
+-    }
++    void sendFrame();
+   };
+   requestAnimationFrame(frame);
+ }
+diff --git a/src/mc/gapFill.ts b/src/mc/gapFill.ts
+new file mode 100644
+index 0000000..6ff6504
+--- /dev/null
++++ b/src/mc/gapFill.ts
+@@ -0,0 +1,159 @@
++/**
++ * Closes the little see-through gaps between parts (where two parts' soft edges meet, at joints that move apart a
++ * pixel or two): a pass over the finished frame that fills a nearly empty pixel lying in a narrow gap - opaque on both
++ * sides along some direction, at most 4 pixels apart - with the colours on its two sides, under what is there.
++ * Gaps wider than that (the space between an arm on the hip and the body) and the figure's outline stay as they are.
++ *
++ * MC HUD only, on the page's own canvas after the renderer drew; every bit of WebGL state the renderer caches is put
++ * back afterwards.
++ */
++const VS = `#version 300 es
++void main() {
++  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
++  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
++}`;
++
++const FS = `#version 300 es
++precision highp float;
++uniform sampler2D u_tex;
++out vec4 o;
++const int R = 5;
++ivec2 size;
++vec4 at(ivec2 p) {
++  return texelFetch(u_tex, clamp(p, ivec2(0), size - 1), 0);
++}
++void main() {
++  size = textureSize(u_tex, 0);
++  ivec2 p = ivec2(gl_FragCoord.xy);
++  vec4 c = at(p);
++  if (c.a > 0.97) { o = c; return; }
++  // nothing solid within 4 px around: not in a gap
++  bool near = false;
++  for (int i = 0; i < 8; i++) {
++    ivec2 d = ivec2(i == 0 ? 4 : i == 1 ? -4 : i == 4 || i == 6 ? 3 : i == 5 || i == 7 ? -3 : 0,
++                    i == 2 ? 4 : i == 3 ? -4 : i == 4 || i == 5 ? 3 : i == 6 || i == 7 ? -3 : 0);
++    if (at(p + d).a > 0.9 || at(p + d / 2).a > 0.9) { near = true; break; }
++  }
++  if (!near) { o = c; return; }
++  ivec2 dirs[4] = ivec2[4](ivec2(1, 0), ivec2(0, 1), ivec2(1, 1), ivec2(1, -1));
++  float best = 1e9;
++  vec4 fill = vec4(0.0);
++  for (int k = 0; k < 4; k++) {
++    int a = -1, b = -1;
++    vec4 ca = vec4(0.0), cb = vec4(0.0);
++    for (int i = 1; i <= R; i++) {
++      vec4 s = at(p + dirs[k] * i);
++      if (s.a > 0.9) { a = i; ca = s; break; }
++    }
++    if (a < 0) continue;
++    for (int i = 1; i <= R; i++) {
++      vec4 s = at(p - dirs[k] * i);
++      if (s.a > 0.9) { b = i; cb = s; break; }
++    }
++    if (b < 0) continue;
++    float span = float(a + b) * (k > 1 ? 1.414 : 1.0);
++    if (span < best) {
++      best = span;
++      fill = (ca * float(b) + cb * float(a)) / float(a + b);
++    }
++  }
++  if (best > 5.5) { o = c; return; }
++  fill /= max(fill.a, 1e-4); // opaque fill (premultiplied, alpha 1)
++  o = c + fill * (1.0 - c.a);
++}`;
++
++function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLShader {
++  const s = gl.createShader(type)!;
++  gl.shaderSource(s, src);
++  gl.compileShader(s);
++  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader');
++  return s;
++}
++
++export class GapFill {
++  private prog: WebGLProgram | null = null;
++  private vao: WebGLVertexArrayObject | null = null;
++  private tex: WebGLTexture | null = null;
++  private loc: WebGLUniformLocation | null = null;
++  private w = 0;
++  private h = 0;
++  private broken = false;
++
++  constructor(private readonly gl: WebGL2RenderingContext) {}
++
++  private init(): boolean {
++    if (this.prog || this.broken) return !this.broken;
++    const gl = this.gl;
++    try {
++      const p = gl.createProgram()!;
++      gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, VS));
++      gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, FS));
++      gl.linkProgram(p);
++      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link');
++      this.prog = p;
++      this.loc = gl.getUniformLocation(p, 'u_tex');
++      this.vao = gl.createVertexArray();
++      this.tex = gl.createTexture();
++      return true;
++    } catch (e) {
++      console.warn('gap fill off:', e);
++      this.broken = true;
++      return false;
++    }
++  }
++
++  /** Runs on the canvas's current picture (w x h drawing-buffer pixels). */
++  apply(w: number, h: number): void {
++    const gl = this.gl;
++    if (w <= 0 || h <= 0 || !this.init()) return;
++    // what the renderer has set and remembers
++    const prog = gl.getParameter(gl.CURRENT_PROGRAM);
++    const vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
++    const unit = gl.getParameter(gl.ACTIVE_TEXTURE);
++    const fb = gl.getParameter(gl.FRAMEBUFFER_BINDING);
++    const blend = gl.isEnabled(gl.BLEND);
++    const stencil = gl.isEnabled(gl.STENCIL_TEST);
++    const scissor = gl.isEnabled(gl.SCISSOR_TEST);
++    const depth = gl.isEnabled(gl.DEPTH_TEST);
++    const mask = gl.getParameter(gl.COLOR_WRITEMASK) as boolean[];
++    const vp = gl.getParameter(gl.VIEWPORT) as Int32Array;
++    gl.activeTexture(gl.TEXTURE7);
++    const tex7 = gl.getParameter(gl.TEXTURE_BINDING_2D);
++
++    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
++    gl.bindTexture(gl.TEXTURE_2D, this.tex);
++    if (w !== this.w || h !== this.h) {
++      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
++      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
++      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
++      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
++      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
++      this.w = w;
++      this.h = h;
++    }
++    gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
++    gl.disable(gl.BLEND);
++    gl.disable(gl.STENCIL_TEST);
++    gl.disable(gl.SCISSOR_TEST);
++    gl.disable(gl.DEPTH_TEST);
++    gl.colorMask(true, true, true, true);
++    gl.viewport(0, 0, w, h);
++    gl.useProgram(this.prog);
++    gl.uniform1i(this.loc, 7);
++    gl.bindVertexArray(this.vao);
++    gl.drawArrays(gl.TRIANGLES, 0, 3);
++
++    // put it all back
++    gl.bindVertexArray(vao);
++    gl.useProgram(prog);
++    gl.bindTexture(gl.TEXTURE_2D, tex7);
++    gl.activeTexture(unit);
++    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
++    if (blend) gl.enable(gl.BLEND);
++    if (stencil) gl.enable(gl.STENCIL_TEST);
++    if (scissor) gl.enable(gl.SCISSOR_TEST);
++    if (depth) gl.enable(gl.DEPTH_TEST);
++    gl.colorMask(mask[0], mask[1], mask[2], mask[3]);
++    gl.viewport(vp[0], vp[1], vp[2], vp[3]);
++  }
++}
+-- 
+2.43.0
+

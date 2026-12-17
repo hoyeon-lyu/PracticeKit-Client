@@ -1,7 +1,7 @@
 From 660412f1dd7df3cdb45b1f632df796b7fbb7c3ef Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 11:16:35 +0900
-Subject: [PATCH 11/11] MC HUD: drawn poses and the desk use one picture of the
+Subject: [PATCH 11/12] MC HUD: drawn poses and the desk use one picture of the
  whole upper body (torso + both arms, bending with the body as body parts), so
  arms never come apart from the shoulders; hands pump in the cheer pose; the
  mouse hand bends the forearm instead of turning the arm

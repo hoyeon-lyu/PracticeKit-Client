@@ -20,7 +20,7 @@
   "live2dhud.help": "/live2d settings · F6 show/hide · F8 next character · /live2d status | list | show <name> | size <%> | mic on|off | reload | folder",
   "key.live2dhud.menu": "Open Live2D settings",
   "live2dhud.ui.title": "Live2D HUD",
-  "live2dhud.ui.hint": "Drag the character to move it, drag a corner to resize it",
+  "live2dhud.ui.hint": "Drag the character to move it (or click it, move, click again), drag a corner to resize it; arrow keys move it, + / - resize",
   "live2dhud.ui.size": "Size",
   "live2dhud.ui.reset": "Reset",
   "live2dhud.ui.reset.tip": "Back to the bottom left at the default size",
@@ -84,5 +84,6 @@
   "live2dhud.ui.studio.loading": "LangCore: loading the character…",
   "live2dhud.ui.studio.load_failed": "LangCore: could not load the character, retrying",
   "live2dhud.ui.cam.langcore_failed": "Webcam: LangCore could not open the camera (%s) → built-in tracking",
-  "live2dhud.ui.cam.langcore_starting": "Webcam: LangCore face tracking starting…"
+  "live2dhud.ui.cam.langcore_starting": "Webcam: LangCore face tracking starting…",
+  "live2dhud.ui.hint.carry": "Moving: click again to put it down"
 }

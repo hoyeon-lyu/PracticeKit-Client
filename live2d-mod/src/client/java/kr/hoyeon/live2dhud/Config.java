@@ -41,9 +41,11 @@ final class Config {
 	/** Path to chrome / msedge when it is not in the usual place. */
 	String browser = "";
 	/** Frames per second from the LangCore renderer. */
-	int fps = 30;
+	int fps = 24;
 	/** Widest frame from the LangCore renderer (pixels): sharper when bigger, slower too. */
-	int maxWidth = 1100;
+	int maxWidth = 900;
+	/** Settings format; older files get the lighter renderer defaults once (fps 30 -> 24, maxWidth 1100 -> 900). */
+	int version = 2;
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -54,8 +56,16 @@ final class Config {
 	static Config load() {
 		try {
 			if (Files.isRegularFile(file())) {
-				Config c = GSON.fromJson(Files.readString(file(), StandardCharsets.UTF_8), Config.class);
-				if (c != null) return c.clean();
+				String text = Files.readString(file(), StandardCharsets.UTF_8);
+				Config c = GSON.fromJson(text, Config.class);
+				if (c != null) {
+					if (!text.contains("\"version\"")) {
+						if (c.fps == 30) c.fps = 24;
+						if (c.maxWidth == 1100) c.maxWidth = 900;
+						c.version = 2;
+					}
+					return c.clean();
+				}
 			}
 		} catch (Exception e) {
 			Live2DHud.LOG.warn("Live2D HUD: could not read {}: {}", file(), e.toString());

@@ -31,6 +31,9 @@ final class Live2DScreen extends Screen {
 	}
 
 	private Drag drag = Drag.NONE;
+	/** Picked up by a click (press and release without moving, as tap-to-click trackpads send): follows the mouse until the next click. */
+	private boolean carrying;
+	private long pressNanos;
 	private double startMouseX, startMouseY;
 	private float startX, startY;
 	private float anchorX, anchorY; // the corner that stays put while resizing (GUI pixels)
@@ -258,10 +261,18 @@ final class Live2DScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
+		if (carrying) {
+			// the click that puts it down
+			finish();
+			return true;
+		}
 		if (super.mouseClicked(e, doubleClick)) return true;
 		Hud.Box b = Live2DHud.HUD.box(c, width, height);
 		if (b == null || e.button() != 0) return false;
 		double mx = e.x(), my = e.y();
+		startMouseX = mx;
+		startMouseY = my;
+		pressNanos = System.nanoTime();
 		int k = corner(b, mx, my);
 		if (k >= 0) {
 			drag = Drag.RESIZE;
@@ -271,10 +282,9 @@ final class Live2DScreen extends Screen {
 			anchorY = anchorBottom ? b.y() + b.h() : b.y();
 			return true;
 		}
-		if (mx >= b.x() && mx <= b.x() + b.w() && my >= b.y() && my <= b.y() + b.h()) {
+		// a little slack around the figure: it is easy to miss a thin figure by a pixel
+		if (mx >= b.x() - 4 && mx <= b.x() + b.w() + 4 && my >= b.y() - 4 && my <= b.y() + b.h() + 4) {
 			drag = Drag.MOVE;
-			startMouseX = mx;
-			startMouseY = my;
 			startX = c.x;
 			startY = c.y;
 			return true;
@@ -282,16 +292,14 @@ final class Live2DScreen extends Screen {
 		return false;
 	}
 
-	@Override
-	public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
-		if (drag == Drag.NONE) return super.mouseDragged(e, dx, dy);
-		double mx = e.x(), my = e.y();
+	/** Moves or resizes for the mouse at (mx, my); from drag events and plain mouse moves alike. */
+	private void follow(double mx, double my) {
 		if (drag == Drag.MOVE) {
 			c.x = startX + (float) ((mx - startMouseX) / width);
 			c.y = startY + (float) ((my - startMouseY) / height);
-		} else {
+		} else if (drag == Drag.RESIZE) {
 			Hud.Box b = Live2DHud.HUD.box(c, width, height);
-			if (b == null) return true;
+			if (b == null) return;
 			float aspect = b.w() / b.h();
 			// keep the shape: the bigger of the two drag distances decides
 			float h = (float) Math.max(Math.abs(my - anchorY), Math.abs(mx - anchorX) / aspect);
@@ -302,18 +310,66 @@ final class Live2DScreen extends Screen {
 			Live2DHud.HUD.place(c, width, height, left, bottom, h);
 			syncSize();
 		}
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
+		if (drag == Drag.NONE) return super.mouseDragged(e, dx, dy);
+		follow(e.x(), e.y());
 		return true;
+	}
+
+	@Override
+	public void mouseMoved(double mx, double my) {
+		// some systems send no drag events (or a trackpad tap picked the figure up): follow plain moves too
+		if (drag != Drag.NONE) follow(mx, my);
+		super.mouseMoved(mx, my);
 	}
 
 	@Override
 	public boolean mouseReleased(MouseButtonEvent e) {
 		if (drag != Drag.NONE) {
-			drag = Drag.NONE;
-			c.clean().save();
-			syncSize();
+			boolean still = Math.abs(e.x() - startMouseX) < 3 && Math.abs(e.y() - startMouseY) < 3;
+			if (!carrying && still && System.nanoTime() - pressNanos < 400_000_000L) {
+				// a click, not a drag: pick it up; it follows the mouse until the next click
+				carrying = true;
+				return true;
+			}
+			finish();
 			return true;
 		}
 		return super.mouseReleased(e);
+	}
+
+	@Override
+	public boolean keyPressed(net.minecraft.client.input.KeyEvent e) {
+		// arrow keys nudge the figure (shift: further); + / - resize it
+		if (!(getFocused() instanceof EditBox)) {
+			float step = e.hasShiftDown() ? 0.05F : 0.01F;
+			boolean done = true;
+			switch (e.key()) {
+				case com.mojang.blaze3d.platform.InputConstants.KEY_LEFT -> c.x -= step;
+				case com.mojang.blaze3d.platform.InputConstants.KEY_RIGHT -> c.x += step;
+				case com.mojang.blaze3d.platform.InputConstants.KEY_UP -> c.y -= step;
+				case com.mojang.blaze3d.platform.InputConstants.KEY_DOWN -> c.y += step;
+				case com.mojang.blaze3d.platform.InputConstants.KEY_EQUALS -> c.size *= 1 + step * 5;
+				case com.mojang.blaze3d.platform.InputConstants.KEY_MINUS -> c.size /= 1 + step * 5;
+				default -> done = false;
+			}
+			if (done) {
+				c.clean().save();
+				syncSize();
+				return true;
+			}
+		}
+		return super.keyPressed(e);
+	}
+
+	private void finish() {
+		drag = Drag.NONE;
+		carrying = false;
+		c.clean().save();
+		syncSize();
 	}
 
 	// ------------------------------------------------------------------ drawing
@@ -361,9 +417,10 @@ final class Live2DScreen extends Screen {
 		g.text(font, "%", panelX + lw + 55, 22 + row + (btnH - 8) / 2, 0xFFA0A0A0, false);
 		g.text(font, webcamLine(), panelX, statusY, 0xFFC0C0C0, false);
 		g.text(font, studioLine(), panelX, statusY + 11, 0xFFC0C0C0, false);
-		for (var line : font.split(t("hint"), Math.max(60, panelX - 16))) {
-			g.text(font, line, 6, 6, 0xFFFFFFFF, true);
-			break;
+		int hy = 6;
+		for (var line : font.split(t(carrying ? "hint.carry" : "hint"), Math.max(60, panelX - 16))) {
+			g.text(font, line, 6, hy, 0xFFFFFFFF, true);
+			hy += 10;
 		}
 	}
 

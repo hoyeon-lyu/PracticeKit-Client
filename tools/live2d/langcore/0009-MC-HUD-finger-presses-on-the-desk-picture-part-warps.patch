@@ -1,7 +1,7 @@
 From 8941baecc7e7eb64620fd035ccc9985c06e3c08e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 09:38:56 +0900
-Subject: [PATCH 09/11] MC HUD: finger presses on the desk picture (part
+Subject: [PATCH 09/12] MC HUD: finger presses on the desk picture (part
  warps), key lights on the pressed keys, calmer seated body; retry failed
  loads, report loading and webcam errors
 

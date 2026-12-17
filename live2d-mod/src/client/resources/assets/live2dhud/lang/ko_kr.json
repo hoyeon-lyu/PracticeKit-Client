@@ -20,7 +20,7 @@
   "live2dhud.help": "/live2d 설정 화면 · F6 보이기/숨기기 · F8 다음 캐릭터 · /live2d status | list | show <이름> | size <%> | mic on|off | reload | folder",
   "key.live2dhud.menu": "Live2D 설정 열기",
   "live2dhud.ui.title": "Live2D HUD",
-  "live2dhud.ui.hint": "캐릭터를 끌어 옮기고, 모서리를 끌어 크기를 바꿔요",
+  "live2dhud.ui.hint": "캐릭터를 끌어 옮기고(또는 클릭 → 움직이기 → 다시 클릭), 모서리를 끌어 크기를 바꿔요. 방향키로 옮기고 + / - 로 크기 조절",
   "live2dhud.ui.size": "크기",
   "live2dhud.ui.reset": "초기화",
   "live2dhud.ui.reset.tip": "왼쪽 아래, 기본 크기로 되돌려요",
@@ -84,5 +84,6 @@
   "live2dhud.ui.studio.loading": "LangCore: 캐릭터 불러오는 중…",
   "live2dhud.ui.studio.load_failed": "LangCore: 캐릭터를 못 불러옴, 다시 시도 중",
   "live2dhud.ui.cam.langcore_failed": "웹캠: LangCore가 카메라를 못 엶(%s) → 내장 추적으로",
-  "live2dhud.ui.cam.langcore_starting": "웹캠: LangCore 얼굴 추적 준비 중…"
+  "live2dhud.ui.cam.langcore_starting": "웹캠: LangCore 얼굴 추적 준비 중…",
+  "live2dhud.ui.hint.carry": "옮기는 중: 다시 클릭하면 내려놓아요"
 }

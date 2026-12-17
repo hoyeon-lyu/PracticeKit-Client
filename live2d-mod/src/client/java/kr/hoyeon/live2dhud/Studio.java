@@ -106,6 +106,66 @@ final class Studio {
 		return new float[]{Math.max(0, x0 - 2) / (float) w, Math.max(0, y0 - 2) / (float) h, Math.min(w, x1 + 3) / (float) w, Math.min(h, y1 + 3) / (float) h};
 	}
 
+	// ---- frame buffers: three reused arrays instead of two new ~5-10 MB arrays per frame (no garbage, no GC hitches).
+	// One is the published frame, one may be being copied into the texture (render thread), the third is written.
+	private static final Object BUFS = new Object();
+	private static final byte[][] pool = new byte[3][];
+	private static byte[] copying;
+	private static byte[] body = new byte[0];
+
+	/** The render thread copies the frame's pixels between these two calls; the buffer is not reused meanwhile. */
+	static Frame beginCopy() {
+		synchronized (BUFS) {
+			Frame f = frame;
+			copying = f == null ? null : f.rgba;
+			return f;
+		}
+	}
+
+	static void endCopy() {
+		synchronized (BUFS) {
+			copying = null;
+		}
+	}
+
+	private static byte[] spare(int n) {
+		synchronized (BUFS) {
+			Frame f = frame;
+			for (int i = 0; i < pool.length; i++) {
+				byte[] b = pool[i];
+				if (b != null && (f != null && b == f.rgba || b == copying)) continue;
+				if (b == null || b.length != n) pool[i] = b = new byte[n];
+				return b;
+			}
+			return new byte[n];
+		}
+	}
+
+	/** Unpremultiplied colour for (alpha, premultiplied colour): UNPREMUL[a << 8 | c]. */
+	private static final byte[] UNPREMUL = new byte[256 * 256];
+
+	static {
+		for (int a = 1; a < 256; a++)
+			for (int c = 0; c < 256; c++) UNPREMUL[a << 8 | c] = (byte) Math.min(255, (c * 255 + (a >> 1)) / a);
+	}
+
+	/** A posted frame: read into the reused buffer, straightened into a spare one, published. */
+	private static synchronized void takePosted(InputStream in, int w, int h) throws IOException {
+		int n = w * h * 4;
+		if (body.length != n) body = new byte[n];
+		int got = in.readNBytes(body, 0, n);
+		if (got != n || in.read() != -1) return;
+		byte[] px = spare(n);
+		straighten(body, px, w, h);
+		Frame old = frame;
+		Frame f = new Frame(w, h, px, old == null ? 1 : old.seq + 1, content(px, w, h));
+		synchronized (BUFS) {
+			frame = f;
+		}
+		frameNanos = System.nanoTime();
+		state = "running";
+	}
+
 	static JsonObject info() {
 		return info;
 	}
@@ -438,16 +498,9 @@ final class Studio {
 					if (!method.equals("POST")) break;
 					Map<String, String> q = query(x.getRequestURI().getRawQuery());
 					int w = parse(q.get("w")), h = parse(q.get("h"));
-					byte[] body;
 					try (InputStream in = x.getRequestBody()) {
-						body = in.readAllBytes();
-					}
-					if (w > 0 && h > 0 && body.length == w * h * 4) {
-						Frame old = frame;
-						byte[] px = straighten(body, w, h);
-						frame = new Frame(w, h, px, old == null ? 1 : old.seq + 1, content(px, w, h));
-						frameNanos = System.nanoTime();
-						state = "running";
+						if (w > 0 && h > 0 && (long) w * h <= 16_000_000L) takePosted(in, w, h);
+						else in.readAllBytes();
 					}
 					String cam = q.get("cam");
 					if (cam != null) camStatus = cam;
@@ -500,9 +553,9 @@ final class Studio {
 	 * WebGL's readPixels gives rows bottom-up with colours premultiplied by alpha; the game's textures want rows
 	 * top-down and straight alpha (done here, on the server thread, not the render thread).
 	 */
-	static byte[] straighten(byte[] in, int w, int h) {
-		byte[] out = new byte[in.length];
+	static void straighten(byte[] in, byte[] out, int w, int h) {
 		int stride = w * 4;
+		byte[] lut = UNPREMUL;
 		for (int y = 0; y < h; y++) {
 			int src = (h - 1 - y) * stride, dst = y * stride;
 			for (int x = 0; x < stride; x += 4) {
@@ -512,16 +565,19 @@ final class Studio {
 					out[o] = in[i];
 					out[o + 1] = in[i + 1];
 					out[o + 2] = in[i + 2];
-				} else if (a != 0) {
-					int half = a >> 1;
-					out[o] = (byte) Math.min(255, ((in[i] & 0xFF) * 255 + half) / a);
-					out[o + 1] = (byte) Math.min(255, ((in[i + 1] & 0xFF) * 255 + half) / a);
-					out[o + 2] = (byte) Math.min(255, ((in[i + 2] & 0xFF) * 255 + half) / a);
+				} else if (a == 0) {
+					out[o] = 0;
+					out[o + 1] = 0;
+					out[o + 2] = 0;
+				} else {
+					int k = a << 8;
+					out[o] = lut[k | in[i] & 0xFF];
+					out[o + 1] = lut[k | in[i + 1] & 0xFF];
+					out[o + 2] = lut[k | in[i + 2] & 0xFF];
 				}
 				out[o + 3] = (byte) a;
 			}
 		}
-		return out;
 	}
 
 	private static Path safe(Path base, String rel) {

@@ -429,8 +429,13 @@ final class Hud {
 		if (javaCam) Webcam.update(cfg.mirror);
 		com.google.gson.JsonObject o = new com.google.gson.JsonObject();
 		o.addProperty("character", cfg.character);
-		float px = boxW * (float) mc.getWindow().getGuiScale();
-		int w = Math.max(160, Math.min(cfg.maxWidth, Math.round(px / 32F) * 32));
+		// the page renders about as many pixels as the figure covers on screen, a bit fewer on very dense (Retina)
+		// screens, and never more than ~1.1 million in all (a standing figure is tall: its frame is h = w / aspect)
+		double gs = mc.getWindow().getGuiScale();
+		float px = boxW * (float) (gs <= 2 ? gs : 2 + (gs - 2) * 0.5);
+		float aspect = Math.max(0.2F, Math.min(3F, studioAspect));
+		px = Math.min(px, (float) Math.sqrt(1_100_000.0 * aspect));
+		int w = Math.max(160, Math.min(cfg.maxWidth, Math.round(px / 16F) * 16));
 		o.addProperty("width", w);
 		o.addProperty("height", Math.round(w * 4F / 3F));
 		o.addProperty("fps", cfg.visible ? cfg.fps : 2);
@@ -516,16 +521,20 @@ final class Hud {
 			LinearTexture.releaseStream(retiredStream);
 			retiredStream = null;
 		}
-		Studio.Frame f = Studio.frame();
-		if (f == null || f.seq() == streamSeq && streamId != null) return;
-		if (streamId == null || f.w() != streamW || f.h() != streamH) {
-			if (streamId != null) retiredStream = streamId;
-			streamId = Identifier.fromNamespaceAndPath("live2dhud", "stream" + (++streamGen));
-			streamW = f.w();
-			streamH = f.h();
-			LinearTexture.registerStream(streamId, streamW, streamH);
+		Studio.Frame f = Studio.beginCopy();
+		try {
+			if (f == null || f.seq() == streamSeq && streamId != null) return;
+			if (streamId == null || f.w() != streamW || f.h() != streamH) {
+				if (streamId != null) retiredStream = streamId;
+				streamId = Identifier.fromNamespaceAndPath("live2dhud", "stream" + (++streamGen));
+				streamW = f.w();
+				streamH = f.h();
+				LinearTexture.registerStream(streamId, streamW, streamH);
+			}
+			LinearTexture.writeStream(streamId, f.rgba(), f.w(), f.h());
+		} finally {
+			Studio.endCopy();
 		}
-		LinearTexture.writeStream(streamId, f.rgba(), f.w(), f.h());
 		streamSeq = f.seq();
 		studioAspect = f.w() / (float) f.h();
 		studioContent = f.content();
