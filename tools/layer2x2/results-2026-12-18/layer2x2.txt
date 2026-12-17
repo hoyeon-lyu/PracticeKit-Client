@@ -1,0 +1,34 @@
+PracticeKit 2x2 layer-isolation analysis (seed=20261218, bootstrap=20,000, permutation=20,000)
+Score: A win=1, draw=0.5, A loss=0; intervals are percentile 95% CIs.
+
+Condition    n     W/L/D            Score [95% CI]            Mean HP diff [95% CI]   A side W/E  No-move  Stalled  Timeout
+---------------------------------------------------------------------------------------------------------------------------
+zq       48  20/14/14      0.562 [0.438, 0.677]            1.126 [-2.781, 4.941]        24/24        7        0       14
+zqi      48   17/22/9      0.448 [0.323, 0.573]           -3.536 [-7.508, 0.474]        24/24        3        0        9
+zqf      48  18/17/13      0.510 [0.385, 0.635]           -0.743 [-4.586, 3.074]        24/24        7        0       13
+lr       48  18/17/13      0.510 [0.385, 0.635]           -2.191 [-6.481, 2.046]        24/24        7        0       13
+overall  192  73/70/49      0.508 [0.448, 0.568]           -1.336 [-3.350, 0.715]        96/96       24        0       49
+
+Arena integrity totals (n/a means one or more input rounds lack that field):
+Condition      wall_recovery_attempts     wall_recovery_successes      wall_recovery_failures    wall_recovery_attempts_a    wall_recovery_attempts_b
+-----------------------------------------------------------------------------------------------------------------------------------------------------
+zq                                53                           2                          51                          29                          24
+zqi                               62                           2                          60                          31                          31
+zqf                               72                           2                          70                          37                          35
+lr                                51                           3                          48                          23                          28
+overall                          238                           9                         229                         120                         118
+
+Factorial contrasts (equal-weight condition means; HP difference is secondary):
+Contrast           Outcome     Estimate         Bootstrap 95% CI   Permutation p
+----------------------------------------------------------------------------------
+Intent-Q main      score         0.0052          [-0.115, 0.125]         0.94050
+Intent-Q main      hp_diff_end     -0.2613          [-4.215, 3.777]         0.89726
+Footwork-Q main    score        -0.0573          [-0.182, 0.063]         0.37043
+Footwork-Q main    hp_diff_end     -3.0550          [-7.031, 0.965]         0.14044
+Interaction        score         0.1146          [-0.125, 0.354]         0.35798
+Interaction        hp_diff_end      3.2140         [-4.800, 11.198]         0.43378
+
+Permutation note: Freedman-Lane residual permutation under each contrast's reduced model.
+See the script comments / JSON metadata for the exchangeable-residual assumption.
+
+JSON written to: /home/claude/gpt1218/c/out/layer2x2.json

@@ -1,0 +1,36 @@
+{"id":1,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"strafe","notes":"block placing, no opponent"}
+{"id":2,"label":"dealt","opponent_visible":true,"distance":"close","pov_motion":"static","notes":"opponent red at +0.15, score 0-1"}
+{"id":3,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"static","notes":"lobby/pillars"}
+{"id":4,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"unclear","notes":"cut to empty arena"}
+{"id":5,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"static","notes":"inventory GUI"}
+{"id":6,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"unclear","notes":"edit overlay text"}
+{"id":7,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"unclear","notes":"build battle"}
+{"id":8,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"unclear","notes":"building blocks"}
+{"id":9,"label":"dealt","opponent_visible":true,"distance":"mid","pov_motion":"static","notes":"opponent hearts 8->5"}
+{"id":10,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"unclear","notes":"build battle"}
+{"id":11,"label":"dealt","opponent_visible":true,"distance":"close","pov_motion":"approach","notes":"opponent red at +0.15"}
+{"id":12,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"static","notes":"intro skin animation"}
+{"id":13,"label":"unclear","opponent_visible":true,"distance":"mid","pov_motion":"unclear","notes":"cobweb, item swap, no visible hit"}
+{"id":14,"label":"dealt","opponent_visible":true,"distance":"mid","pov_motion":"static","notes":"round won at t=0 (kill)"}
+{"id":15,"label":"unclear","opponent_visible":true,"distance":"far","pov_motion":"static","notes":"no hit visible"}
+{"id":16,"label":"unclear","opponent_visible":true,"distance":"mid","pov_motion":"approach","notes":"particles near opponent at +0.35"}
+{"id":17,"label":"dealt","opponent_visible":true,"distance":"close","pov_motion":"static","notes":"opponent knocked back, shield"}
+{"id":18,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"static","notes":"intro animation"}
+{"id":19,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"unclear","notes":"joining world"}
+{"id":20,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"static","notes":"inventory GUI"}
+{"id":21,"label":"unclear","opponent_visible":true,"distance":"close","pov_motion":"static","notes":"opponent shielding, blocked?"}
+{"id":22,"label":"unclear","opponent_visible":true,"distance":"far","pov_motion":"static","notes":"no hit visible"}
+{"id":23,"label":"unclear","opponent_visible":true,"distance":"close","pov_motion":"approach","notes":"closing in, shield up"}
+{"id":24,"label":"unclear","opponent_visible":true,"distance":"mid","pov_motion":"strafe","notes":"no hit visible"}
+{"id":25,"label":"unclear","opponent_visible":true,"distance":"mid","pov_motion":"static","notes":"creepers/explosion kit"}
+{"id":26,"label":"dealt","opponent_visible":true,"distance":"close","pov_motion":"static","notes":"damage heart particles, hearts 8"}
+{"id":27,"label":"unclear","opponent_visible":true,"distance":"mid","pov_motion":"unclear","notes":"wind charge swirl"}
+{"id":28,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"strafe","notes":"no opponent"}
+{"id":29,"label":"unclear","opponent_visible":true,"distance":"mid","pov_motion":"approach","notes":"opponent approaching, no hit"}
+{"id":30,"label":"unclear","opponent_visible":true,"distance":"close","pov_motion":"static","notes":"red tint already at -0.30"}
+{"id":31,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"static","notes":"intro animation"}
+{"id":32,"label":"dealt","opponent_visible":true,"distance":"mid","pov_motion":"approach","notes":"hearts 16->13"}
+{"id":33,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"strafe","notes":"facecam, no fight"}
+{"id":34,"label":"noncombat","opponent_visible":false,"distance":"none","pov_motion":"static","notes":"chat/lobby"}
+{"id":35,"label":"unclear","opponent_visible":true,"distance":"close","pov_motion":"unclear","notes":"crowd, no clear hit"}
+{"id":36,"label":"dealt","opponent_visible":true,"distance":"close","pov_motion":"approach","notes":"opponent red at +0.15, axe"}

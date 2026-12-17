@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
@@ -50,6 +51,11 @@ def integer(record: Record, key: str, path: Path, errors: list[str], *, minimum:
         return None
     return value
 
+
+# Same-tick A/B priority schedule of the build that wrote the files (see the comment in validate()).
+PRIORITY = os.environ.get("PK_EVAL_PRIORITY", "cycle4")
+if PRIORITY not in ("parity", "cycle4"):
+    raise SystemExit("PK_EVAL_PRIORITY must be parity or cycle4")
 
 def validate(rounds_path: Path, events_path: Path) -> tuple[list[str], list[str]]:
     errors: list[str] = []
@@ -171,7 +177,12 @@ def validate(rounds_path: Path, events_path: Path) -> tuple[list[str], list[str]
             if {side for side, _ in ordered} != {"a", "b"}:
                 continue
             first_side, first_line = min(ordered, key=lambda item: item[1])
-            expected = "a" if number % 2 == 1 else "b"
+            # logged rounds are 1-based. "parity" = builds up to the first 2.8.10 eval run (A first on odd rounds);
+            # "cycle4" = 2.8.10 (A, A, B, B first), which balances bot identity and arena side.
+            if PRIORITY == "parity":
+                expected = "a" if number % 2 == 1 else "b"
+            else:
+                expected = "a" if (number - 1) % 4 < 2 else "b"
             if first_side != expected:
                 errors.append(f"{events_path}:{first_line}: same-tick attempts at tick {tick} start with {first_side.upper()}, expected {expected.upper()} first for logged round {number}")
 
@@ -185,7 +196,8 @@ def self_test(fixtures: Path) -> int:
     failed = False
     for case in cases:
         errors, warnings = validate(case / "rounds.jsonl", case / "events.jsonl")
-        expected_valid = (case / "expected-valid").exists()
+        # "expected-valid" holds for both priority schedules; "expected-valid.<schedule>" only for that one
+        expected_valid = (case / "expected-valid").exists() or (case / f"expected-valid.{PRIORITY}").exists()
         passed = (not errors) if expected_valid else bool(errors)
         print(f"{'PASS' if passed else 'FAIL'} {case.name}: {'valid' if expected_valid else 'rejected as intended' if errors else 'unexpectedly valid'}")
         if warnings:

@@ -75,6 +75,7 @@ public final class EvalRunner {
 		int enumerated, oppositeHalfFiltered, sideFilterPassed, checked;
 		int rejectedOriginHalfOrBounds, rejectedArenaBounds, rejectedChunkUnloaded, rejectedNotStandable, rejectedCollision;
 		int safeObserved;
+		int columnScanChecked, columnScanFound;
 	}
 	/** Evaluation bots carry this: they never fall back to another target (BotTargets). */
 	public static final String TAG = "practicekit.eval_bot";
@@ -439,6 +440,13 @@ public final class EvalRunner {
 			break;
 		}
 		if (destination == null) {
+			// 2.8.10: a bot wedged in the arena's barrier wall well above the floor (mace launches) has no standable block
+			// within the 5x3x5 box around its feet. Scan the same 5x5 columns downward to the arena floor, nearest column to
+			// the last clear position first, and take the first standable, collision-free spot on the origin half.
+			destination = columnScan(r, bot, feet, from, originSide, state.lastClear, diagnostics);
+			checked += diagnostics.columnScanChecked; // counted whether or not the scan found a spot (GPT review)
+		}
+		if (destination == null) {
 			r.recoveryFailures++;
 			wallRecoveryAttemptEvent(r, bot, side, now, "no_safe_candidate", overlap, null, checked, 0, from, velocityBefore, fallBefore,
 				r.recoveryAttempts, diagnostics);
@@ -463,6 +471,39 @@ public final class EvalRunner {
 		r.recoveryDistance += moved;
 		wallRecoveryAttemptEvent(r, bot, side, now, "success", overlap, destination, checked, moved, from, velocityBefore, fallBefore,
 			r.recoveryAttempts, diagnostics);
+	}
+
+	private static final int WALL_RECOVERY_MAX_COLUMN_CHECKS = 400;
+
+	/** Eval-only (2.8.10): downward scan of the 5x5 columns around the feet; same safety checks as the box candidates. */
+	private static Vec3 columnScan(Run r, Mannequin bot, net.minecraft.core.BlockPos feet, Vec3 from, int originSide, Vec3 lastClear,
+		WallCandidateDiagnostics diagnostics) {
+		if (r.min == null || lastClear == null) return null;
+		List<int[]> columns = new ArrayList<>();
+		for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) columns.add(new int[]{dx, dz});
+		columns.sort(java.util.Comparator.comparingDouble(c -> {
+			double x = feet.getX() + c[0] + 0.5 - lastClear.x, z = feet.getZ() + c[1] + 0.5 - lastClear.z;
+			return x * x + z * z;
+		}));
+		double midX = r.min.getX() + r.sx / 2.0;
+		int floorY = r.min.getY();
+		for (int[] c : columns) {
+			for (int y = feet.getY() - 2; y >= floorY; y--) {
+				if (diagnostics.columnScanChecked >= WALL_RECOVERY_MAX_COLUMN_CHECKS) return null;
+				net.minecraft.core.BlockPos p = new net.minecraft.core.BlockPos(feet.getX() + c[0], y, feet.getZ() + c[1]);
+				Vec3 to = Vec3.atBottomCenterOf(p);
+				if (sideOf(r, to) != originSide) break;
+				diagnostics.columnScanChecked++;
+				AABB box = bot.getBoundingBox().move(to.subtract(from));
+				boolean onOriginSide = originSide < 0 ? box.maxX <= midX : box.minX >= midX;
+				if (!onOriginSide || !insideArena(r, box) || !boxChunksLoaded(r.level, box)) continue;
+				if (!kr.hoyeon.practicekit.bot.nav.Nav.standable(r.level, p) || !r.level.noCollision(bot, box)) continue;
+				diagnostics.columnScanFound++;
+				diagnostics.safeObserved++;
+				return to;
+			}
+		}
+		return null;
 	}
 
 	private static int sideOf(Run r, Vec3 pos) {
@@ -542,6 +583,8 @@ public final class EvalRunner {
 			ev.addProperty("candidates_rejected_not_standable", diagnostics.rejectedNotStandable);
 			ev.addProperty("candidates_rejected_collision", diagnostics.rejectedCollision);
 			ev.addProperty("safe_candidates_observed", diagnostics.safeObserved);
+			ev.addProperty("column_scan_checked", diagnostics.columnScanChecked);
+			ev.addProperty("column_scan_found", diagnostics.columnScanFound);
 			ev.add("candidate_diagnostics", diagnostics.candidates);
 		}
 		writeEvent(r, ev);
@@ -1027,7 +1070,9 @@ public final class EvalRunner {
 			boolean aDown = down(r.a), bDown = down(r.b);
 			if (!aDown && !bDown) {
 				long now = r.level.getGameTime();
-				if (r.round % 2 == 0) {
+				// 2.8.10: a 4-round cycle (A,A,B,B first) so that neither bot identity nor arena side always goes first
+				// (with round % 2 the west-side bot was always first; the attempt cap is shared). Cross-checked with GPT.
+				if ((r.round & 3) < 2) {
 					wallRecovery(r, r.a, r.recoveryA, "a", now);
 					wallRecovery(r, r.b, r.recoveryB, "b", now);
 				} else {

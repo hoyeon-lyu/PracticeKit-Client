@@ -1,0 +1,135 @@
+{
+ "experiment": "2x2 layer isolation (Intent Q x Footwork Q), mace, 24 rounds x 2 parallel arenas per condition, 120 s rounds",
+ "build": "practicekit 2.8.10+26.2 = git e6c48a8 + version bump only (wall recovery with the old A/B parity priority)",
+ "running_jar_sha256": "0f81a700bc8b6dac58bbead6e1108d74d72e29c68a43b972060db9f536fedc52",
+ "mc": "26.2 fabric 0.19.3, cloud VM client (Xvfb), world PvPTest, learning frozen",
+ "model_source": "model-20261210-225717-trained-c.txt, variants via /practicebot eval model <variant>",
+ "arenas": {
+  "A": [
+   0,
+   100,
+   400
+  ],
+  "B": [
+   100,
+   100,
+   400
+  ]
+ },
+ "opponent": "B bot = learning-off brain",
+ "conditions": {
+  "zq": {
+   "variant": "zero-q-of",
+   "files": [
+    "eval-20261218-044413-x2zqA.jsonl",
+    "eval-20261218-044416-x2zqB.jsonl"
+   ],
+   "rounds": 48,
+   "model_sha256": [
+    "3c92b830fa8952c2e5d8cd22cb48429fe5cdf4c9d2ac0990df793e3c806c8715"
+   ],
+   "learning_frozen_all": true,
+   "W/L/D": [
+    20,
+    14,
+    14
+   ],
+   "mean_round_tps": 20.0,
+   "mean_round_wall_s": 83.2,
+   "rounds_with_recovery_attempts": 21,
+   "recovery_successes": 2,
+   "recovery_events": {
+    "no_safe_candidate": 51,
+    "recovery_limit": 29,
+    "success": 2
+   },
+   "no_movement_60s": 7,
+   "timeouts": 14
+  },
+  "zqi": {
+   "variant": "zero-q-intent-of",
+   "files": [
+    "eval-20261218-051909-x2zqiA.jsonl",
+    "eval-20261218-051912-x2zqiB.jsonl"
+   ],
+   "rounds": 48,
+   "model_sha256": [
+    "e968f2323f6ea4209ddb10158b64f7af7b6a17fd100a653e6a420d0e0cec2608"
+   ],
+   "learning_frozen_all": true,
+   "W/L/D": [
+    17,
+    22,
+    9
+   ],
+   "mean_round_tps": 20.0,
+   "mean_round_wall_s": 81.2,
+   "rounds_with_recovery_attempts": 25,
+   "recovery_successes": 2,
+   "recovery_events": {
+    "no_safe_candidate": 59,
+    "recovery_limit": 36,
+    "unknown_last_clear_side": 1,
+    "success": 2
+   },
+   "no_movement_60s": 3,
+   "timeouts": 9
+  },
+  "zqf": {
+   "variant": "zero-q-foot-of",
+   "files": [
+    "eval-20261218-055425-x2zqfA.jsonl",
+    "eval-20261218-055428-x2zqfB.jsonl"
+   ],
+   "rounds": 48,
+   "model_sha256": [
+    "21830cb680c27475a3df0a9c8041be6dbd9bfe7a00268f564be89c7acf0a0eec"
+   ],
+   "learning_frozen_all": true,
+   "W/L/D": [
+    18,
+    17,
+    13
+   ],
+   "mean_round_tps": 20.0,
+   "mean_round_wall_s": 84.2,
+   "rounds_with_recovery_attempts": 25,
+   "recovery_successes": 2,
+   "recovery_events": {
+    "no_safe_candidate": 70,
+    "success": 2,
+    "recovery_limit": 44
+   },
+   "no_movement_60s": 7,
+   "timeouts": 13
+  },
+  "lr": {
+   "variant": "snapshot (trained-c)",
+   "files": [
+    "eval-20261218-063021-x2lrA.jsonl",
+    "eval-20261218-063024-x2lrB.jsonl"
+   ],
+   "rounds": 48,
+   "model_sha256": [
+    "a6c32f814c61db5a6e738033ce6cc96acd700ff54973b25d96a4c5224aef30a8"
+   ],
+   "learning_frozen_all": true,
+   "W/L/D": [
+    18,
+    17,
+    13
+   ],
+   "mean_round_tps": 20.0,
+   "mean_round_wall_s": 80.3,
+   "rounds_with_recovery_attempts": 19,
+   "recovery_successes": 3,
+   "recovery_events": {
+    "no_safe_candidate": 48,
+    "recovery_limit": 32,
+    "success": 3
+   },
+   "no_movement_60s": 7,
+   "timeouts": 13
+  }
+ }
+}
