@@ -80,5 +80,9 @@
   "live2dhud.ui.cam.langcore": "Webcam: LangCore face tracking",
   "live2dhud.ui.anchor.head": "On the head",
   "live2dhud.ui.anchor.body": "On the chest",
-  "live2dhud.ui.anchor.float": "Floating beside the head"
+  "live2dhud.ui.anchor.float": "Floating beside the head",
+  "live2dhud.ui.studio.loading": "LangCore: loading the character…",
+  "live2dhud.ui.studio.load_failed": "LangCore: could not load the character, retrying",
+  "live2dhud.ui.cam.langcore_failed": "Webcam: LangCore could not open the camera (%s) → built-in tracking",
+  "live2dhud.ui.cam.langcore_starting": "Webcam: LangCore face tracking starting…"
 }

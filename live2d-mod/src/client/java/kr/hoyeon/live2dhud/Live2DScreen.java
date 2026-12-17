@@ -183,7 +183,7 @@ final class Live2DScreen extends Screen {
 	}
 
 	private String nameOf() {
-		String n = Live2DHud.HUD.currentName();
+		String n = Live2DHud.HUD.nameOf(c.character);
 		return n == null ? "-" : n;
 	}
 
@@ -299,9 +299,7 @@ final class Live2DScreen extends Screen {
 			float w = h * aspect;
 			float left = anchorLeft ? anchorX : anchorX - w;
 			float bottom = anchorBottom ? anchorY : anchorY + h;
-			c.size = h / height;
-			c.x = left / width;
-			c.y = bottom / height;
+			Live2DHud.HUD.place(c, width, height, left, bottom, h);
 			syncSize();
 		}
 		return true;
@@ -374,6 +372,8 @@ final class Live2DScreen extends Screen {
 		if (!c.langcore) text = t("studio.classic").getString();
 		else {
 			String s = Studio.state();
+			if (s.equals("running") && Studio.loadState() == 1) s = "loading";
+			if (s.equals("running") && Studio.loadState() == 2) s = "load_failed";
 			text = s.startsWith("failed") ? t("studio.failed", s.substring(Math.min(s.length(), 8))).getString() : t("studio." + s).getString();
 		}
 		while (text.length() > 2 && font.width(text) > panelW) text = text.substring(0, text.length() - 2) + "…";
@@ -383,6 +383,9 @@ final class Live2DScreen extends Screen {
 	private String webcamLine() {
 		if (!c.webcam) return t("cam.off").getString();
 		if (c.langcore && Studio.live() && "webcam".equals(Studio.camStatus())) return t("cam.langcore").getString();
+		if (c.langcore && Studio.live() && Studio.camStatus().startsWith("failed:") && !Live2DHud.HUD.javaCamOn())
+			return t("cam.langcore_failed", Studio.camStatus().substring(7)).getString();
+		if (c.langcore && Studio.live() && "starting".equals(Studio.camStatus())) return t("cam.langcore_starting").getString();
 		String s = Webcam.state();
 		String text;
 		if (s.equals("downloading")) text = t("cam.downloading", Math.max(0, Webcam.downloadPercent())).getString();

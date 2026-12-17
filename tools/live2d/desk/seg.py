@@ -68,9 +68,16 @@ for side in ('R', 'L'):
     if 'shoulder' in c:
         region |= poly(c['shoulder'])
     above = region & (np.arange(H)[:, None] < deskY)
-    m_up = above & ~white & ~chair_any
+    hue0 = hsv[:, :, 0]
+    rows = np.arange(H)[:, None]
+    rim = (hue0 >= 8) & (hue0 <= 26) & (sat > 16) & (v > 150) & (rows > deskY - 7)
+    m_up = above & ~white & ~chair_any & ~rim & ~((hue0 >= 8) & (hue0 <= 24) & (sat >= 55) & (v > 120) & (rows > deskY - 12))
     below = poly(c['hand'])
-    m_hand = below & (skin | cuffgrey) & ~white
+    hue = hsv[:, :, 0]
+    woodh = (hue >= 8) & (hue <= 24) & (sat >= 55) & (v > 120)
+    kbz = poly(cfg['kbBox'])
+    # over the keyboard anything not grey is the hand; over wood and pad: not wood, not dark
+    m_hand = below & ~white & ~woodh & (v > 165)
     m = m_up | m_hand
     # keep the big pieces only, close small holes (finger lines), then the outline back where it was cut
     m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
@@ -86,6 +93,10 @@ for side in ('R', 'L'):
     a = m.astype(np.uint8) * 255
     soft = cv2.GaussianBlur(a, (0, 0), 2.5)
     a = np.where(inner, np.minimum(a, soft), a)
+    if 'fadeTop' in c:
+        y0, y1 = c['fadeTop']
+        ramp = np.clip((np.arange(H, dtype=np.float32) - y0) / max(1, y1 - y0), 0, 1)[:, None]
+        a = (a.astype(np.float32) * ramp).astype(np.uint8)
     if 'shoulderSoft' in c:
         # the shoulder lies over the body: fade it out wide toward the middle and the neck
         wide = cv2.GaussianBlur(a, (0, 0), 7)
@@ -134,9 +145,49 @@ meta['mouse'] = {'bbox': [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(y
 desk = np.zeros((H, W), bool)
 desk[deskY:, :] = True
 desk &= ~white | (np.arange(H)[:, None] > deskY + 4)
-hole = (hand_all | mouse_full) & desk
-hole = cv2.dilate(hole.astype(np.uint8), np.ones((5, 5), np.uint8))
-dimg = cv2.inpaint(img, hole, 9, cv2.INPAINT_TELEA)
+hole = (hand_all | mouse_full)
+# whole hand silhouettes (the gaps between fingers too), a little wider
+hole = cv2.morphologyEx(hole.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((25, 25), np.uint8))
+hole = cv2.dilate(hole, np.ones((7, 7), np.uint8))
+hole = ((hole > 0) & desk).astype(np.uint8)
+# fill what the hands and mouse hid: the keyboard and the wood repeat sideways, so copy the nearest
+# unhidden pixel a whole number of key widths away on the same row; what is left is inpainted
+dimg = img.copy()
+pitch = float(cfg.get('keyW', 36))
+holeb = hole > 0
+left = holeb.copy()
+kb = poly(cfg['kbBox'])
+# keyboard: whole key widths sideways
+ys, xs = np.where(holeb & kb)
+for y, x in zip(ys, xs):
+    for k in (1, -1, 2, -2, 3, -3, 4, -4, 5, -5):
+        sx = int(round(x + k * pitch))
+        if 0 <= sx < W and not holeb[y, sx] and kb[y, sx]:
+            dimg[y, x] = img[y, sx]
+            left[y, x] = False
+            break
+# wood strip and pad: the nearest unhidden pixel of the same zone on the same row (both are even sideways)
+for zone in cfg.get('fillZones', []):
+    z = poly(zone) & ~kb
+    for y in np.unique(np.where(left & z)[0]):
+        row = np.where(z[y] & ~holeb[y])[0]
+        if len(row) == 0:
+            continue
+        for x in np.where(left[y] & z[y])[0]:
+            # mirror around the hole edge so the texture continues instead of repeating one column
+            i = np.searchsorted(row, x)
+            cand = []
+            if i > 0:
+                cand.append(row[i - 1])
+            if i < len(row):
+                cand.append(row[i])
+            src = min(cand, key=lambda c: abs(c - x))
+            d = abs(src - x)
+            mx = src - d if src < x else src + d
+            sx = mx if 0 <= mx < W and z[y, mx] and not holeb[y, mx] else src
+            dimg[y, x] = img[y, sx]
+            left[y, x] = False
+dimg = cv2.inpaint(dimg, left.astype(np.uint8) * 255, 12, cv2.INPAINT_NS)
 dalpha = np.zeros((H, W), np.uint8)
 edgeY = H - cfg.get('frontInset', 34)
 dalpha[deskY:edgeY + 16, :] = 255
@@ -149,6 +200,9 @@ for i in range(16):
     dimg[edgeY + i, :] = col.astype(np.uint8)
 dimg[edgeY, :] = (wc * 1.08).clip(0, 255).astype(np.uint8)
 dimg[edgeY + 15, :] = (wc * 0.45).astype(np.uint8)
+# the desk's back edge: a soft shadow line instead of the picture's light rim against the body
+for i, f in enumerate((0.55, 0.7, 0.85)):
+    dimg[deskY + i, :] = (dimg[deskY + 4, :].astype(np.float32) * f).astype(np.uint8)
 dalpha[:, :6] = 0
 dalpha[:, W - 6:] = 0
 # the picture's frame corners are rounded: keep the desk opaque to the edge
@@ -178,6 +232,9 @@ ys, xs = np.where(filled)
 meta['chair'] = {'bbox': [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]}
 meta['deskBottom'] = int(edgeY + 16)
 meta['keys'] = cfg['keys']
+meta['fingers'] = cfg['fingers']
+meta['rowPitch'] = cfg['rowPitch']
+meta['keyW'] = cfg['keyW']
 meta['grip'] = cfg['grip']
 json.dump(meta, open(f'{out}/meta.json', 'w'), indent=1)
 

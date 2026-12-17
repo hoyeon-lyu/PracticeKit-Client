@@ -80,5 +80,9 @@
   "live2dhud.ui.cam.langcore": "웹캠: LangCore 얼굴 추적 중",
   "live2dhud.ui.anchor.head": "머리 위",
   "live2dhud.ui.anchor.body": "가슴",
-  "live2dhud.ui.anchor.float": "머리 옆에 떠 있음"
+  "live2dhud.ui.anchor.float": "머리 옆에 떠 있음",
+  "live2dhud.ui.studio.loading": "LangCore: 캐릭터 불러오는 중…",
+  "live2dhud.ui.studio.load_failed": "LangCore: 캐릭터를 못 불러옴, 다시 시도 중",
+  "live2dhud.ui.cam.langcore_failed": "웹캠: LangCore가 카메라를 못 엶(%s) → 내장 추적으로",
+  "live2dhud.ui.cam.langcore_starting": "웹캠: LangCore 얼굴 추적 준비 중…"
 }

@@ -96,6 +96,8 @@ final class CharacterPack {
 	final List<Layer> layers = new ArrayList<>();
 	/** The desk, keyboard and mouse for this character (made right after loading). */
 	Desk.Built desk;
+	/** The pack's own drawn desk scene (desk/), used instead of the made one when there. */
+	DeskPicture picture;
 	/** The part of the canvas the character covers (x, y, w, h). */
 	final float[] extent;
 

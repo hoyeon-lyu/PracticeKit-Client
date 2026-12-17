@@ -58,10 +58,10 @@ final class Hud {
 	/** The figure's place for these settings on a sw x sh GUI screen, or null while no character is loaded. */
 	Box box(Config cfg, float sw, float sh) {
 		if (studioShown(cfg)) {
-			// the LangCore frame: as wide as a 3:4 full figure of this height; a pose that shows less (behind a desk)
-			// makes the frame shorter, not the character bigger. The bottom edge stays where the player put it.
-			float w = cfg.size * sh * 0.75F, h = w / studioAspect;
-			return new Box(cfg.x * sw, cfg.y * sh - h, w, h, 1);
+			// the part of the LangCore frame with the character in it (the frame itself is wider: the whole rig canvas)
+			Box f = frameBox(cfg, sw, sh);
+			float[] c = studioContent;
+			return new Box(f.x() + c[0] * f.w(), f.y() + c[1] * f.h(), (c[2] - c[0]) * f.w(), (c[3] - c[1]) * f.h(), 1);
 		}
 		if (pack == null) return null;
 		float[] ext = extent(cfg);
@@ -69,8 +69,54 @@ final class Hud {
 		return new Box(cfg.x * sw, cfg.y * sh - h, w, h, s);
 	}
 
+	/**
+	 * The LangCore frame: as wide as a 3:4 full figure of this height; a pose that shows less (behind a desk) makes the
+	 * frame shorter, not the character bigger. The bottom edge stays where the player put it.
+	 */
+	private Box frameBox(Config cfg, float sw, float sh) {
+		float w = cfg.size * sh * 0.75F, h = w / studioAspect;
+		return new Box(cfg.x * sw, cfg.y * sh - h, w, h, 1);
+	}
+
+	/** Puts the figure (the box {@link #box} gives) at this left / bottom and height: the settings screen's resize. */
+	void place(Config cfg, float sw, float sh, float left, float bottom, float height) {
+		Box b = box(cfg, sw, sh);
+		if (b == null || b.h() <= 0) return;
+		float k = height / b.h();
+		if (studioShown(cfg)) {
+			float[] c = studioContent;
+			float size = cfg.size * k;
+			float fw = size * sh * 0.75F, fh = fw / studioAspect;
+			cfg.size = size;
+			cfg.x = (left - c[0] * fw) / sw;
+			cfg.y = (bottom + (1 - c[3]) * fh) / sh;
+		} else {
+			cfg.size *= k;
+			cfg.x = left / sw;
+			cfg.y = bottom / sh;
+		}
+	}
+
+	private final java.util.Map<String, String> names = new java.util.HashMap<>();
+
+	/** The selected character's name (from its pack.json), without waiting for anything to load. */
+	String nameOf(String folder) {
+		if (folder == null || folder.isEmpty()) return currentName();
+		return names.computeIfAbsent(folder, f -> {
+			for (Path p : List.of(folder().resolve(f).resolve("character-pack/pack.json"), folder().resolve(f).resolve("pack.json"))) {
+				try {
+					com.google.gson.JsonObject o = com.google.gson.JsonParser.parseString(Files.readString(p)).getAsJsonObject();
+					if (o.has("name")) return o.get("name").getAsString();
+				} catch (Exception ignored) {
+				}
+			}
+			return f;
+		});
+	}
+
 	/** The figure's extent, with the desk when it is shown. */
 	private float[] extent(Config cfg) {
+		if (cfg.keyboard && pack.picture != null) return pack.picture.extent;
 		return cfg.keyboard && pack.desk != null ? pack.desk.extent() : pack.extent;
 	}
 
@@ -107,6 +153,11 @@ final class Hud {
 				CharacterPack p = CharacterPack.load(dir);
 				try {
 					p.desk = Desk.build(p, mouseLeft());
+				} catch (Throwable t) { // no desk (e.g. no AWT): the character still works
+					Live2DHud.LOG.warn("Live2D HUD: no desk: {}", t.toString());
+				}
+				try {
+					p.picture = DeskPicture.load(p, mouseLeft());
 				} catch (Throwable t) { // no desk (e.g. no AWT): the character still works
 					Live2DHud.LOG.warn("Live2D HUD: no desk: {}", t.toString());
 				}
@@ -238,6 +289,8 @@ final class Hud {
 	private CompletableFuture<Desk.Built> rebuildingDesk;
 
 	/** Makes the desk again when the main hand option changed (textures are made again too). */
+	private CompletableFuture<DeskPicture> rebuildingPicture;
+
 	private void checkDesk() {
 		if (rebuildingDesk != null) {
 			if (!rebuildingDesk.isDone()) return;
@@ -251,6 +304,22 @@ final class Hud {
 			return;
 		}
 		boolean want = mouseLeft();
+		if (pack.picture != null && pack.picture.mouseLeft != want && rebuildingPicture == null && making == null) {
+			CharacterPack p = pack;
+			rebuildingPicture = CompletableFuture.supplyAsync(() -> {
+				try {
+					return DeskPicture.load(p, want);
+				} catch (IOException e) {
+					return null;
+				}
+			}, WORKER);
+		}
+		if (rebuildingPicture != null && rebuildingPicture.isDone()) {
+			pack.picture = rebuildingPicture.join();
+			rebuildingPicture = null;
+			releaseTextures();
+			making = null;
+		}
 		if (pack.desk != null && pack.desk.mouseLeft() != want && making == null) {
 			CharacterPack p = pack;
 			rebuildingDesk = CompletableFuture.supplyAsync(() -> Desk.build(p, want), WORKER);
@@ -259,9 +328,10 @@ final class Hud {
 
 	/** The character's layers and the desk's. */
 	private static List<CharacterPack.Layer> all(CharacterPack p) {
-		if (p.desk == null) return p.layers;
+		if (p.desk == null && p.picture == null) return p.layers;
 		List<CharacterPack.Layer> out = new ArrayList<>(p.layers);
-		out.addAll(p.desk.layers());
+		if (p.desk != null) out.addAll(p.desk.layers());
+		if (p.picture != null) out.addAll(p.picture.layers());
 		return out;
 	}
 
@@ -271,10 +341,15 @@ final class Hud {
 	private int streamW, streamH, streamGen;
 	private long streamSeq = -1;
 	private float studioAspect = 0.75F;
+	private float[] studioContent = {0, 0, 1, 1};
 	private boolean javaCam;
 	private int javaCamera = -1;
 	private long camAskedNanos;
 	private int recenterCount;
+
+	boolean javaCamOn() {
+		return javaCam;
+	}
 
 	/** The LangCore frames are what is drawn (on, and frames arriving). */
 	boolean studioShown(Config cfg) {
@@ -364,8 +439,11 @@ final class Hud {
 			want = true;
 		} else {
 			if (camAskedNanos == 0) camAskedNanos = now;
-			// LangCore had 10 s to open the camera
-			want = javaCam || !"webcam".equals(Studio.camStatus()) && now - camAskedNanos > 10_000_000_000L;
+			// LangCore's tracker first: the built-in one only when it says it cannot open the camera, or it is still
+			// not tracking after 45 s (it loads its face model first). Never both at once.
+			String st = Studio.camStatus();
+			long waited = now - camAskedNanos;
+			want = javaCam || st.startsWith("failed") && waited > 1_500_000_000L || !"webcam".equals(st) && waited > 45_000_000_000L;
 		}
 		if (want != javaCam || want && javaCamera != cfg.camera) {
 			if (want && javaCam) Webcam.restart(cfg.camera);
@@ -393,6 +471,7 @@ final class Hud {
 		LinearTexture.writeStream(streamId, f.rgba(), f.w(), f.h());
 		streamSeq = f.seq();
 		studioAspect = f.w() / (float) f.h();
+		studioContent = f.content();
 	}
 
 	private void drawStudio(GuiGraphicsExtractor g, Box b) {
@@ -425,7 +504,7 @@ final class Hud {
 			if (studio) {
 				takeFrame();
 				if (streamId != null) {
-					if (cfg.visible) drawStudio(g, box(cfg, sw, sh));
+					if (cfg.visible) drawStudio(g, frameBox(cfg, sw, sh));
 					return;
 				}
 			}
@@ -457,6 +536,18 @@ final class Hud {
 		camShift = camX * 18;
 		camLean = camX * 1.5F;
 
+		if (cfg.keyboard && pack.picture != null) {
+			// clipped to the frame: the rig's legs go on below the desk's front edge
+			pose.popMatrix();
+			g.enableScissor((int) Math.floor(b.x()), (int) Math.floor(b.y()), (int) Math.ceil(b.x() + b.w()), (int) Math.ceil(b.y() + b.h()));
+			pose.pushMatrix();
+			pose.translate(ox, oy);
+			pose.scale(s, s);
+			drawPictureScene(g, pose, faceX0(camYaw), faceY0(camPitch));
+			pose.popMatrix();
+			g.disableScissor();
+			return;
+		}
 		boolean typing = cfg.keyboard && pack.desk != null;
 		int armsAfter = -1; // with the keyboard the arms come forward: drawn right after the last body layer
 		if (typing) {
@@ -479,6 +570,68 @@ final class Hud {
 	}
 
 	private float camShift, camLean;
+
+	private static float faceX0(float camYaw) {
+		return camYaw * 32;
+	}
+
+	private static float faceY0(float camPitch) {
+		return camPitch * 60;
+	}
+
+	private float picPress, picMouseX, picMouseY;
+
+	/**
+	 * The pack's drawn desk scene: chair, the rig (its own arms hidden), the picture's upper arms right after the body,
+	 * then desk, mouse, key lights and the forearms with the hands on top. The keyboard hand dips a little on each held
+	 * key (which lights up); the mouse hand moves with the mouse.
+	 */
+	private void drawPictureScene(GuiGraphicsExtractor g, Matrix3x2fStack pose, float faceX, float faceY) {
+		DeskPicture d = pack.picture;
+		boolean anyKey = false;
+		for (Keys.Key k : d.glows.keySet()) anyKey |= Keys.down(k);
+		float a = 0.35F;
+		picPress += ((anyKey ? 1 : 0) - picPress) * a;
+		picMouseX += (Keys.mouseX * 0.35F - picMouseX) * a;
+		picMouseY += (Keys.mouseY * 0.25F - picMouseY) * a;
+		// seated: the webcam's lean is kept small
+		camShift *= 0.25F;
+		camLean *= 0.25F;
+		drawPic(g, pose, d.chair, 0, 0, 1);
+		int armsAfter = -1;
+		for (int i = 0; i < pack.layers.size(); i++) {
+			CharacterPack.Role r = pack.layers.get(i).role;
+			if (r == CharacterPack.Role.BODY || r == CharacterPack.Role.CORD) armsAfter = i;
+		}
+		List<CharacterPack.Layer> layers = pack.layers;
+		for (int i = 0; i < layers.size(); i++) {
+			CharacterPack.Layer l = layers.get(i);
+			if (l.role != CharacterPack.Role.ARM) drawLayer(g, pose, l, faceX, faceY, false);
+			if (i == armsAfter) {
+				drawPic(g, pose, d.upR, d.mouseArm == d.loR ? picMouseX * 0.3F : 0, 0, 1);
+				drawPic(g, pose, d.upL, d.mouseArm == d.loL ? picMouseX * 0.3F : 0, 0, 1);
+			}
+		}
+		drawPic(g, pose, d.desk, 0, 0, 1);
+		drawPic(g, pose, d.mouse, picMouseX, picMouseY, 1);
+		for (var e : d.glows.entrySet()) if (Keys.down(e.getKey())) drawPic(g, pose, e.getValue(), 0, 0, 0.85F);
+		drawPic(g, pose, d.kbArm, 0, picPress * 1.6F, 1);
+		boolean click = Keys.down(Keys.Key.ATTACK) || Keys.down(Keys.Key.USE);
+		drawPic(g, pose, d.mouseArm, picMouseX, picMouseY + (click ? 1.2F : 0), 1);
+	}
+
+	private void drawPic(GuiGraphicsExtractor g, Matrix3x2fStack pose, CharacterPack.Layer l, float dx, float dy, float alpha) {
+		Tex t = textures.get(l);
+		if (t == null || alpha <= 0.01F) return;
+		pose.pushMatrix();
+		pose.translate(dx, dy);
+		float px = l.box[2] / (t.w - 2 * t.pad), py = l.box[3] / (t.h - 2 * t.pad);
+		pose.translate(l.box[0] - t.pad * px, l.box[1] - t.pad * py);
+		pose.scale(px, py);
+		int ai = Math.max(0, Math.min(255, Math.round(alpha * 255)));
+		g.blit(RenderPipelines.GUI_TEXTURED, t.id, 0, 0, 0F, 0F, t.w, t.h, t.w, t.h, t.w, t.h, ai << 24 | 0xFFFFFF);
+		pose.popMatrix();
+	}
 
 	private void drawLayer(GuiGraphicsExtractor g, Matrix3x2fStack pose, CharacterPack.Layer l, float faceX, float faceY, boolean typing) {
 		Tex t = textures.get(l);

@@ -1,0 +1,368 @@
+From 8941baecc7e7eb64620fd035ccc9985c06e3c08e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 09:38:56 +0900
+Subject: [PATCH 9/9] MC HUD: finger presses on the desk picture (part warps),
+ key lights on the pressed keys, calmer seated body; retry failed loads,
+ report loading and webcam errors
+
+---
+ src/engine/webglRenderer.ts |  46 ++++++++++++-
+ src/mc/McApp.ts             |  25 +++++--
+ src/mc/deskArt.ts           | 134 ++++++++++++++++++++++++++----------
+ src/mc/mcPose.ts            |   6 +-
+ 4 files changed, 166 insertions(+), 45 deletions(-)
+
+diff --git a/src/engine/webglRenderer.ts b/src/engine/webglRenderer.ts
+index 9bd0c2e..4dd4670 100644
+--- a/src/engine/webglRenderer.ts
++++ b/src/engine/webglRenderer.ts
+@@ -2274,6 +2274,30 @@ export class Live2DWebGLRenderer {
+     if (changed && part) part.needsDeform = true;
+   }
+ 
++  /**
++   * Local nudges of a part's rest mesh (before its pose): each (x, y, r, dx, dy) moves the points
++   * within r of (x, y) by up to (dx, dy), fading out smoothly toward r. Lets a host press one finger
++   * of a hand picture without cutting the fingers apart. null or [] removes them.
++   */
++  private partWarps = new Map<string, Float32Array>();
++
++  public setPartWarp(partId: string, warps: ReadonlyArray<readonly [number, number, number, number, number]> | null): void {
++    const part = this.parts.find((p) => p.meta.id === partId);
++    const prev = this.partWarps.get(partId);
++    if (!warps || warps.length === 0) {
++      if (prev) {
++        this.partWarps.delete(partId);
++        if (part) part.needsDeform = true;
++      }
++      return;
++    }
++    const next = new Float32Array(warps.length * 5);
++    warps.forEach((w, i) => next.set(w, i * 5));
++    if (prev && prev.length === next.length && prev.every((v, i) => Math.abs(v - next[i]) < 1e-3)) return;
++    this.partWarps.set(partId, next);
++    if (part) part.needsDeform = true;
++  }
++
+   public updatePartState(partStates: Record<string, { visible: boolean; opacity: number }>): void {
+     let anyAnimProp = false;
+     for (const p of this.parts) {
+@@ -3561,10 +3585,28 @@ export class Live2DWebGLRenderer {
+     const hasH9Warp = h9GroupActive || h9PartActive;
+ 
+     const pose = this.partPoses.size > 0 ? this.partPoses.get(part.meta.id) : undefined;
++    const warp = this.partWarps.size > 0 ? this.partWarps.get(part.meta.id) : undefined;
+     const sceneStatic = part.meta.id.startsWith('scene_');
+     for (let i = 0; i < base.length; i += 2) {
+-      const rx = base[i];
+-      const ry = base[i + 1];
++      let rx = base[i];
++      let ry = base[i + 1];
++      if (warp) {
++        let ox = 0;
++        let oy = 0;
++        for (let k = 0; k < warp.length; k += 5) {
++          const ddx = rx - warp[k];
++          const ddy = ry - warp[k + 1];
++          const r = warp[k + 2];
++          const d2 = ddx * ddx + ddy * ddy;
++          if (d2 >= r * r) continue;
++          const t = 1 - Math.sqrt(d2) / r;
++          const f = t * t * (3 - 2 * t);
++          ox += warp[k + 3] * f;
++          oy += warp[k + 4] * f;
++        }
++        rx += ox;
++        ry += oy;
++      }
+       const bx0 = pose ? pose[0] * rx + pose[2] * ry + pose[4] : rx;
+       const by0 = pose ? pose[1] * rx + pose[3] * ry + pose[5] : ry;
+       const u = uvs[i];
+diff --git a/src/mc/McApp.ts b/src/mc/McApp.ts
+index fdf7bf6..d493a1c 100644
+--- a/src/mc/McApp.ts
++++ b/src/mc/McApp.ts
+@@ -135,6 +135,9 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+   let expressionId = 'default';
+   let lastRecenter = 0;
+   let webcamStarting = false;
++  /** Why the camera could not be opened (until the webcam is switched off and on again). */
++  let webcamError = '';
++  let lastLoadFailed = 0;
+   let infoKey = '';
+   let lastSend = 0;
+   let sending = false;
+@@ -199,7 +202,9 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+     const entry = packs.find((p) => p.folder === want) ?? packs[0];
+     if (!entry) return;
+     const key = `${entry.folder}|${accessoriesKey(control.accessories)}|${pose.structureKey()}`;
+-    if (key === loadedKey || loading) return;
++    if (loading) return;
++    // a failed load is tried again after a few seconds
++    if (key === loadedKey && !(lastLoadFailed && performance.now() - lastLoadFailed > 4000)) return;
+     loading = (async () => {
+       try {
+         const res = await fetch(entry.pack.rigUrl, { cache: 'no-store' });
+@@ -219,10 +224,12 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+         applyAccessoryPlacement();
+         renderer.updatePartState(partStates());
+         loadedKey = key;
++        lastLoadFailed = 0;
+         void sendInfo();
+       } catch (err) {
+         console.warn('[mc] load failed', err);
+-        loadedKey = key; // don't retry every frame; a new control state retries
++        loadedKey = key; // not every frame: again in a few seconds
++        lastLoadFailed = performance.now();
+       } finally {
+         loading = null;
+       }
+@@ -289,11 +296,16 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+     }
+     if (JSON.stringify(prev.accessories ?? []) !== JSON.stringify(next.accessories ?? [])) applyAccessoryPlacement();
+     trackingConfig.mirror = next.mirror !== false;
+-    if (next.webcam && !tracker.isRunning() && !webcamStarting) {
++    if (!next.webcam) webcamError = ''; // switching it off and on tries again
++    if (next.webcam && !tracker.isRunning() && !webcamStarting && !webcamError) {
+       webcamStarting = true;
+       tracker
+         .start(video, 'Camera access is unavailable.')
+-        .catch((err) => console.warn('[mc] webcam', err))
++        .catch((err) => {
++          console.warn('[mc] webcam', err);
++          const e = err as { name?: string; message?: string };
++          webcamError = (e?.name || e?.message || String(err) || 'error').slice(0, 60);
++        })
+         .finally(() => {
+           webcamStarting = false;
+         });
+@@ -353,8 +365,9 @@ export async function startMcApp(root: HTMLElement): Promise<void> {
+     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+     sending = true;
+     try {
+-      const status = tracker.isRunning() ? 'webcam' : webcamStarting ? 'starting' : 'off';
+-      const res = await fetch(`mc/frame?w=${w}&h=${h}&seq=${++seq}&cam=${status}`, {
++      const status = tracker.isRunning() ? 'webcam' : webcamStarting ? 'starting' : webcamError ? `failed:${webcamError}` : 'off';
++      const load = loading ? 1 : lastLoadFailed ? 2 : 0;
++      const res = await fetch(`mc/frame?w=${w}&h=${h}&seq=${++seq}&load=${load}&cam=${encodeURIComponent(status)}`, {
+         method: 'POST',
+         body: pixels,
+         headers: { 'Content-Type': 'application/octet-stream' },
+diff --git a/src/mc/deskArt.ts b/src/mc/deskArt.ts
+index 00dfcc0..ab71eae 100644
+--- a/src/mc/deskArt.ts
++++ b/src/mc/deskArt.ts
+@@ -31,6 +31,10 @@ interface Meta {
+   deskBottom: number;
+   keys: Record<string, Vec>;
+   grip: Vec;
++  /** Fingertips (picture px) of the keyboard hand (L) and the mouse hand (R). */
++  fingers: { L: Record<Finger, Vec>; R: Partial<Record<Finger, Vec>> };
++  rowPitch: number;
++  keyW: number;
+   arm_R_up: Box;
+   arm_R_lo: Box;
+   arm_L_up: Box;
+@@ -41,6 +45,30 @@ interface Meta {
+ }
+ 
+ const GLOWS = 4;
++type Finger = 'thumb' | 'index' | 'middle' | 'ring' | 'pinky';
++
++/**
++ * Which finger of the keyboard hand presses a key, and where that key is from the finger's resting tip:
++ * rows toward the viewer (the keyboard faces the character, so rows further from them are lower in the
++ * picture) and key widths toward the character's left (the viewer's right).
++ */
++const KEY_FINGER: Record<string, [Finger, number, number]> = {
++  a: ['ring', 0, 0],
++  s: ['middle', 0, 0],
++  d: ['index', 0, 0],
++  f: ['index', 0, -1],
++  w: ['middle', 1, 0],
++  q: ['ring', 1, 0],
++  e: ['index', 1, 0],
++  r: ['index', 1, -1],
++  space: ['thumb', 0, 0],
++  shift: ['pinky', -1, 0.4],
++  ctrl: ['pinky', -2, 0.6],
++  tab: ['pinky', 1, 0.3],
++  '1': ['ring', 2, 0.2],
++  '2': ['middle', 2, 0.2],
++  '3': ['index', 2, 0.2],
++};
+ const LAYERS = ['arm_R_up', 'arm_R_lo', 'arm_L_up', 'arm_L_lo', 'mouse', 'desk', 'chair'] as const;
+ type Layer = (typeof LAYERS)[number];
+ 
+@@ -101,9 +129,7 @@ export class DeskArt {
+     private readonly glowR: number
+   ) {}
+ 
+-  private kbOff: Vec = [0, 0];
+   private mouseOff: Vec = [0, 0];
+-  private press = 0;
+   private lastGlow = '';
+ 
+   /** The pack's desk picture, or null when it has none. */
+@@ -195,7 +221,7 @@ export class DeskArt {
+     for (const side of ['R', 'L'] as const) {
+       const f = this.armFrame(side);
+       out.push(meta(`arm_${side}_deskup`, this.srcs[this.armOn(side, 'up')], bodyZ + 0.5, this.box(this.armOn(side, 'up')), f.pivot, [6, 8]));
+-      out.push(meta(`arm_${side}_desk`, this.srcs[this.armOn(side, 'lo')], top + 6, this.box(this.armOn(side, 'lo')), f.pivot, [6, 8]));
++      out.push(meta(`arm_${side}_desk`, this.srcs[this.armOn(side, 'lo')], top + 6, this.box(this.armOn(side, 'lo')), f.pivot, [24, 30]));
+     }
+     return out;
+   }
+@@ -225,47 +251,80 @@ export class DeskArt {
+     return this.box('chair').y;
+   }
+ 
++  /** Picture position of a key: the resting tip of its finger moved by rows / key widths. */
++  private keyAt(key: string): { finger: Finger; tip: Vec; at: Vec } | null {
++    const kf = KEY_FINGER[key];
++    if (!kf) return null;
++    const tip = this.meta.fingers.L[kf[0]];
++    if (!tip) return null;
++    return { finger: kf[0], tip, at: [tip[0] + kf[2] * this.meta.keyW, tip[1] + kf[1] * this.meta.rowPitch] };
++  }
++
++
+   apply(renderer: Live2DWebGLRenderer, input: DeskArtInput, dt: number): void {
+     const s = this.scale;
+-    const keys = input.keys.map((k) => k.toLowerCase()).filter((k) => this.meta.keys[k]);
+-    // keyboard hand: leans toward the held keys and presses down a little
+-    const homeKeys = ['w', 'a', 's', 'd'].filter((k) => this.meta.keys[k]);
+-    const home = homeKeys.reduce<Vec>((acc, k) => [acc[0] + this.meta.keys[k][0] / homeKeys.length, acc[1] + this.meta.keys[k][1] / homeKeys.length], [0, 0]);
+-    let want: Vec = [0, 0];
+-    if (keys.length) {
+-      let x = 0;
+-      let y = 0;
+-      for (const k of keys) {
+-        x += this.meta.keys[k][0] / keys.length;
+-        y += this.meta.keys[k][1] / keys.length;
+-      }
+-      want = [clamp((x - home[0]) * 0.3, -14, 14) * s * (this.mirror ? -1 : 1), clamp((y - home[1]) * 0.3, -8, 8) * s];
++    const raw = input.keys.map((k) => k.toLowerCase());
++    const keys = raw.filter((k) => KEY_FINGER[k]);
++    const kp = 1 - Math.exp(-dt * 30);
++    // each finger eases toward the key it holds (and back home)
++    const fingerWant: Partial<Record<Finger, Vec>> = {};
++    for (const k of keys) {
++      const ka = this.keyAt(k);
++      if (ka && !fingerWant[ka.finger]) fingerWant[ka.finger] = [ka.at[0] - ka.tip[0], ka.at[1] - ka.tip[1]];
++    }
++    const warpsL: Array<[number, number, number, number, number]> = [];
++    for (const f of ['thumb', 'index', 'middle', 'ring', 'pinky'] as Finger[]) {
++      const tip = this.meta.fingers.L[f];
++      if (!tip) continue;
++      const want = fingerWant[f];
++      const cur = this.fingerOff[f] ?? [0, 0, 0];
++      const t: [number, number, number] = [want ? want[0] : 0, want ? want[1] : 0, want ? 1 : 0];
++      for (let i = 0; i < 3; i++) cur[i] = lerp(cur[i], t[i], kp);
++      this.fingerOff[f] = cur;
++      if (Math.abs(cur[0]) + Math.abs(cur[1]) + cur[2] < 0.02) continue;
++      // reach toward the key and press down a little; the bump fades out up the finger
++      const p = this.map(tip);
++      const dx = cur[0] * s * (this.mirror ? -1 : 1);
++      const dy = (cur[1] + cur[2] * 2.5) * s;
++      warpsL.push([p[0], p[1] - this.meta.rowPitch * 0.4 * s, this.meta.rowPitch * 2.6 * s, dx, dy]);
+     }
+-    const k = 1 - Math.exp(-dt * 18);
+-    this.kbOff = [lerp(this.kbOff[0], want[0], k), lerp(this.kbOff[1], want[1], k)];
+-    this.press = lerp(this.press, keys.length ? 1 : 0, 1 - Math.exp(-dt * 22));
++    // the mouse hand clicks with the index (attack) and middle (use) finger
++    const warpsR: Array<[number, number, number, number, number]> = [];
++    const clicks: Array<[Finger, boolean]> = [['index', raw.includes('attack')], ['middle', raw.includes('use')]];
++    for (const [f, on] of clicks) {
++      const tip = this.meta.fingers.R[f];
++      if (!tip) continue;
++      const cur = this.fingerOff[`R${f}`] ?? [0, 0, 0];
++      cur[2] = lerp(cur[2], on ? 1 : 0, kp);
++      this.fingerOff[`R${f}`] = cur;
++      if (cur[2] < 0.02) continue;
++      const p = this.map(tip);
++      warpsR.push([p[0], p[1] - this.meta.rowPitch * 0.4 * s, this.meta.rowPitch * 2.2 * s, 0, cur[2] * 2.2 * s]);
++    }
++    const kbSide: 'R' | 'L' = this.mirror ? 'R' : 'L';
++    const mSide: 'R' | 'L' = kbSide === 'R' ? 'L' : 'R';
++    renderer.setPartWarp(`arm_${kbSide}_desk`, warpsL);
++    renderer.setPartWarp(`arm_${mSide}_desk`, warpsR);
++
++    // the mouse (with its hand) slides with the view
+     const m = input.mouse;
+-    const mw: Vec = [clamp(m[0], -1, 1) * 16 * s, clamp(m[1], -1, 1) * 6 * s];
++    const mw: Vec = [clamp(m[0], -1, 1) * 9 * s, clamp(m[1], -1, 1) * 4 * s];
+     const km = 1 - Math.exp(-dt * 12);
+     this.mouseOff = [lerp(this.mouseOff[0], mw[0], km), lerp(this.mouseOff[1], mw[1], km)];
+-
+-    const kbSide: 'R' | 'L' = this.mirror ? 'R' : 'L';
+-    const mSide: 'R' | 'L' = kbSide === 'R' ? 'L' : 'R';
+-    const armPose = (side: 'R' | 'L', off: Vec, dip: number): Mat => {
++    const armPose = (side: 'R' | 'L', off: Vec): Mat => {
+       const { pivot, len } = this.armFrame(side);
+       // the hand (at the bottom) moves by `off`: turn about the shoulder for x, stretch for y
+-      return turnAbout(pivot, -off[0] / len, 1 + (off[1] + dip) / len);
++      return turnAbout(pivot, -off[0] / len, 1 + off[1] / len);
+     };
+-    const setArm = (side: 'R' | 'L', m: Mat) => {
+-      renderer.setPartPose(`arm_${side}_deskup`, m);
+-      renderer.setPartPose(`arm_${side}_desk`, m);
++    const setArm = (side: 'R' | 'L', mat: Mat) => {
++      renderer.setPartPose(`arm_${side}_deskup`, mat);
++      renderer.setPartPose(`arm_${side}_desk`, mat);
+     };
+-    setArm(kbSide, armPose(kbSide, this.kbOff, this.press * 2.2 * s));
+-    const raw = input.keys.map((k) => k.toLowerCase());
+-    const click = raw.includes('attack') || raw.includes('use') ? 1.2 * s : 0;
+-    setArm(mSide, armPose(mSide, this.mouseOff, click));
++    setArm(kbSide, armPose(kbSide, [0, 0]));
++    setArm(mSide, armPose(mSide, this.mouseOff));
+     renderer.setPartPose('scene_mouse', translate(this.mouseOff[0], this.mouseOff[1]));
+ 
++    // lights on the held keys
+     const held = keys.slice(0, GLOWS);
+     const sig = held.join(',');
+     if (sig !== this.lastGlow) {
+@@ -273,13 +332,16 @@ export class DeskArt {
+       const states: Record<string, { visible: boolean; opacity: number }> = {};
+       for (let i = 0; i < GLOWS; i++) {
+         const key = held[i];
+-        states[`scene_glow${i}`] = { visible: Boolean(key), opacity: 0.85 };
+-        if (key) {
+-          const p = this.map(this.meta.keys[key]);
+-          renderer.setPartPose(`scene_glow${i}`, translate(p[0], p[1]));
++        const ka = key ? this.keyAt(key) : null;
++        states[`scene_glow${i}`] = { visible: Boolean(ka), opacity: 0.85 };
++        if (ka) {
++          const p = this.map(ka.at);
++          renderer.setPartPose(`scene_glow${i}`, translate(p[0], p[1] + this.meta.rowPitch * 0.3 * s));
+         }
+       }
+       renderer.updatePartState(states);
+     }
+   }
++
++  private fingerOff: Record<string, [number, number, number]> = {};
+ }
+diff --git a/src/mc/mcPose.ts b/src/mc/mcPose.ts
+index 2677ef7..6f1d10b 100644
+--- a/src/mc/mcPose.ts
++++ b/src/mc/mcPose.ts
+@@ -834,9 +834,13 @@ export class McPose {
+     return { R, L };
+   }
+ 
+-  apply(renderer: Live2DWebGLRenderer, rig: ParsedRigManifest, _params: ParamValues, dt: number): void {
++  apply(renderer: Live2DWebGLRenderer, rig: ParsedRigManifest, params: ParamValues, dt: number): void {
+     this.time += dt;
+     if (this.id() === 'desk' && this.art) {
++      // seated with the hands on the desk: the body leans and sways much less (the head still turns)
++      for (const k of ['ParamBodyAngleX', 'ParamBodyAngleY', 'ParamBodyAngleZ', 'ParamBodyPosX', 'ParamBodyPosY', 'ParamBodyPosZ'] as const) {
++        params[k] *= 0.25;
++      }
+       this.art.apply(renderer, { keys: this.state.keys ?? [], mouse: this.state.mouse ?? [0, 0] }, dt);
+       return;
+     }
+-- 
+2.43.0
+

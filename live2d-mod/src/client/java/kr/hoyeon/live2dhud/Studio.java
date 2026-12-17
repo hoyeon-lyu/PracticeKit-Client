@@ -43,7 +43,8 @@ final class Studio {
 	private Studio() {
 	}
 
-	record Frame(int w, int h, byte[] rgba, long seq) {
+	/** One frame, and the part of it with something drawn (u0, v0, u1, v1 as fractions of the frame). */
+	record Frame(int w, int h, byte[] rgba, long seq, float[] content) {
 	}
 
 	private static final Gson GSON = new Gson();
@@ -56,6 +57,8 @@ final class Studio {
 	private static volatile Frame frame;
 	private static volatile long frameNanos;
 	private static volatile String camStatus = "off";
+	/** 0 shown, 1 loading a character, 2 the last load failed (tried again). */
+	private static volatile int loadState;
 	private static volatile JsonObject info;
 	private static long startedNanos;
 	private static int restarts;
@@ -79,6 +82,28 @@ final class Studio {
 
 	static String camStatus() {
 		return camStatus;
+	}
+
+	static int loadState() {
+		return loadState;
+	}
+
+	/** The rows and columns that have something drawn (alpha), as fractions; the whole frame when empty. */
+	static float[] content(byte[] px, int w, int h) {
+		int x0 = w, y0 = h, x1 = -1, y1 = -1;
+		for (int y = 0; y < h; y += 2) {
+			int row = y * w * 4;
+			for (int x = 0; x < w; x += 2) {
+				if ((px[row + x * 4 + 3] & 0xFF) > 24) {
+					if (x < x0) x0 = x;
+					if (x > x1) x1 = x;
+					if (y < y0) y0 = y;
+					y1 = y;
+				}
+			}
+		}
+		if (x1 < 0) return new float[]{0, 0, 1, 1};
+		return new float[]{Math.max(0, x0 - 2) / (float) w, Math.max(0, y0 - 2) / (float) h, Math.min(w, x1 + 3) / (float) w, Math.min(h, y1 + 3) / (float) h};
 	}
 
 	static JsonObject info() {
@@ -158,7 +183,12 @@ final class Studio {
 
 	private static synchronized void launch(String exe) throws IOException {
 		killBrowser();
-		Path profile = configDir().resolve("browser-profile");
+		killLeftovers();
+		// a profile of its own per game process: a browser left behind by a crashed game cannot lock it
+		long me = ProcessHandle.current().pid();
+		Path profiles = configDir().resolve("browser-profiles");
+		Path profile = profiles.resolve(String.valueOf(me));
+		cleanProfiles(profiles, me);
 		Files.createDirectories(profile);
 		String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/" + token + "/index.html?mode=mc";
 		List<String> cmd = new ArrayList<>(List.of(exe,
@@ -183,13 +213,71 @@ final class Studio {
 			cmd.add("--no-sandbox");
 		}
 		cmd.add(url);
+		boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+		if (!windows) {
+			// a tiny shell keeps watch: when the game process is gone (even killed), the browser goes too
+			List<String> w = new ArrayList<>(List.of("/bin/sh", "-c",
+				"g=$1; shift; \"$@\" & c=$!; trap 'kill $c 2>/dev/null; exit 0' TERM INT HUP; "
+					+ "while kill -0 \"$g\" 2>/dev/null && kill -0 $c 2>/dev/null; do sleep 1; done; "
+					+ "kill $c 2>/dev/null; sleep 3; kill -9 $c 2>/dev/null; exit 0",
+				"live2dhud-browser", String.valueOf(me)));
+			w.addAll(cmd);
+			cmd = w;
+		}
 		ProcessBuilder pb = new ProcessBuilder(cmd);
 		pb.redirectErrorStream(true);
 		pb.redirectOutput(ProcessBuilder.Redirect.to(configDir().resolve("browser.log").toFile()));
 		browser = pb.start();
+		try {
+			Files.writeString(configDir().resolve("browser.pid"), String.valueOf(browser.pid()));
+		} catch (IOException ignored) {
+		}
 		startedNanos = System.nanoTime();
 		state = "starting";
 		Live2DHud.LOG.info("Live2D HUD: LangCore renderer in {}", exe);
+	}
+
+	/** A browser this mod started in an earlier game session (it crashed before stopping it). */
+	private static void killLeftovers() {
+		Path f = configDir().resolve("browser.pid");
+		try {
+			if (!Files.isRegularFile(f)) return;
+			long pid = Long.parseLong(Files.readString(f).trim());
+			ProcessHandle.of(pid).ifPresent(h -> {
+				String cmd = h.info().commandLine().orElse("");
+				if (cmd.contains("live2dhud")) {
+					h.descendants().forEach(ProcessHandle::destroy);
+					h.destroy();
+				}
+			});
+			// browsers whose profile is under ours, whatever started them
+			ProcessHandle.allProcesses().forEach(h -> {
+				String cmd = h.info().commandLine().orElse("");
+				if (cmd.contains("live2dhud") && cmd.contains("browser-profile") && cmd.contains("--headless")
+					&& !cmd.contains("browser-profiles" + java.io.File.separator + ProcessHandle.current().pid())) {
+					h.destroy();
+				}
+			});
+		} catch (Exception ignored) {
+		}
+	}
+
+	/** Profiles of game processes that are gone. */
+	private static void cleanProfiles(Path dir, long me) {
+		try (Stream<Path> s = Files.isDirectory(dir) ? Files.list(dir) : Stream.empty()) {
+			for (Path p : s.toList()) {
+				try {
+					long pid = Long.parseLong(p.getFileName().toString());
+					if (pid != me && ProcessHandle.of(pid).isEmpty()) deleteTree(p);
+				} catch (NumberFormatException | IOException ignored) {
+				}
+			}
+		} catch (IOException ignored) {
+		}
+		try {
+			deleteTree(configDir().resolve("browser-profile")); // the shared profile of 1.2.0
+		} catch (IOException ignored) {
+		}
 	}
 
 	/** Restarts the browser when it died or stopped sending frames; gives up after a few tries. */
@@ -356,12 +444,14 @@ final class Studio {
 					}
 					if (w > 0 && h > 0 && body.length == w * h * 4) {
 						Frame old = frame;
-						frame = new Frame(w, h, straighten(body, w, h), old == null ? 1 : old.seq + 1);
+						byte[] px = straighten(body, w, h);
+						frame = new Frame(w, h, px, old == null ? 1 : old.seq + 1, content(px, w, h));
 						frameNanos = System.nanoTime();
 						state = "running";
 					}
 					String cam = q.get("cam");
 					if (cam != null) camStatus = cam;
+					loadState = parse(q.get("load"));
 					send(x, 200, "application/json", control.getBytes(StandardCharsets.UTF_8));
 					return;
 				}
