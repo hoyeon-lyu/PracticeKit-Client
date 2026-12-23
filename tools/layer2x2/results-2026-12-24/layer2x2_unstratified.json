@@ -1,0 +1,248 @@
+{
+  "title": "PracticeKit 2x2 layer-isolation evaluation",
+  "seed": 20261218,
+  "bootstrap_resamples": 20000,
+  "permutation_resamples": 20000,
+  "score_definition": {
+    "A_win": 1.0,
+    "draw": 0.5,
+    "A_loss": 0.0
+  },
+  "interval_method": "round-level percentile bootstrap; resample within each condition for factorial contrasts",
+  "permutation_method": "Freedman-Lane residual permutation. For each contrast, fit its reduced null model, permute round residuals across observations, add them to the fixed fitted values, and recompute the contrast. Requires exchangeable residuals under the reduced model; not an exact block randomization because the supplied round files do not encode matched blocks.",
+  "conditions": {
+    "zq": {
+      "condition": "zq",
+      "label": "both Q removed",
+      "n": 144,
+      "wins_a": 53,
+      "losses_a": 55,
+      "draws": 36,
+      "score_mean": 0.4930555555555556,
+      "score_ci95": [
+        0.4236111111111111,
+        0.5625
+      ],
+      "hp_diff_end_mean": -0.6207832867013889,
+      "hp_diff_end_ci95": [
+        -3.134085372279514,
+        1.9607658294253472
+      ],
+      "a_side": {
+        "west": 72,
+        "east": 72
+      },
+      "model_sha256": "3c92b830fa8952c2e5d8cd22cb48429fe5cdf4c9d2ac0990df793e3c806c8715",
+      "integrity": {
+        "no_movement_60s": 4,
+        "stalled_60s": 0,
+        "timeout": 36,
+        "wall_recovery_attempts": 109,
+        "wall_recovery_successes": 71,
+        "wall_recovery_failures": 38,
+        "wall_recovery_attempts_a": 51,
+        "wall_recovery_attempts_b": 58
+      }
+    },
+    "zqi": {
+      "condition": "zqi",
+      "label": "Intent Q removed",
+      "n": 144,
+      "wins_a": 58,
+      "losses_a": 54,
+      "draws": 32,
+      "score_mean": 0.5138888888888888,
+      "score_ci95": [
+        0.4409722222222222,
+        0.5833333333333334
+      ],
+      "hp_diff_end_mean": 0.5178663522222222,
+      "hp_diff_end_ci95": [
+        -1.8983461235520833,
+        2.947145914836803
+      ],
+      "a_side": {
+        "west": 72,
+        "east": 72
+      },
+      "model_sha256": "e968f2323f6ea4209ddb10158b64f7af7b6a17fd100a653e6a420d0e0cec2608",
+      "integrity": {
+        "no_movement_60s": 3,
+        "stalled_60s": 0,
+        "timeout": 32,
+        "wall_recovery_attempts": 116,
+        "wall_recovery_successes": 82,
+        "wall_recovery_failures": 34,
+        "wall_recovery_attempts_a": 66,
+        "wall_recovery_attempts_b": 50
+      }
+    },
+    "zqf": {
+      "condition": "zqf",
+      "label": "Footwork Q removed",
+      "n": 144,
+      "wins_a": 57,
+      "losses_a": 45,
+      "draws": 42,
+      "score_mean": 0.5416666666666666,
+      "score_ci95": [
+        0.4722222222222222,
+        0.6111111111111112
+      ],
+      "hp_diff_end_mean": 1.1758631992361113,
+      "hp_diff_end_ci95": [
+        -1.1680489374184027,
+        3.556741619850689
+      ],
+      "a_side": {
+        "west": 72,
+        "east": 72
+      },
+      "model_sha256": "21830cb680c27475a3df0a9c8041be6dbd9bfe7a00268f564be89c7acf0a0eec",
+      "integrity": {
+        "no_movement_60s": 2,
+        "stalled_60s": 0,
+        "timeout": 42,
+        "wall_recovery_attempts": 140,
+        "wall_recovery_successes": 114,
+        "wall_recovery_failures": 26,
+        "wall_recovery_attempts_a": 69,
+        "wall_recovery_attempts_b": 71
+      }
+    },
+    "lr": {
+      "condition": "lr",
+      "label": "both Q kept",
+      "n": 144,
+      "wins_a": 58,
+      "losses_a": 54,
+      "draws": 32,
+      "score_mean": 0.5138888888888888,
+      "score_ci95": [
+        0.4444444444444444,
+        0.5868055555555556
+      ],
+      "hp_diff_end_mean": 0.3185646642361112,
+      "hp_diff_end_ci95": [
+        -2.169137342845486,
+        2.7981296900295107
+      ],
+      "a_side": {
+        "west": 72,
+        "east": 72
+      },
+      "model_sha256": "a6c32f814c61db5a6e738033ce6cc96acd700ff54973b25d96a4c5224aef30a8",
+      "integrity": {
+        "no_movement_60s": 1,
+        "stalled_60s": 0,
+        "timeout": 32,
+        "wall_recovery_attempts": 106,
+        "wall_recovery_successes": 89,
+        "wall_recovery_failures": 17,
+        "wall_recovery_attempts_a": 48,
+        "wall_recovery_attempts_b": 58
+      }
+    },
+    "overall": {
+      "condition": "overall",
+      "label": "all four conditions pooled",
+      "n": 576,
+      "wins_a": 226,
+      "losses_a": 208,
+      "draws": 142,
+      "score_mean": 0.515625,
+      "score_ci95": [
+        0.4800347222222222,
+        0.5512152777777778
+      ],
+      "hp_diff_end_mean": 0.34787773224826396,
+      "hp_diff_end_ci95": [
+        -0.8722999696794705,
+        1.604231330475042
+      ],
+      "a_side": {
+        "west": 288,
+        "east": 288
+      },
+      "model_sha256": [
+        "21830cb680c27475a3df0a9c8041be6dbd9bfe7a00268f564be89c7acf0a0eec",
+        "3c92b830fa8952c2e5d8cd22cb48429fe5cdf4c9d2ac0990df793e3c806c8715",
+        "a6c32f814c61db5a6e738033ce6cc96acd700ff54973b25d96a4c5224aef30a8",
+        "e968f2323f6ea4209ddb10158b64f7af7b6a17fd100a653e6a420d0e0cec2608"
+      ],
+      "integrity": {
+        "no_movement_60s": 10,
+        "stalled_60s": 0,
+        "timeout": 142,
+        "wall_recovery_attempts": 471,
+        "wall_recovery_successes": 356,
+        "wall_recovery_failures": 115,
+        "wall_recovery_attempts_a": 234,
+        "wall_recovery_attempts_b": 237
+      }
+    }
+  },
+  "contrasts": {
+    "intent_q": {
+      "score": {
+        "estimate": 0.02430555555555547,
+        "bootstrap_ci95": [
+          -0.04518229166666669,
+          0.09548611111111105
+        ],
+        "permutation_p_two_sided": 0.5045247737613119,
+        "permutation_method": "Freedman-Lane residual permutation under the contrast-specific reduced model"
+      },
+      "hp_diff_end": {
+        "estimate": 0.7986723989756946,
+        "bootstrap_ci95": [
+          -1.6636578513263889,
+          3.263051903540357
+        ],
+        "permutation_p_two_sided": 0.5247237638118094,
+        "permutation_method": "Freedman-Lane residual permutation under the contrast-specific reduced model"
+      }
+    },
+    "footwork_q": {
+      "score": {
+        "estimate": -0.003472222222222321,
+        "bootstrap_ci95": [
+          -0.07465277777777768,
+          0.06770833333333337
+        ],
+        "permutation_p_two_sided": 0.9260536973151342,
+        "permutation_method": "Freedman-Lane residual permutation under the contrast-specific reduced model"
+      },
+      "hp_diff_end": {
+        "estimate": 0.14067555196180553,
+        "bootstrap_ci95": [
+          -2.322323017917969,
+          2.577912322056853
+        ],
+        "permutation_p_two_sided": 0.9108044597770112,
+        "permutation_method": "Freedman-Lane residual permutation under the contrast-specific reduced model"
+      }
+    },
+    "interaction": {
+      "score": {
+        "estimate": -0.04861111111111105,
+        "bootstrap_ci95": [
+          -0.1875,
+          0.09374999999999994
+        ],
+        "permutation_p_two_sided": 0.5015249237538123,
+        "permutation_method": "Freedman-Lane residual permutation under the contrast-specific reduced model"
+      },
+      "hp_diff_end": {
+        "estimate": -1.9959481739236113,
+        "bootstrap_ci95": [
+          -6.85221838469184,
+          2.940119643337673
+        ],
+        "permutation_p_two_sided": 0.4194790260486976,
+        "permutation_method": "Freedman-Lane residual permutation under the contrast-specific reduced model"
+      }
+    }
+  },
+  "n_total": 576
+}
