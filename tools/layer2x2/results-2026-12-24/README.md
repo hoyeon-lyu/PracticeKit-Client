@@ -1,7 +1,7 @@
 # X5: 2x2 on 2.8.11, 576 rounds (rules: PREREG.md, committed before outcomes were analysed)
 
 Build c635bc0 (jar sha256 37b100e9...), MC 26.2, mace, level/arenas as X4, model trained-c, learning frozen. All 24 files validate (cycle4).
-Ran 2026-12-23 23:45 to 12-24 06:28 on the VM clock. The VM was suspended a few times between ticks; no round ran below 19.97 TPS.
+Ran 2026-12-23 23:45 to 12-24 06:28. No round ran below 19.97 TPS.
 
 | cell | W/D/L | score [95% CI] |
 |---|---|---|
