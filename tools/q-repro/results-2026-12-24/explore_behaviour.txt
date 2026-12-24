@@ -1,0 +1,4 @@
+n 37199 mean executed ticks 9.8
+reach change (blocks) sd 1.78 {'CLOSE': np.float64(-0.084), 'HOLD_EDGE': np.float64(0.033), 'OPEN': np.float64(0.054), 'MECH': np.float64(-0.019)} explained 0.0008 chance 0.0001 p 0.001
+executed ticks sd 1.10 {'CLOSE': np.float64(-0.01), 'HOLD_EDGE': np.float64(-0.008), 'OPEN': np.float64(0.025), 'MECH': np.float64(-0.007)} explained 0.0002 chance 0.0001 p 0.036
+hp difference change sd 6.35 {'CLOSE': np.float64(0.049), 'HOLD_EDGE': np.float64(0.01), 'OPEN': np.float64(-0.025), 'MECH': np.float64(-0.028)} explained 0.0000 chance 0.0001 p 0.774
