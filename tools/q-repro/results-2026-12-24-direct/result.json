@@ -1,0 +1,183 @@
+{
+ "visits": {
+  "intent": [
+   865,
+   58
+  ],
+  "foot": [
+   1082,
+   63
+  ]
+ },
+ "updates_by_checkpoint": {
+  "1": [
+   956,
+   1953,
+   2969,
+   4106,
+   5196,
+   6087,
+   7291,
+   8279,
+   9208,
+   10687,
+   11803,
+   12910
+  ],
+  "2": [
+   959,
+   2295,
+   3565,
+   4619,
+   5538,
+   6719,
+   8061,
+   9346,
+   10364,
+   11443,
+   12495,
+   13585
+  ],
+  "3": [
+   1072,
+   2309,
+   3664,
+   4952,
+   6555,
+   7742,
+   9258,
+   10201,
+   11391,
+   12375,
+   13614,
+   14635
+  ]
+ },
+ "compared": [
+  [
+   "model-20261224-220017-dp1-seg9.txt",
+   9208
+  ],
+  [
+   "model-20261224-224203-dp2-seg8.txt",
+   9346
+  ],
+  [
+   "model-20261224-232415-dp3-seg7.txt",
+   9258
+  ]
+ ],
+ "intent": {
+  "coverage_all_three": 1.0,
+  "run1-run2": {
+   "pair_coverage": 1.0,
+   "agreement": 0.1235,
+   "rank_corr": -0.0574,
+   "chance_mean": 0.25,
+   "chance_p95": 0.4183
+  },
+  "final1-final2": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2114,
+   "rank_corr": 0.0753
+  },
+  "run1-run3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.3193,
+   "rank_corr": -0.0606,
+   "chance_mean": 0.2506,
+   "chance_p95": 0.4212
+  },
+  "final1-final3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.1882,
+   "rank_corr": 0.0449
+  },
+  "run2-run3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.1765,
+   "rank_corr": 0.0433,
+   "chance_mean": 0.2477,
+   "chance_p95": 0.4175
+  },
+  "final2-final3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.4748,
+   "rank_corr": 0.3017
+  },
+  "run1-trained_c": {
+   "pair_coverage": 1.0,
+   "agreement": 0.3576,
+   "rank_corr": 0.1208
+  },
+  "run2-trained_c": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2362,
+   "rank_corr": 0.0198
+  },
+  "run3-trained_c": {
+   "pair_coverage": 1.0,
+   "agreement": 0.0715,
+   "rank_corr": -0.079
+  }
+ },
+ "foot": {
+  "coverage_all_three": 1.0,
+  "run1-run2": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2015,
+   "rank_corr": 0.1424,
+   "chance_mean": 0.1088,
+   "chance_p95": 0.2246
+  },
+  "final1-final2": {
+   "pair_coverage": 1.0,
+   "agreement": 0.1183,
+   "rank_corr": 0.0207
+  },
+  "run1-run3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.1165,
+   "rank_corr": 0.0949,
+   "chance_mean": 0.1136,
+   "chance_p95": 0.2371
+  },
+  "final1-final3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2403,
+   "rank_corr": 0.136
+  },
+  "run2-run3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.0527,
+   "rank_corr": 0.071,
+   "chance_mean": 0.1226,
+   "chance_p95": 0.2458
+  },
+  "final2-final3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2098,
+   "rank_corr": 0.1931
+  },
+  "run1-trained_c": {
+   "pair_coverage": 1.0,
+   "agreement": 0.1007,
+   "rank_corr": 0.0873
+  },
+  "run2-trained_c": {
+   "pair_coverage": 1.0,
+   "agreement": 0.0961,
+   "rank_corr": 0.0986
+  },
+  "run3-trained_c": {
+   "pair_coverage": 1.0,
+   "agreement": 0.122,
+   "rank_corr": 0.0739
+  }
+ },
+ "verdict": {
+  "coverage_ok": true,
+  "agreement_ok": false,
+  "reproducible": false
+ }
+}

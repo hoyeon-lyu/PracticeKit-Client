@@ -1,0 +1,30 @@
+Repro 37199
+  distance band 0 {'CLOSE': (4323, np.float64(0.58), np.float64(0.57)), 'HOLD_EDGE': (5782, np.float64(0.81), np.float64(0.59)), 'OPEN': (5199, np.float64(0.84), np.float64(0.69)), 'MECH': (4599, np.float64(0.77), np.float64(0.5))}
+  distance band 1 {'CLOSE': (1419, np.float64(-0.35), np.float64(0.33)), 'HOLD_EDGE': (2010, np.float64(-0.28), np.float64(0.49)), 'OPEN': (1417, np.float64(-0.22), np.float64(0.37)), 'MECH': (1868, np.float64(-0.31), np.float64(0.47))}
+  distance band 2 {'CLOSE': (1111, np.float64(-1.1), np.float64(0.1)), 'HOLD_EDGE': (1673, np.float64(-1.02), np.float64(0.17)), 'OPEN': (1539, np.float64(-1.09), np.float64(0.04)), 'MECH': (1558, np.float64(-1.06), np.float64(0.13))}
+  distance band 3 {'CLOSE': (1165, np.float64(-2.43), np.float64(-1.33)), 'HOLD_EDGE': (1197, np.float64(-2.6), np.float64(-1.46)), 'OPEN': (906, np.float64(-2.22), np.float64(-1.48)), 'MECH': (1213, np.float64(-2.23), np.float64(-1.25))}
+  distance band 4 {'CLOSE': (57, np.float64(-12.5), np.float64(-0.2)), 'HOLD_EDGE': (53, np.float64(-11.67), np.float64(0.24)), 'OPEN': (66, np.float64(-12.26), np.float64(0.16)), 'MECH': (44, np.float64(-11.85), np.float64(0.14))}
+  run 1 return {'CLOSE': np.float64(0.108), 'HOLD_EDGE': np.float64(0.342), 'OPEN': np.float64(0.267), 'MECH': np.float64(0.127)}
+  run 2 return {'CLOSE': np.float64(0.071), 'HOLD_EDGE': np.float64(0.208), 'OPEN': np.float64(0.285), 'MECH': np.float64(0.331)}
+  run 3 return {'CLOSE': np.float64(0.367), 'HOLD_EDGE': np.float64(0.281), 'OPEN': np.float64(0.361), 'MECH': np.float64(0.101)}
+  own visitation 1 2 {'pair_coverage': np.float64(0.9965), 'agreement': 0.1748, 'rank_corr': 0.0362, 'chance_mean': 0.2525, 'chance_p95': 0.4148}
+  own visitation 1 3 {'pair_coverage': np.float64(0.9969), 'agreement': 0.0617, 'rank_corr': -0.2012, 'chance_mean': 0.2391, 'chance_p95': 0.4013}
+  own visitation 2 3 {'pair_coverage': np.float64(0.9972), 'agreement': 0.3796, 'rank_corr': 0.1985, 'chance_mean': 0.2607, 'chance_p95': 0.431}
+  mean-return corr 1 2 8 0.132
+  mean-return corr 1 3 7 0.308
+  mean-return corr 2 3 8 0.145
+Direct 40898
+  distance band 0 {'CLOSE': (5811, np.float64(0.5), np.float64(0.6)), 'HOLD_EDGE': (5467, np.float64(0.81), np.float64(0.57)), 'OPEN': (5874, np.float64(0.75), np.float64(0.53)), 'MECH': (4898, np.float64(0.76), np.float64(0.55))}
+  distance band 1 {'CLOSE': (1949, np.float64(-0.5), np.float64(0.65)), 'HOLD_EDGE': (1695, np.float64(-0.18), np.float64(0.51)), 'OPEN': (1708, np.float64(0.03), np.float64(0.44)), 'MECH': (1470, np.float64(-0.28), np.float64(0.48))}
+  distance band 2 {'CLOSE': (1981, np.float64(-1.08), np.float64(0.11)), 'HOLD_EDGE': (1230, np.float64(-1.11), np.float64(0.02)), 'OPEN': (1360, np.float64(-0.9), np.float64(0.05)), 'MECH': (2264, np.float64(-0.88), np.float64(0.09))}
+  distance band 3 {'CLOSE': (1344, np.float64(-2.31), np.float64(-1.09)), 'HOLD_EDGE': (1202, np.float64(-2.14), np.float64(-1.39)), 'OPEN': (1046, np.float64(-2.14), np.float64(-1.52)), 'MECH': (1410, np.float64(-2.12), np.float64(-0.94))}
+  distance band 4 {'CLOSE': (33, np.float64(-13.27), np.float64(0.04)), 'HOLD_EDGE': (59, np.float64(-11.26), np.float64(-0.02)), 'OPEN': (63, np.float64(-13.07), np.float64(0.93)), 'MECH': (34, np.float64(-12.21), np.float64(-1.34))}
+  run 1 return {'CLOSE': np.float64(0.456), 'HOLD_EDGE': np.float64(0.11), 'OPEN': np.float64(0.072), 'MECH': np.float64(0.124)}
+  run 2 return {'CLOSE': np.float64(0.215), 'HOLD_EDGE': np.float64(0.363), 'OPEN': np.float64(0.469), 'MECH': np.float64(0.188)}
+  run 3 return {'CLOSE': np.float64(0.251), 'HOLD_EDGE': np.float64(0.23), 'OPEN': np.float64(0.164), 'MECH': np.float64(0.341)}
+  own visitation 1 2 {'pair_coverage': np.float64(0.9971), 'agreement': 0.1403, 'rank_corr': -0.0312, 'chance_mean': 0.2503, 'chance_p95': 0.416}
+  own visitation 1 3 {'pair_coverage': np.float64(0.9972), 'agreement': 0.297, 'rank_corr': -0.0697, 'chance_mean': 0.2491, 'chance_p95': 0.4176}
+  own visitation 2 3 {'pair_coverage': np.float64(0.9988), 'agreement': 0.2028, 'rank_corr': 0.0646, 'chance_mean': 0.2475, 'chance_p95': 0.4176}
+  mean-return corr 1 2 9 0.007
+  mean-return corr 1 3 11 -0.116
+  mean-return corr 2 3 8 -0.283

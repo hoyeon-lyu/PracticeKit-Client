@@ -1,0 +1,28 @@
+21:26:24 launched Direct1
+[21:27:28] [Render thread/INFO]: [System] [CHAT] Tester을(를) 0.500000, -28.000000, 0.500000(으)로 순간이동시켰습니다
+[21:27:38] [Render thread/INFO]: [System] [CHAT] 목표 틱 속도를 초당 60.0(으)로 설정했습니다
+[21:27:39] [Render thread/INFO]: [System] [CHAT] 실험 봇의 의도 직접 조종: 켜짐
+[21:27:41] [Render thread/INFO]: [System] [CHAT] 주의: 학습 실행은 플랫폼 자리의 블록을 바꾸고 되돌리지 않습니다. 건축물이 없는 실험 전용 월드에서만 쓰세요.\n학습 시작: mace 4쌍, 1
+[21:27:43] [Render thread/INFO]: [System] [CHAT] 자신의 게임 모드를 관전 모드로 설정했습니다
+[21:27:44] [Render thread/INFO]: [System] [CHAT] Tester을(를) 45.500000, -10.000000, 45.500000(으)로 순간이동시켰습니다
+22:10:31 [22:10:25] [Render thread/INFO]: [System] [CHAT] 학습 완료: mace 4쌍, 추적기 지급 706봇 (실패 0), 쌍별 소환 횟수 A=84 (떨어져서 교체 11, 교착 교체 0, 범위 이탈 교체 0) B=91 (떨어져서 교체 9, 교착 교체 0, 범위 이탈 교체 2) C=94 (떨어져서 교체 16, 교착 교체 2, 범위 이탈 교체 0) D=84 (떨어져서 교체 10, 교착 교체 0, 범위 이탈 교체 2)
+22:10:39 TRAIN DONE dp1
+22:10:44 launched Direct2
+[22:11:49] [Render thread/INFO]: [System] [CHAT] Tester을(를) 0.500000, -28.000000, 0.500000(으)로 순간이동시켰습니다
+[22:11:58] [Render thread/INFO]: [System] [CHAT] 목표 틱 속도를 초당 60.0(으)로 설정했습니다
+[22:12:00] [Render thread/INFO]: [System] [CHAT] 실험 봇의 의도 직접 조종: 켜짐
+[22:12:02] [Render thread/INFO]: [System] [CHAT] 주의: 학습 실행은 플랫폼 자리의 블록을 바꾸고 되돌리지 않습니다. 건축물이 없는 실험 전용 월드에서만 쓰세요.\n학습 시작: mace 4쌍, 1
+[22:12:03] [Render thread/INFO]: [System] [CHAT] 자신의 게임 모드를 관전 모드로 설정했습니다
+[22:12:05] [Render thread/INFO]: [System] [CHAT] Tester을(를) 45.500000, -10.000000, 45.500000(으)로 순간이동시켰습니다
+22:56:21 [22:56:16] [Render thread/INFO]: [System] [CHAT] 학습 완료: mace 4쌍, 추적기 지급 620봇 (실패 0), 쌍별 소환 횟수 A=79 (떨어져서 교체 15, 교착 교체 0, 범위 이탈 교체 2) B=76 (떨어져서 교체 18, 교착 교체 1, 범위 이탈 교체 1) C=82 (떨어져서 교체 12, 교착 교체 0, 범위 이탈 교체 1) D=73 (떨어져서 교체 7, 교착 교체 0, 범위 이탈 교체 3)
+22:56:30 TRAIN DONE dp2
+22:56:35 launched Direct3
+[22:57:39] [Render thread/INFO]: [System] [CHAT] Tester을(를) 0.500000, -28.000000, 0.500000(으)로 순간이동시켰습니다
+[22:57:49] [Render thread/INFO]: [System] [CHAT] 목표 틱 속도를 초당 60.0(으)로 설정했습니다
+[22:57:50] [Render thread/INFO]: [System] [CHAT] 실험 봇의 의도 직접 조종: 켜짐
+[22:57:52] [Render thread/INFO]: [System] [CHAT] 주의: 학습 실행은 플랫폼 자리의 블록을 바꾸고 되돌리지 않습니다. 건축물이 없는 실험 전용 월드에서만 쓰세요.\n학습 시작: mace 4쌍, 1
+[22:57:54] [Render thread/INFO]: [System] [CHAT] 자신의 게임 모드를 관전 모드로 설정했습니다
+[22:57:55] [Render thread/INFO]: [System] [CHAT] Tester을(를) 45.500000, -10.000000, 45.500000(으)로 순간이동시켰습니다
+23:42:12 [23:42:02] [Render thread/INFO]: [System] [CHAT] 학습 완료: mace 4쌍, 추적기 지급 610봇 (실패 0), 쌍별 소환 횟수 A=79 (떨어져서 교체 11, 교착 교체 0, 범위 이탈 교체 0) B=79 (떨어져서 교체 16, 교착 교체 0, 범위 이탈 교체 1) C=71 (떨어져서 교체 13, 교착 교체 0, 범위 이탈 교체 1) D=76 (떨어져서 교체 10, 교착 교체 1, 범위 이탈 교체 2)
+23:42:20 TRAIN DONE dp3
+23:42:25 ALL DONE
