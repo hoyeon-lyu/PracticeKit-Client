@@ -1,16 +1,18 @@
 """Q-table reproducibility (results-*/PREREG.md). numpy only.
 usage: analyse.py <saves_dir> <reference_model> <visitation_options.jsonl,...> [out.json]
-Runs are saves_dir/Repro{1,2,3}, tags rp1..rp3."""
+Runs are saves_dir/Repro{1,2,3}, tags rp1..rp3 (env WORLD and TAG change these)."""
 import collections
 import glob
 import itertools
 import json
+import os
 import re
 import sys
 
 import numpy as np
 
 TARGET, TIE = 8508, 1e-4
+WORLD, TAG = os.environ.get('WORLD', 'Repro'), os.environ.get('TAG', 'rp')
 FOOT = ['in', 'out', 'left', 'right', 'in_left', 'in_right', 'out_left', 'out_right', 'still']
 
 
@@ -75,7 +77,7 @@ def main():
             w['intent' if j['layer'] == 'intent' else 'foot'][j['state']] += 1
     runs, final, curve = [], [], {}
     for i in (1, 2, 3):
-        S = [read(f) for f in glob.glob(f'{saves}/Repro{i}/practicekit/instrument/model-*-rp{i}-seg*.txt')]
+        S = [read(f) for f in glob.glob(f'{saves}/{WORLD}{i}/practicekit/instrument/model-*-{TAG}{i}-seg*.txt')]
         S.sort(key=lambda s: int(re.search(r'seg(\d+)', s['file'])[1]))
         if len(S) != 12:
             raise SystemExit(f'run {i}: {len(S)} checkpoints, expected 12')

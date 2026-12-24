@@ -136,8 +136,24 @@ public final class EvalRunner {
 		final long[][] rv = new long[4][3];
 	}
 
+	/** 2.8.13: whether experiment bots spawned from now on use the steering intents. Off at every game start. */
+	private static volatile boolean directIntent;
+
+	private static int direct(CommandContext<CommandSourceStack> ctx, boolean on) {
+		if (trainer != null || running()) {
+			ctx.getSource().sendFailure(Component.literal("학습이나 평가 중에는 바꿀 수 없습니다."));
+			return 0;
+		}
+		directIntent = on;
+		return say(ctx, "실험 봇의 의도 직접 조종: " + (on ? "켜짐" : "꺼짐"));
+	}
+
 	static LiteralArgumentBuilder<CommandSourceStack> node() {
 		return Commands.literal("eval")
+			.then(Commands.literal("direct")
+				.executes(ctx -> say(ctx, "실험 봇의 의도 직접 조종: " + (directIntent ? "켜짐" : "꺼짐")))
+				.then(Commands.literal("on").executes(ctx -> direct(ctx, true)))
+				.then(Commands.literal("off").executes(ctx -> direct(ctx, false))))
 			.then(Commands.literal("model")
 				.executes(ctx -> say(ctx, "평가 모델: " + (Learner.evalModel ? Learner.evalSource : "월드 저장 모델") + " · 학습 고정 "
 					+ (Learner.frozen ? "켜짐" : "꺼짐") + " · 모델 " + InstrumentCommands.modelHash().substring(0, 12)))
@@ -300,7 +316,7 @@ public final class EvalRunner {
 		if (!Farming.hasTracker(settings.inventory, bot)) BotInventory.add(settings.inventory, new net.minecraft.world.item.ItemStack(kr.hoyeon.practicekit.item.ModItems.PLAYER_TRACKER));
 		bot.addTag(Farming.hasTracker(settings.inventory, bot) ? TRACKER_OK : TRACKER_MISSING);
 		settings.learn = learn;
-		settings.directIntent = false; // 2.8.12: experiment bots keep the footwork of the earlier evaluations
+		settings.directIntent = directIntent; // 2.8.12: off unless /practicebot eval direct on
 		settings.targetMode = opponent; // 2.8.5: the other bot of this round by its name, nobody else
 		bot.addTag(tag);
 		settings.name = name;
@@ -812,6 +828,7 @@ public final class EvalRunner {
 		start.addProperty("event", "trainer_start");
 		start.addProperty("kit", t.kit);
 		start.addProperty("pairs", t.pairs);
+		start.addProperty("direct_intent", directIntent);
 		start.addProperty("tracker_preloaded", true); // 2.8.9: every trainer bot is given a Player Tracker at spawn
 		trainEvent(t, start);
 		return say(ctx, "주의: 학습 실행은 플랫폼 자리의 블록을 바꾸고 되돌리지 않습니다. 건축물이 없는 실험 전용 월드에서만 쓰세요.\n학습 시작: " + kit + " " + t.pairs + "쌍, " + IntegerArgumentType.getInteger(ctx, "minutes") + "분(게임 시간), 체크포인트 "
@@ -1165,6 +1182,7 @@ public final class EvalRunner {
 		o.addProperty("run", r.id);
 		o.addProperty("round", r.round + 1);
 		o.addProperty("resume_min_gap", r.resumeMinGap);
+		o.addProperty("direct_intent", directIntent);
 		o.addProperty("avg_tick_ms_last_100", r.server.getAverageTickTimeNanos() / 1e6);
 		double wallS = (System.currentTimeMillis() - r.wallStart) / 1000.0;
 		o.addProperty("round_wall_seconds", wallS);
@@ -1286,6 +1304,7 @@ public final class EvalRunner {
 		s.addProperty("summary", true);
 		s.addProperty("run", r.id);
 		s.addProperty("resume_min_gap", r.resumeMinGap);
+		s.addProperty("direct_intent", directIntent);
 		s.addProperty("end", why);
 		s.addProperty("kit", r.kit);
 		s.addProperty("policy", r.policy);

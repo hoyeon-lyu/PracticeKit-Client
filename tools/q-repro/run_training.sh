@@ -7,7 +7,7 @@ sed "s/--join-world PvPTest/--join-world $W/" /tmp/run.sh > /tmp/run_repro.sh; b
 for i in $(seq 60); do grep -aq "logged in with entity" $L && break; sleep 5; done; sleep 20
 grep -aq "logged in with entity" $L || { echo "JOIN FAILED"; exit 1; }
 /tmp/cmd.sh "/gamemode creative" "/kill @e[type=minecraft:mannequin]" "/tp @s 0 -28 0" >/dev/null; sleep 8
-/tmp/cmd.sh "/tick rate $RATE" "/practicebot eval train mace 4 $MIN $CP $TAG" "/gamemode spectator" "/tp @s 45 -10 45 90 60" >/dev/null; sleep 3
+/tmp/cmd.sh "/tick rate $RATE" "/practicebot eval direct ${6:-off}" "/practicebot eval train mace 4 $MIN $CP $TAG" "/gamemode spectator" "/tp @s 45 -10 45 90 60" >/dev/null; sleep 3
 grep -a "CHAT" $L | tail -6 | cut -c1-230
 while ! grep -aq "CHAT\] 학습 \(완료\|중지\|오류\)" $L; do pgrep -f "bin/java.*mctest/inst2" >/dev/null || { echo "$(date +%T) GAME DIED"; exit 1; }; sleep 10; done
 echo "$(date +%T) $(grep -a "CHAT\] 학습 \(완료\|중지\|오류\)" $L | tail -1 | cut -c1-500)"
