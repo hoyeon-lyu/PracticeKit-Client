@@ -1,0 +1,11 @@
+options 37778 per run [11991, 12821, 12966] return mean/sd 0.239 3.722
+visits per state-action per run, weighted median 128.0
+greedy on plain averages, run 1 2 0.126 cover 0.91
+greedy on plain averages, run 1 3 0.108 cover 0.91
+greedy on plain averages, run 2 3 0.253 cover 0.89
+return variance explained by state x action 0.0063, by chance 0.0058, p 0.209
+by action alone 0.00010, chance 0.00007, p 0.231
+CLOSE 8187 return vs state mean -0.022 +- 0.040
+HOLD_EDGE 10892 return vs state mean 0.057 +- 0.036
+OPEN 9276 return vs state mean -0.026 +- 0.038
+MECH 9423 return vs state mean -0.021 +- 0.036
