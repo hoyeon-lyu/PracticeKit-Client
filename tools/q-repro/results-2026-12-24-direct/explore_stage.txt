@@ -1,4 +1,4 @@
 Repro intent stage ran in 13.8% of engaged ticks {'kept': 0.685, 'by_move': 0.164, 'later_after_move': 0.004, 'later': 0.148}
-  engaged ticks by controller {'gliding': 0.071, 'heal': 0.071, 'pearl_read': 0.071, 'mending': 0.071, 'escape': 0.071, 'climb': 0.071, 'tower': 0.071}
+  engaged ticks by controller {'tactic': 0.563, 'melee': 0.293, 'heal': 0.061, 'gliding': 0.04, 'pearl_read': 0.027, 'buffs': 0.007, 'mobility': 0.005}
 Direct intent stage ran in 14.9% of engaged ticks {'kept': 0.691, 'by_move': 0.162, 'later_after_move': 0.004, 'later': 0.143}
-  engaged ticks by controller {'gliding': 0.071, 'heal': 0.071, 'pearl_read': 0.071, 'mending': 0.071, 'escape': 0.071, 'climb': 0.071, 'tower': 0.071}
+  engaged ticks by controller {'tactic': 0.562, 'melee': 0.293, 'heal': 0.065, 'gliding': 0.039, 'pearl_read': 0.026, 'buffs': 0.007, 'mobility': 0.005}
