@@ -300,6 +300,7 @@ public final class EvalRunner {
 		if (!Farming.hasTracker(settings.inventory, bot)) BotInventory.add(settings.inventory, new net.minecraft.world.item.ItemStack(kr.hoyeon.practicekit.item.ModItems.PLAYER_TRACKER));
 		bot.addTag(Farming.hasTracker(settings.inventory, bot) ? TRACKER_OK : TRACKER_MISSING);
 		settings.learn = learn;
+		settings.directIntent = false; // 2.8.12: experiment bots keep the footwork of the earlier evaluations
 		settings.targetMode = opponent; // 2.8.5: the other bot of this round by its name, nobody else
 		bot.addTag(tag);
 		settings.name = name;

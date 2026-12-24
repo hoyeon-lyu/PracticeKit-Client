@@ -105,6 +105,12 @@ public final class BotSettings {
 	 * (2.8.4's ResumeCheck:1b reads as 1).
 	 */
 	public int resumeMinGap;
+	/**
+	 * 2.8.12: the intents steer the close-range footwork themselves (IntentMask#steer: press in, hold the edge, back out
+	 * and return) instead of only forbidding a direction. On for practice bots that know spacing; evaluation and
+	 * trainer bots turn it off (EvalRunner), so their results stay comparable. NBT DirectIntent.
+	 */
+	public boolean directIntent = true;
 	public boolean enabled = true;     // set to false to freeze the bot
 
 	// combat feel, all derived from level
@@ -343,6 +349,7 @@ public final class BotSettings {
 		if (!BotTargets.DEFAULT.equals(targetMode)) o.putString("Target", targetMode);
 		if (!learn) o.putBoolean("Learn", false);
 		if (resumeMinGap > 0) o.putInt("ResumeMinGap", resumeMinGap);
+		if (!directIntent) o.putBoolean("DirectIntent", false);
 		o.putBoolean("Enabled", enabled);
 		if (reach != p.reach) o.putFloat("Reach", reach);
 		if (hitChance != p.hitChance) o.putFloat("HitChance", hitChance);
@@ -406,6 +413,7 @@ public final class BotSettings {
 		}
 		s.learn = i.getBooleanOr("Learn", true);
 		s.resumeMinGap = Math.max(0, i.getIntOr("ResumeMinGap", i.getBooleanOr("ResumeCheck", false) ? 1 : 0));
+		s.directIntent = i.getBooleanOr("DirectIntent", true);
 		String nm = i.getStringOr("Name", "");
 		s.name = nm.isEmpty() ? null : nm;
 		try {

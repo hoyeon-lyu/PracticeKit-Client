@@ -941,6 +941,8 @@ public final class BotBrain {
 					// the coded techniques stay as they are; the coded footwork may not point where the intent forbids:
 					// its radial part is taken out (what is left goes around the target)
 					boolean projected = false;
+					// 2.8.12: the intent steers in and out itself; walking in on a healing target stays as it is
+					if (s.directIntent && s.spacing && !targetHealing) forward = IntentMask.steer(intent, ready, reach, s.reach, forward);
 					if (mask.forbids(IntentMask.direction(forward, side, self.getYRot(), toX, toZ))) {
 						float[] fs = IntentMask.withoutRadial(forward, side, self.getYRot(), toX, toZ);
 						forward = fs[0];

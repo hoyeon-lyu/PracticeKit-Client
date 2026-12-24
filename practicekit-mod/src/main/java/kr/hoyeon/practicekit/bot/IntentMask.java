@@ -24,6 +24,7 @@ import net.minecraft.util.Mth;
 final class IntentMask {
 	static final int TOWARD = 1, AWAY = -1, TANGENTIAL = 0, NONE = 2;
 	static final double EDGE_IN = 0.2, EDGE_OUT = 0.8, COS = 0.3;
+	private static final double CLOSE_IN = 1.2, OPEN_OUT = 2.0;
 
 	final boolean noToward, noAway;
 
@@ -40,6 +41,25 @@ final class IntentMask {
 			case HOLD_EDGE -> new IntentMask(!ready && d <= reach + EDGE_IN, d >= reach + EDGE_OUT);
 			case OPEN -> new IntentMask(!ready, false);
 			case MECH -> FREE;
+		};
+	}
+
+	/**
+	 * 2.8.12 (BotSettings.directIntent): the forward input the intent itself asks for, in place of the coded one:
+	 * <ul>
+	 * <li>CLOSE: walks in and stays on the target.</li>
+	 * <li>HOLD_EDGE: keeps the distance at its reach: backs off when nearer, follows when farther, steps in to hit.</li>
+	 * <li>OPEN: backs well out of reach while its swing recharges, and comes back in once it is ready.</li>
+	 * <li>MECH: the coded footwork, unchanged.</li>
+	 * </ul>
+	 * Never points where of() forbids, so the masks, the learned footwork and the executed-tick accounting stay as they are.
+	 */
+	static float steer(Learner.Intent intent, boolean ready, double d, double reach, float coded) {
+		return switch (intent) {
+			case CLOSE -> d > CLOSE_IN ? 1F : 0.2F;
+			case HOLD_EDGE -> ready ? d > reach - 0.3 ? 1F : 0F : d < reach ? -0.8F : d > reach + EDGE_OUT ? 1F : 0F;
+			case OPEN -> ready ? d > reach - 0.3 ? 1F : 0F : d < reach + OPEN_OUT ? -1F : 0F;
+			case MECH -> coded;
 		};
 	}
 
