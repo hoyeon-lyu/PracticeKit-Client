@@ -20,3 +20,6 @@ Secondary: each opener minus GROUND with its interval; everything again with a k
 Limits: the values hold when later openers are random too, for level 900 bots against themselves, in the open 51 x 51 arena.
 Checked on made-up data first: no effect -> 1 of 16 sets passed rule 2 on the interval alone (hence the both-runs condition),
 fixed effect of 1.2 health -> only rule 1, situation-dependent effect of 1.6 -> both.
+
+Added 01:22 after the smoke run (3 game minutes, 403 picks, no failed start; returns not looked at), before run 1: a replaced
+pair logs a second line that both bots are gone, so the first line of a pair counts (analyse.py).

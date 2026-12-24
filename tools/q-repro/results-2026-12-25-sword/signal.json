@@ -1,0 +1,74 @@
+{
+ "n": 163949,
+ "share": {
+  "CLOSE": 0.098,
+  "HOLD_EDGE": 0.24,
+  "OPEN": 0.456,
+  "MECH": 0.207
+ },
+ "mean_executed_ticks": 9.96,
+ "reach_change": {
+  "sd": 1.014,
+  "by_action": {
+   "CLOSE": [
+    -0.449,
+    0.008
+   ],
+   "HOLD_EDGE": [
+    -0.191,
+    0.004
+   ],
+   "OPEN": [
+    0.247,
+    0.004
+   ],
+   "MECH": [
+    -0.112,
+    0.005
+   ]
+  },
+  "range": 0.696,
+  "action": {
+   "explained": 0.05728,
+   "chance": 2e-05,
+   "p": 0.0005
+  },
+  "state_action": {
+   "explained": 0.06889,
+   "chance": 0.001,
+   "p": 0.0005
+  }
+ },
+ "return": {
+  "sd": 0.273,
+  "by_action": {
+   "CLOSE": [
+    -0.033,
+    0.003
+   ],
+   "HOLD_EDGE": [
+    -0.005,
+    0.001
+   ],
+   "OPEN": [
+    0.012,
+    0.001
+   ],
+   "MECH": [
+    -0.004,
+    0.002
+   ]
+  },
+  "range": 0.045,
+  "action": {
+   "explained": 0.00238,
+   "chance": 2e-05,
+   "p": 0.0005
+  },
+  "state_action": {
+   "explained": 0.00473,
+   "chance": 0.00104,
+   "p": 0.0005
+  }
+ }
+}

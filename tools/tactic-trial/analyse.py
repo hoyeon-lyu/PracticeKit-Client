@@ -20,7 +20,7 @@ def load(files):
             if p[0] == 'P': P[p[2]].append((t, int(p[3]), int(p[4]), int(p[5]), [float(v) for v in p[6:]]))
             elif p[0] == 'R': R[p[2]].append((t, float(p[3]) - float(p[4])))
             elif p[0] == 'X':
-                for me in (p[2], p[3]): X[me] = (t, p[4], me)
+                for me in (p[2], p[3]): X.setdefault(me, (t, p[4], me))  # a replaced pair also logs its bots as gone
         for bot, D in P.items():
             fight = (r, bot[:3] + bot[4:])                      # TrAa12 and TrAb12 are one fight
             end, why, _ = X.get(bot, (last, 'open', bot))

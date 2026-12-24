@@ -1,0 +1,89 @@
+{
+ "options": [
+  54560,
+  54722,
+  54919
+ ],
+ "mean_return": {
+  "run1-run2": [
+   0.8353,
+   0.4818,
+   0.6723,
+   0.6907
+  ],
+  "run1-run3": [
+   0.7992,
+   0.4187,
+   0.62,
+   0.6609
+  ],
+  "run2-run3": [
+   0.7842,
+   0.4171,
+   0.6095,
+   0.6689
+  ],
+  "greedy_share_run1": {
+   "CLOSE": 0.021,
+   "HOLD_EDGE": 0.061,
+   "OPEN": 0.877,
+   "MECH": 0.041
+  },
+  "greedy_share_run2": {
+   "CLOSE": 0.004,
+   "HOLD_EDGE": 0.071,
+   "OPEN": 0.865,
+   "MECH": 0.06
+  },
+  "greedy_share_run3": {
+   "CLOSE": 0.077,
+   "HOLD_EDGE": 0.081,
+   "OPEN": 0.798,
+   "MECH": 0.045
+  },
+  "loss_run1_by_others": 0.0062,
+  "loss_run2_by_others": 0.0067,
+  "loss_run3_by_others": 0.0091
+ },
+ "fitted_q": {
+  "run1-run2": [
+   0.252,
+   0.2907,
+   0.5031,
+   0.3251
+  ],
+  "run1-run3": [
+   0.472,
+   0.2761,
+   0.4846,
+   0.3983
+  ],
+  "run2-run3": [
+   0.431,
+   0.2684,
+   0.4729,
+   0.4461
+  ],
+  "greedy_share_run1": {
+   "CLOSE": 0.083,
+   "HOLD_EDGE": 0.1,
+   "OPEN": 0.513,
+   "MECH": 0.303
+  },
+  "greedy_share_run2": {
+   "CLOSE": 0.023,
+   "HOLD_EDGE": 0.223,
+   "OPEN": 0.446,
+   "MECH": 0.308
+  },
+  "greedy_share_run3": {
+   "CLOSE": 0.139,
+   "HOLD_EDGE": 0.145,
+   "OPEN": 0.567,
+   "MECH": 0.148
+  },
+  "loss_run1_by_others": 0.01,
+  "loss_run2_by_others": 0.011,
+  "loss_run3_by_others": 0.0099
+ }
+}

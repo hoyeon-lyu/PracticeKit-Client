@@ -1,0 +1,153 @@
+{
+ "visits": {
+  "intent": [
+   10924,
+   56
+  ],
+  "foot": [
+   18537,
+   63
+  ]
+ },
+ "updates_by_checkpoint": {
+  "1": [
+   4435,
+   9011,
+   13611,
+   18201,
+   22662,
+   27266,
+   31860,
+   36332,
+   40817,
+   45410,
+   49970,
+   54557
+  ],
+  "2": [
+   4529,
+   9090,
+   13710,
+   18156,
+   22730,
+   27306,
+   31866,
+   36414,
+   40987,
+   45574,
+   50166,
+   54724
+  ],
+  "3": [
+   4544,
+   9138,
+   13696,
+   18267,
+   22850,
+   27439,
+   32001,
+   36583,
+   41165,
+   45738,
+   50316,
+   54922
+  ]
+ },
+ "compared": [
+  [
+   "model-20261225-003229-sw1-seg12.txt",
+   54557
+  ],
+  [
+   "model-20261225-005417-sw2-seg12.txt",
+   54724
+  ],
+  [
+   "model-20261225-011557-sw3-seg12.txt",
+   54922
+  ]
+ ],
+ "intent": {
+  "coverage_all_three": 1.0,
+  "run1-run2": {
+   "pair_coverage": 1.0,
+   "agreement": 0.472,
+   "rank_corr": 0.2107,
+   "chance_mean": 0.3263,
+   "chance_p95": 0.5264
+  },
+  "final1-final2": {
+   "pair_coverage": 1.0,
+   "agreement": 0.472,
+   "rank_corr": 0.2107
+  },
+  "run1-run3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2093,
+   "rank_corr": 0.0825,
+   "chance_mean": 0.3412,
+   "chance_p95": 0.5426
+  },
+  "final1-final3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2093,
+   "rank_corr": 0.0825
+  },
+  "run2-run3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.3709,
+   "rank_corr": 0.1605,
+   "chance_mean": 0.2926,
+   "chance_p95": 0.4985
+  },
+  "final2-final3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.3709,
+   "rank_corr": 0.1605
+  }
+ },
+ "foot": {
+  "coverage_all_three": 1.0,
+  "run1-run2": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2518,
+   "rank_corr": 0.4913,
+   "chance_mean": 0.1395,
+   "chance_p95": 0.2985
+  },
+  "final1-final2": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2518,
+   "rank_corr": 0.4913
+  },
+  "run1-run3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.449,
+   "rank_corr": 0.5411,
+   "chance_mean": 0.1394,
+   "chance_p95": 0.2976
+  },
+  "final1-final3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.449,
+   "rank_corr": 0.5411
+  },
+  "run2-run3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2056,
+   "rank_corr": 0.2895,
+   "chance_mean": 0.1325,
+   "chance_p95": 0.2792
+  },
+  "final2-final3": {
+   "pair_coverage": 1.0,
+   "agreement": 0.2056,
+   "rank_corr": 0.2895
+  }
+ },
+ "verdict": {
+  "coverage_ok": true,
+  "agreement_ok": false,
+  "reproducible": false
+ }
+}
