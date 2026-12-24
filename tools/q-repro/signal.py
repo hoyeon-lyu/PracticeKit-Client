@@ -1,12 +1,12 @@
 """Do the intents differ in movement and return? usage: signal.py <saves_dir> <world prefix> [out.json]
 Intent options of runs 1-3, values taken within run x state; p by permuting the actions within run x state."""
-import glob, json, sys
+import glob, gzip, json, sys
 import numpy as np
 A = ['CLOSE', 'HOLD_EDGE', 'OPEN', 'MECH']
 R = []
 for i in (1, 2, 3):
     for f in glob.glob(f'{sys.argv[1]}/{sys.argv[2]}{i}/practicekit/instrument/options-*'):
-        for l in open(f):
+        for l in (gzip.open(f, 'rt') if f.endswith('.gz') else open(f)):
             j = json.loads(l)
             if j['layer'] == 'intent' and j.get('q_update_eligible') and j['action'] in A and j.get('reach_change') is not None:
                 R.append((i * 1000 + j['state'], j['state'], A.index(j['action']), j['reach_change'], j['reward_executed_discounted'], j['executed_ticks']))
