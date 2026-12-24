@@ -62,6 +62,8 @@ final class OptionClock {
 	private boolean baseline;
 	/** What the last finished tick executed (its interval is settled at the next begin). */
 	private boolean prevIntent, prevFoot;
+	/** 2.8.14: the tactic trial's log of the same health losses; null for every other bot. */
+	TacticTrial trial;
 
 	private static float h(LivingEntity e) {
 		return Math.max(0F, e.getHealth()) + e.getAbsorptionAmount();
@@ -69,6 +71,7 @@ final class OptionClock {
 
 	/** Start of the bot tick: the interval of the last tick goes to the options it executed. */
 	void begin(Mannequin self, LivingEntity target) {
+		if (trial != null && target != null) trial.distance(self.level().getGameTime(), self, target);
 		settle(self, target, prevIntent, prevFoot);
 		prevIntent = prevFoot = false;
 	}
@@ -83,6 +86,7 @@ final class OptionClock {
 	void settle(Mannequin self, LivingEntity target, boolean iExe, boolean fExe) {
 		if (target != null && baseline && target == hpTarget) {
 			double r = Math.max(0F, tLast - h(target)) - Math.max(0F, sLast - h(self));
+			if (trial != null) trial.reward(self.level().getGameTime(), Math.max(0F, tLast - h(target)), Math.max(0F, sLast - h(self)));
 			intent.credit(r, iExe);
 			foot.credit(r, fExe);
 		}

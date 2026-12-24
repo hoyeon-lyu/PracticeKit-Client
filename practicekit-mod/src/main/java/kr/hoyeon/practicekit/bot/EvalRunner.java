@@ -188,6 +188,11 @@ public final class EvalRunner {
 						.then(Commands.argument("minutes", IntegerArgumentType.integer(1, 600))
 							.then(Commands.argument("checkpoint", IntegerArgumentType.integer(1, 120))
 								.then(Commands.argument("tag", StringArgumentType.word()).executes(EvalRunner::train)))))))
+			.then(Commands.literal("tactics").then(Commands.argument("kit", StringArgumentType.word())
+				.then(Commands.argument("pairs", IntegerArgumentType.integer(1, 8))
+					.then(Commands.argument("minutes", IntegerArgumentType.integer(1, 600))
+						.then(Commands.argument("checkpoint", IntegerArgumentType.integer(1, 120))
+							.then(Commands.argument("tag", StringArgumentType.word()).executes(EvalRunner::tactics)))))))
 			.then(Commands.literal("stop").executes(ctx -> {
 				if (RUNS.isEmpty()) return say(ctx, "진행 중인 평가가 없습니다.");
 				for (Run r : new ArrayList<>(RUNS)) finish(r, "중지");
@@ -672,6 +677,7 @@ public final class EvalRunner {
 		int trackerOk, trackerMissing; // 2.8.9
 		long[] stalemateTicks;
 		Path events;
+		boolean tactics; // 2.8.14: a tactic trial (random openers, learning frozen), not a training
 	}
 
 	/**
@@ -774,13 +780,26 @@ public final class EvalRunner {
 		return trainer != null;
 	}
 
+	/** 2.8.14: /practicebot eval tactics - the trainer's pairs with the learning frozen and TacticTrial's random openers. */
+	private static int tactics(CommandContext<CommandSourceStack> ctx) {
+		return train(ctx, true);
+	}
+
 	private static int train(CommandContext<CommandSourceStack> ctx) {
+		return train(ctx, false);
+	}
+
+	private static int train(CommandContext<CommandSourceStack> ctx, boolean tactics) {
 		CommandSourceStack src = ctx.getSource();
 		if (trainer != null || running()) {
 			src.sendFailure(Component.literal("이미 학습이나 평가가 진행 중입니다."));
 			return 0;
 		}
-		if (Learner.frozen || Learner.evalModel) {
+		if (tactics && !Learner.frozen) {
+			src.sendFailure(Component.literal("전술 시험은 학습을 고정하고 합니다 (/practicebot instrument freeze on)."));
+			return 0;
+		}
+		if (!tactics && (Learner.frozen || Learner.evalModel)) {
 			src.sendFailure(Component.literal("학습은 학습 고정을 끄고 월드 저장 모델로 합니다 (/practicebot eval model restore, freeze off)."));
 			return 0;
 		}
@@ -794,6 +813,7 @@ public final class EvalRunner {
 		t.level = src.getLevel();
 		t.origin = src.getPosition();
 		t.kit = kit;
+		t.tactics = tactics;
 		t.tag = StringArgumentType.getString(ctx, "tag").replaceAll("[^A-Za-z0-9_.-]", "");
 		t.pairs = IntegerArgumentType.getInteger(ctx, "pairs");
 		long now = t.level.getGameTime();
@@ -817,6 +837,7 @@ public final class EvalRunner {
 		t.stalemateTicks = new long[t.pairs];
 		try {
 			t.events = dir(t.server).resolve("train-" + t.tag + "-events.jsonl");
+			if (tactics) TacticTrial.open(dir(t.server).resolve("tactics-" + t.tag + ".txt"));
 		} catch (IOException e) {
 			src.sendFailure(Component.literal(e.toString()));
 			return 0;
@@ -829,9 +850,10 @@ public final class EvalRunner {
 		start.addProperty("kit", t.kit);
 		start.addProperty("pairs", t.pairs);
 		start.addProperty("direct_intent", directIntent);
+		if (tactics) start.addProperty("tactic_trial", true);
 		start.addProperty("tracker_preloaded", true); // 2.8.9: every trainer bot is given a Player Tracker at spawn
 		trainEvent(t, start);
-		return say(ctx, "주의: 학습 실행은 플랫폼 자리의 블록을 바꾸고 되돌리지 않습니다. 건축물이 없는 실험 전용 월드에서만 쓰세요.\n학습 시작: " + kit + " " + t.pairs + "쌍, " + IntegerArgumentType.getInteger(ctx, "minutes") + "분(게임 시간), 체크포인트 "
+		return say(ctx, "주의: 학습 실행은 플랫폼 자리의 블록을 바꾸고 되돌리지 않습니다. 건축물이 없는 실험 전용 월드에서만 쓰세요.\n" + (tactics ? "전술 시험" : "학습") + " 시작: " + kit + " " + t.pairs + "쌍, " + IntegerArgumentType.getInteger(ctx, "minutes") + "분(게임 시간), 체크포인트 "
 			+ IntegerArgumentType.getInteger(ctx, "checkpoint") + "분, 태그 " + t.tag + ", 모델 " + InstrumentCommands.modelHash().substring(0, 12));
 	}
 
@@ -888,6 +910,7 @@ public final class EvalRunner {
 						ev.addProperty("alive_ticks", now - t.progressTick[i]);
 						trainEvent(t, ev);
 						t.outOfRange[i]++;
+						if (t.tactics) TacticTrial.pairEnd(now, BotTargets.nameOf(a), BotTargets.nameOf(b), "out_of_range");
 						a.discard();
 						b.discard();
 						t.bots[i][0] = t.bots[i][1] = null;
@@ -937,6 +960,7 @@ public final class EvalRunner {
 					trainEvent(t, ev);
 					t.stalemates[i]++;
 					t.stalemateTicks[i] += now - Math.max(t.hpChangeTick[i], t.execTick[i]);
+					if (t.tactics) TacticTrial.pairEnd(now, BotTargets.nameOf(a), BotTargets.nameOf(b), "stalemate");
 					a.discard();
 					b.discard();
 					t.bots[i][0] = t.bots[i][1] = null;
@@ -951,13 +975,20 @@ public final class EvalRunner {
 				ev.addProperty("dy", dy);
 				trainEvent(t, ev);
 				t.separated[i]++;
+				if (t.tactics) TacticTrial.pairEnd(now, BotTargets.nameOf(a), BotTargets.nameOf(b), "separated");
 				t.apart[i] = 0;
 				a.discard();
 				b.discard();
 				t.bots[i][0] = t.bots[i][1] = null;
 			}
 			if (a != null || b != null) {
-				if (t.wait[i] == 0) t.wait[i] = 40; // 2 s after a bot is down
+				if (t.wait[i] == 0) {
+					t.wait[i] = 40; // 2 s after a bot is down
+					if (t.tactics) {
+						String n = "Tr" + (char) ('A' + i);
+						TacticTrial.pairEnd(now, n + "a" + t.spawned[i], n + "b" + t.spawned[i], "down_" + (a == null || down(a) ? "a" : "") + (b == null || down(b) ? "b" : ""));
+					}
+				}
 				if (--t.wait[i] > 0) continue;
 				for (Mannequin m : t.bots[i]) if (m != null && !m.isRemoved()) m.discard();
 			}
@@ -966,6 +997,7 @@ public final class EvalRunner {
 			Vec3 c = pairCenter(t, i);
 			t.bots[i][0] = spawnBot(t.level, t.kit, 900, na, nb, true, c.add(3, 0, 0), 90F, "train " + (char) ('A' + i), TRAIN_TAG);
 			t.bots[i][1] = spawnBot(t.level, t.kit, 900, nb, na, true, c.add(-3, 0, 0), -90F, "train " + (char) ('A' + i), TRAIN_TAG);
+			if (t.tactics) for (Mannequin m : t.bots[i]) if (m != null) ((PracticeBotHolder) m).practicekit$getBrain().clock.trial = new TacticTrial(t.tag, m == t.bots[i][0] ? na : nb);
 			for (Mannequin m : t.bots[i]) {
 				if (m == null) continue;
 				if (Boolean.TRUE.equals(trackerPreloaded(m))) t.trackerOk++;
@@ -995,6 +1027,7 @@ public final class EvalRunner {
 
 	private static void checkpoint(Trainer t) {
 		String seg = t.tag + "-seg" + t.seg;
+		if (t.tactics) TacticTrial.flush();
 		try {
 			String e = InstrumentCommands.exportTo(t.server, seg);
 			String m = InstrumentCommands.snapshotTo(t.server, seg);
@@ -1014,6 +1047,7 @@ public final class EvalRunner {
 
 	private static void trainerEnd(Trainer t, String why) {
 		trainer = null;
+		TacticTrial.close();
 		for (Mannequin[] p : t.bots) for (Mannequin m : p) if (m != null && !m.isRemoved()) m.discard();
 		StringBuilder b = new StringBuilder("학습 " + why + ": " + t.kit + " " + t.pairs + "쌍, 추적기 지급 " + t.trackerOk + "봇 (실패 "
 			+ t.trackerMissing + "), 쌍별 소환 횟수");
@@ -1387,5 +1421,6 @@ public final class EvalRunner {
 	public static void clear() {
 		RUNS.clear();
 		trainer = null;
+		TacticTrial.close();
 	}
 }

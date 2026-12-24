@@ -2557,6 +2557,7 @@ public final class BotBrain {
 		boolean hurt = t.hurtServer(level, source, total);
 		if (((PracticeBotHolder) self).practicekit$getSettings() instanceof BotSettings bs) Hunger.exhaust(bs, 0.1F); // a swing costs food, like a player's
 		if (!hurt) return;
+		if (clock.trial != null && t instanceof LivingEntity le) clock.trial.hit(level.getGameTime(), reachTo(self, le)); // 2.8.14, measurement only
 		float kb = EnchantmentHelper.modifyKnockback(level, weapon, t, source, (float) self.getAttributeValue(Attributes.ATTACK_KNOCKBACK)) / 2F;
 		if (sprintHit) kb += 0.5F;
 		if (kb > 0 && t instanceof net.minecraft.world.entity.LivingEntity living) {

@@ -266,42 +266,60 @@ final class MaceTactic implements Tactic {
 			}
 		}
 
+		// 2.8.14, experiment only: an even random pick among what is possible, in place of the order and chances below
+		if (!spear && b.clock.trial != null) return trialTick(b, level, self, s, t, dist, horiz);
+
 		// elytra mace (mace kits only): up on a rocket or a wind charge, glide in, dive, swap the chestplate back and smash
-		if (!spear && startElytra(b, level, self, s, t, horiz)) return true;
+		if (!spear && startElytra(b, level, self, s, t, horiz, false)) return true;
 
 		// pearl catch: throw a pearl up toward the target, burst it with a wind charge at the top, arrive high
-		if (pearlCatch(b, level, self, s, t, horiz)) return true;
+		if (pearlCatch(b, level, self, s, t, horiz, false)) return true;
 
 		// wind charge launch when close
-		boolean hasMace = BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem())
-			|| BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE);
-		// (2.2: the spear kit launches from further out too - the spear-mace swap smashes from spear range)
-		boolean canLaunch = launchCooldown <= 0 && self.onGround() && horiz > 1.2 && horiz < (spear ? (canAirDash(self, s) ? 12.0 : 7.0) : 5.5)
-			&& Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT) && hasMace
-			&& !Nav.solid(level, self.blockPosition().above(2)) && !Nav.solid(level, self.blockPosition().above(3));
-		if (canLaunch && BotSettings.tech(level.getRandom(), 0.3F + 0.6F * s.utility)) {
-			BotBrain.stopShield(self);
-			ItemStack wc = BotInventory.takeOne(s.inventory, st -> st.is(Items.WIND_CHARGE));
-			float op = self.getXRot();
-			self.setXRot(90F);
-			Projectile.spawnProjectileFromRotation((lvl, shooter, st) -> {
-				WindCharge w = new WindCharge(lvl, shooter.getX(), shooter.getEyeY(), shooter.getZ(), Vec3.ZERO);
-				w.setOwner(shooter);
-				return w;
-			}, level, wc, self, 0F, 1.5F, 0F);
-			self.setXRot(op);
-			Compat.swing(self, InteractionHand.MAIN_HAND);
-			level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_THROW, SoundSource.NEUTRAL, 0.5F, 0.6F);
-			holdMace(self, s);
-			b.stats.inc("wind_charge_launch");
-			smashed = false;
-			swapRoll = null;
-			airborne = true;
-			airDashed = false;
-			airTicks = 0;
+		if (canLaunch(level, self, s, horiz) && BotSettings.tech(level.getRandom(), 0.3F + 0.6F * s.utility)) {
+			launch(b, level, self, s);
 			return true;
 		}
 
+		if (breachSwap(b, level, self, s, t, dist)) return true;
+
+		// otherwise fight with the normal weapon (spear jabs or the sword)
+		if (self.getMainHandItem().is(Items.MACE)) b.holdWeapon(self, s);
+		return false;
+	}
+
+	private boolean canLaunch(ServerLevel level, Mannequin self, BotSettings s, double horiz) {
+		boolean hasMace = BotInventory.count(s.inventory, KitTactics::isDensityMace) > 0 || isDensityMace(self.getMainHandItem())
+			|| BotInventory.has(s.inventory, Items.MACE) || self.getMainHandItem().is(Items.MACE);
+		// (2.2: the spear kit launches from further out too - the spear-mace swap smashes from spear range)
+		return launchCooldown <= 0 && self.onGround() && horiz > 1.2 && horiz < (spear ? (canAirDash(self, s) ? 12.0 : 7.0) : 5.5)
+			&& Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT) && hasMace
+			&& !Nav.solid(level, self.blockPosition().above(2)) && !Nav.solid(level, self.blockPosition().above(3));
+	}
+
+	private void launch(BotBrain b, ServerLevel level, Mannequin self, BotSettings s) {
+		BotBrain.stopShield(self);
+		ItemStack wc = BotInventory.takeOne(s.inventory, st -> st.is(Items.WIND_CHARGE));
+		float op = self.getXRot();
+		self.setXRot(90F);
+		Projectile.spawnProjectileFromRotation((lvl, shooter, st) -> {
+			WindCharge w = new WindCharge(lvl, shooter.getX(), shooter.getEyeY(), shooter.getZ(), Vec3.ZERO);
+			w.setOwner(shooter);
+			return w;
+		}, level, wc, self, 0F, 1.5F, 0F);
+		self.setXRot(op);
+		Compat.swing(self, InteractionHand.MAIN_HAND);
+		level.playSound(null, self.getX(), self.getY(), self.getZ(), SoundEvents.WIND_CHARGE_THROW, SoundSource.NEUTRAL, 0.5F, 0.6F);
+		holdMace(self, s);
+		b.stats.inc("wind_charge_launch");
+		smashed = false;
+		swapRoll = null;
+		airborne = true;
+		airDashed = false;
+		airTicks = 0;
+	}
+
+	private boolean breachSwap(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist) {
 		// breach swap on the ground against heavy armor
 		int cooldown = BotBrain.cooldownTicks(self);
 		if (!spear && s.utility >= 0.6F && t.getArmorValue() >= 15 && b.ticksSinceAttack >= cooldown
@@ -312,8 +330,39 @@ final class MaceTactic implements Tactic {
 			if (b.ticksSinceAttack == 0) b.stats.inc("breach_swap"); // counted only when the swing went out
 			return true;
 		}
+		return false;
+	}
 
-		// otherwise fight with the normal weapon (spear jabs or the sword)
+	/** 2.8.14, TacticTrial: a pearl in the air is caught as ever; else, unless a stay on the ground still runs, one pick. */
+	private boolean trialTick(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double dist, double horiz) {
+		TacticTrial trial = b.clock.trial;
+		long now = level.getGameTime();
+		if (pearl != null || highBoost > 0) {
+			if (pearlCatch(b, level, self, s, t, horiz, true)) return true;
+		} else if (catchCooldown > 0) {
+			catchCooldown--;
+		}
+		if (pearl == null && highBoost == 0 && now >= trial.groundUntil && self.onGround()) {
+			int can = 1 << TacticTrial.GROUND;
+			if (canLaunch(level, self, s, horiz)) can |= 1 << TacticTrial.LAUNCH;
+			if (canPearl(level, self, s, t, horiz) && (horiz >= 6.5 || lowGrappleRoom(level, self))) can |= 1 << TacticTrial.PEARL;
+			if (canElytra(level, self, s, horiz)) can |= 1 << TacticTrial.ELYTRA;
+			if (can != 1 << TacticTrial.GROUND) {
+				String state = TacticTrial.state(self, t, horiz, b.ticksSinceAttack, BotInventory.count(s.inventory, st -> st.is(Items.WIND_CHARGE)),
+					BotInventory.count(s.inventory, st -> st.is(Items.ENDER_PEARL)));
+				int pick = trial.pick(can);
+				boolean ok = true;
+				switch (pick) {
+					case TacticTrial.LAUNCH -> launch(b, level, self, s);
+					case TacticTrial.PEARL -> ok = pearlCatch(b, level, self, s, t, horiz, true);
+					case TacticTrial.ELYTRA -> ok = startElytra(b, level, self, s, t, horiz, true);
+					default -> trial.groundUntil = now + TacticTrial.GROUND_TICKS;
+				}
+				trial.picked(now, can, pick, ok, state);
+				if (pick != TacticTrial.GROUND && ok) return true;
+			}
+		}
+		if (breachSwap(b, level, self, s, t, dist)) return true;
 		if (self.getMainHandItem().is(Items.MACE)) b.holdWeapon(self, s);
 		return false;
 	}
@@ -321,7 +370,19 @@ final class MaceTactic implements Tactic {
 	private net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl pearl;
 	private int pearlAge, catchCooldown, highBoost;
 
-	private boolean pearlCatch(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double horiz) {
+	private boolean canPearl(ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double horiz) {
+		return !(catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !t.onGround() || !self.hasLineOfSight(t)
+			|| !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.COMBAT) || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 2)
+			|| Nav.solid(level, self.blockPosition().above(2)));
+	}
+
+	private static boolean lowGrappleRoom(ServerLevel level, Mannequin self) {
+		for (int dy = 3; dy <= 9; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) return false;
+		return true;
+	}
+
+	/** {@code picked}: the tactic trial has decided for it - no chance roll. */
+	private boolean pearlCatch(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double horiz, boolean picked) {
 		if (catchCooldown > 0) catchCooldown--;
 		if (pearl != null) {
 			pearlAge++;
@@ -354,9 +415,7 @@ final class MaceTactic implements Tactic {
 		// so it carries the jump's speed and the catch lands far higher
 		boolean boosted = highBoost > 0 && --highBoost == 0 && !self.onGround() && self.getDeltaMovement().y > 0.2;
 		// (2.3: not at someone up in the air on wind charges - the smash would come down where they no longer are)
-		if (!boosted && (catchCooldown > 0 || s.utility < 0.6F || horiz > 16 || !self.onGround() || !t.onGround() || !self.hasLineOfSight(t)
-			|| !Supplies.spare(self, s, Items.ENDER_PEARL, Supplies.Use.COMBAT) || !Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 2)
-			|| Nav.solid(level, self.blockPosition().above(2)))) return false;
+		if (!boosted && !canPearl(level, self, s, t, horiz)) return false;
 		if (!boosted && BotSettings.knows(self, s, "high_pearl_catch", 580, true) && horiz < 6.5 && Supplies.spare(self, s, Items.WIND_CHARGE, Supplies.Use.COMBAT, 3)
 			&& level.getRandom().nextFloat() < 0.5F && b.clean(self, s, "high_pearl_catch", 580, true)) {
 			boolean open = true;
@@ -376,8 +435,8 @@ final class MaceTactic implements Tactic {
 		// needs open sky and is mixed with plain wind-charge jumps
 		boolean vertical = horiz < 6.5;
 		if (vertical && !boosted) {
-			for (int dy = 3; dy <= 9; dy++) if (Nav.solid(level, self.blockPosition().above(dy))) return false;
-			if (!BotSettings.tech(level.getRandom(), 0.35F + 0.3F * s.utility)) {
+			if (!lowGrappleRoom(level, self)) return false;
+			if (!picked && !BotSettings.tech(level.getRandom(), 0.35F + 0.3F * s.utility)) {
 				catchCooldown = 20;
 				return false;
 			}
@@ -398,7 +457,7 @@ final class MaceTactic implements Tactic {
 		return true;
 	}
 
-	private boolean startElytra(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double horiz) {
+	private boolean canElytra(ServerLevel level, Mannequin self, BotSettings s, double horiz) {
 		if (glideCooldown > 0 || s.utility < 0.6F || !self.onGround() || self.isInWater() || horiz > 30) return false;
 		if (!BotInventory.has(s.inventory, Items.ELYTRA)) return false;
 		boolean hasRockets = Supplies.spare(self, s, Items.FIREWORK_ROCKET, Supplies.Use.COMBAT, 2);
@@ -408,7 +467,13 @@ final class MaceTactic implements Tactic {
 		if (self.getHealth() + self.getAbsorptionAmount() < 14F) return false;
 		BlockPos head = self.blockPosition();
 		for (int dy = 2; dy <= 8; dy++) if (Nav.solid(level, head.above(dy))) return false; // needs open sky
-		if (!BotSettings.tech(level.getRandom(), 0.08F + 0.17F * s.utility)) {
+		return true;
+	}
+
+	private boolean startElytra(BotBrain b, ServerLevel level, Mannequin self, BotSettings s, LivingEntity t, double horiz, boolean picked) {
+		if (!canElytra(level, self, s, horiz)) return false;
+		boolean hasRockets = Supplies.spare(self, s, Items.FIREWORK_ROCKET, Supplies.Use.COMBAT, 2);
+		if (!picked && !BotSettings.tech(level.getRandom(), 0.08F + 0.17F * s.utility)) {
 			glideCooldown = 20; // not every chance: mix it with pearls and wind charges
 			return false;
 		}
