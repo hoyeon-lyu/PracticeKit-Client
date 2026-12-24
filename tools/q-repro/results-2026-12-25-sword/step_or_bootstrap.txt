@@ -1,0 +1,4 @@
+constant step, bootstrap [0.3933, 0.1305, 0.3709]
+constant step, no bootstrap [0.4754, 0.2124, 0.3727]
+average step, bootstrap [0.252, 0.472, 0.431]
+average step, no bootstrap [0.8353, 0.7992, 0.7842]

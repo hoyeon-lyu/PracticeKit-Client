@@ -1,0 +1,128 @@
+{
+ "counts": {
+  "decisions": 13397,
+  "dropped_cut": 50,
+  "window_with_kill": 442
+ },
+ "used": 13347,
+ "fights": 216,
+ "picked": {
+  "GROUND": 6121,
+  "LAUNCH": 4042,
+  "PEARL": 2106,
+  "ELYTRA": 1078
+ },
+ "possible": {
+  "GL": 6589,
+  "GP": 2635,
+  "GLP": 1740,
+  "GE": 1541,
+  "GLE": 150,
+  "GPE": 556,
+  "GLPE": 136
+ },
+ "states": [
+  1037,
+  1163,
+  558,
+  622,
+  385,
+  470,
+  258,
+  404,
+  654,
+  811,
+  845,
+  909,
+  515,
+  576,
+  426,
+  493,
+  771,
+  488,
+  982,
+  371,
+  215,
+  1,
+  391,
+  2
+ ],
+ "return": {
+  "sd": 7.78,
+  "mean": -0.015,
+  "main_effect_p": 0.0005,
+  "LAUNCH-GROUND": [
+   0.263,
+   -0.108,
+   0.619
+  ],
+  "PEARL-GROUND": [
+   1.289,
+   0.846,
+   1.777
+  ],
+  "ELYTRA-GROUND": [
+   2.212,
+   1.432,
+   3.037
+  ],
+  "fixed_order_per_fold": [
+   "PELG",
+   "EPLG",
+   "PELG",
+   "PLEG",
+   "EPLG"
+  ],
+  "value_fixed_order-uniform": [
+   0.415,
+   0.279,
+   0.562
+  ],
+  "value_by_state-fixed_order": [
+   -0.018,
+   -0.151,
+   0.116
+  ]
+ },
+ "return_kill10": {
+  "sd": 8.59,
+  "mean": -0.005,
+  "main_effect_p": 0.0005,
+  "LAUNCH-GROUND": [
+   0.332,
+   -0.072,
+   0.724
+  ],
+  "PEARL-GROUND": [
+   1.669,
+   1.177,
+   2.214
+  ],
+  "ELYTRA-GROUND": [
+   2.421,
+   1.602,
+   3.277
+  ],
+  "fixed_order_per_fold": [
+   "PELG",
+   "EPLG",
+   "PELG",
+   "PELG",
+   "PELG"
+  ],
+  "value_fixed_order-uniform": [
+   0.517,
+   0.365,
+   0.677
+  ],
+  "value_by_state-fixed_order": [
+   -0.045,
+   -0.19,
+   0.098
+  ]
+ },
+ "verdict": {
+  "opener_matters": true,
+  "learner_worth_building": false
+ }
+}

@@ -3,8 +3,8 @@ import collections, glob, json, re, sys
 import numpy as np
 C = ['avg', 'mech', 'open', 'q']; B = 20000
 D = collections.defaultdict(list); H = collections.defaultdict(set); chk = collections.Counter()
-for f in sorted(glob.glob(sys.argv[1] + '/eval-*-se*.jsonl*')):
-    m = re.search(r'-se(avg|mech|open|q)(\d?)b(\d)([A-D])\.jsonl', f)
+for f in sorted(glob.glob(sys.argv[1] + '/eval-*-sf*.jsonl*')):
+    m = re.search(r'-sf(avg|mech|open|q)(\d?)b(\d)([A-D])\.jsonl', f)
     if not m: continue
     for l in open(f):
         r = json.loads(l)

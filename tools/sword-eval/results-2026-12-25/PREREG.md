@@ -14,3 +14,12 @@ PRIMARY: avg - mech, score. Better if the 95% stratified bootstrap interval is a
 SECONDARY (described only): avg - q (does averaging help?), q - mech, open - mech, avg - open (state-dependent or just "always OPEN"?),
 and the same with the final health difference.
 Every round counts; nothing is added after looking. This tests against the coded bot, not against people.
+
+Added 01:23, before any round (from the review): avg and open count as practically the same only if the 95% interval of
+avg - open lies inside -.10 .. +.10. A difference that is merely not significant is not called equal.
+
+Added 02:21. A first try (02:12-02:19, blocks 1-3) is void: the copied world has no arena floor, both bots fell to their death after
+82 ticks in all 428 rounds (428 draws, no table could be compared). Its files are kept in instrument/void and not used. The arenas are now
+built first (arena.sh, the sealed arena of the earlier evaluations) and the whole plan starts again from block 1. Rules unchanged.
+02:23: the restart used the same tags, so the script took the void run's "finished" lines for its own and stopped after 26 rounds of the first
+cell. Those are void too (void2; only the lengths were looked at, not the winners). Tags are now sf...; again from block 1.
