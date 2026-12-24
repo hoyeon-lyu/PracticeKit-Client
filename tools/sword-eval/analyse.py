@@ -1,12 +1,12 @@
 """usage: analyse.py <instrument_dir> [out.json]   (results-*/PREREG.md) numpy only. Refuses incomplete data."""
-import collections, glob, json, re, sys
+import collections, glob, gzip, json, re, sys
 import numpy as np
 C = ['avg', 'mech', 'open', 'q']; B = 20000
 D = collections.defaultdict(list); H = collections.defaultdict(set); chk = collections.Counter()
 for f in sorted(glob.glob(sys.argv[1] + '/eval-*-sf*.jsonl*')):
     m = re.search(r'-sf(avg|mech|open|q)(\d?)b(\d)([A-D])\.jsonl', f)
     if not m: continue
-    for l in open(f):
+    for l in (gzip.open(f, "rt") if f.endswith(".gz") else open(f)):
         r = json.loads(l)
         if r.get('summary') or 'winner' not in r: continue
         assert r['learning_frozen'] and r['direct_intent'] and r['kit'] == 'sword'

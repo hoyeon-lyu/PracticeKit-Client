@@ -12,6 +12,7 @@ Rule 1 passes, rule 2 fails: **no learner**; the best fixed order is a candidate
 Health gained over the next 5 seconds compared with staying on the ground (95% interval, fights as units):
 elytra +2.21 [1.43, 3.04], pearl +1.29 [.85, 1.78], wind charge launch +.26 [-.11, .62].
 Counting a kill as 10 health changes nothing in this. The best orders found start with the pearl or the elytra; the launch comes after them.
-Today's bot rolls a small chance for the elytra (8-25%) and a middle one for the near pearl, and launches at almost every chance.
+Today's level 900 bot takes the elytra with about 30% and the near pearl with about 75% of its chances (a miss blocks it for a second), and
+launches at every chance that is left (MaceTactic, times TECH_BOOST 1.2).
 
 Limits: later openers were random too, both bots are the same level 900 bot, open 51 x 51 arena. Not measured: today's order itself.
