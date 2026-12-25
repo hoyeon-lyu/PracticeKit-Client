@@ -1,0 +1,14 @@
+
+== SC1  fights 96  win score 0.260 [0.177, 0.344]  timeouts 0  length 27 s  hp diff -2.5
+  A: hits/min 49.5  dealt/min 48.6  taken/min 54.7  crit 2%  sprint 54%  unanswered(0.5 s) 83%  hit reach 2.88 (<2.2 6%, >=2.6 92%)  spacing med 3.52 (<2 1%)
+     way of the hit: crit way 57%, combo way 43%; crits in crit way 4%
+     own retreats 17.6/min, median 0.9 blocks, 95% 2.2, max 4.1; longer than 3 blocks 0.07/min, longer than 6 0.00/min
+  B: hits/min 55.8  dealt/min 53.7  taken/min 48.8  crit 3%  sprint 90%  unanswered(0.5 s) 71%  hit reach 2.89 (<2.2 5%, >=2.6 93%)  spacing med 3.54 (<2 1%)
+     own retreats 2.9/min, median 0.7 blocks, 95% 1.2, max 2.2; longer than 3 blocks 0.00/min, longer than 6 0.00/min
+
+== SC2  fights 96  win score 0.094 [0.042, 0.156]  timeouts 0  length 25 s  hp diff -4.2
+  A: hits/min 48.3  dealt/min 49.5  taken/min 60.2  crit 8%  sprint 19%  unanswered(0.5 s) 58%  hit reach 2.89 (<2.2 5%, >=2.6 93%)  spacing med 3.54 (<2 0%)
+     way of the hit: crit way 100%, combo way 0%; crits in crit way 8%
+     own retreats 19.9/min, median 0.8 blocks, 95% 1.2, max 2.1; longer than 3 blocks 0.00/min, longer than 6 0.00/min
+  B: hits/min 62.4  dealt/min 59.0  taken/min 49.7  crit 1%  sprint 95%  unanswered(0.5 s) 77%  hit reach 2.91 (<2.2 4%, >=2.6 95%)  spacing med 3.58 (<2 0%)
+     own retreats 0.5/min, median 0.7 blocks, 95% 0.9, max 0.9; longer than 3 blocks 0.00/min, longer than 6 0.00/min

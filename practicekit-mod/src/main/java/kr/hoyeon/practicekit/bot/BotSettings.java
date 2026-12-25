@@ -124,6 +124,25 @@ public final class BotSettings {
 	public int diveWait = 5;
 	/** 2.8.15: the share follows the opponent's reaction instead of diveRisk (BotBrain#risk). NBT DiveAdapt. */
 	public boolean diveAdapt;
+	/**
+	 * 2.8.16, sword kits: the nearest it goes in on purpose for a hit (with dive). Hits from under 2 blocks are answered far more
+	 * often (video study 25: 35% of the players' hits there stay without one back within half a second, 46-48% from 2 to 4). NBT DiveFloor.
+	 */
+	public float diveFloor;
+	/**
+	 * 2.8.16, sword and pot kits: how many blocks it may give up in a row by backing off (net, walking in takes them back, 0.6 a
+	 * second are forgiven; knockback does not count). Then it goes around the target instead, until most of it is made up: backing
+	 * off without end is bad manners and no practice. 0: no limit. NBT RetreatMax.
+	 */
+	public float retreatMax;
+	/**
+	 * 2.8.16: how it fights near the target. 0 the usual footwork and jumps.
+	 * 2 clean crits, the pot kits' setting: the usual footwork, but no sprint from the crit jump to the hit (a hit while sprinting is no crit; before,
+	 * it began to sprint again in the air and lost most of them). Crits 8% to 27%, 0.76 against the bot without on diamond_pot; with the sword kit it loses (0.09).
+	 * 1 both: 2, and sprint hits that keep them flying once two in a row went unanswered (BotBrain#watchWays); 0.60 on diamond_pot.
+	 * For trials: 3 always combo, 4 the control, 5 the footwork of 0 without the sprint. NBT Ways.
+	 */
+	public int ways;
 	/** 2.8.15, eval only (never saved): ticks between a hit becoming possible and the swing, an opponent with a human's reaction. */
 	public int hitDelay;
 	public boolean enabled = true;     // set to false to freeze the bot
@@ -348,6 +367,12 @@ public final class BotSettings {
 		this.diveRisk = 0.4F;
 		this.diveWait = 5;
 		this.diveAdapt = dives;
+		// 2.8.16: every kit its own way (the kits are not fought alike): sword keeps the distance only it can hit from, pots land clean crits
+		boolean pots = "diamond_pot".equals(style) || "netherite_pot".equals(style);
+		boolean sword = "sword".equals(style); // not iron: never tried there
+		this.diveFloor = sword ? 2F : 0F;
+		this.retreatMax = sword || pots ? 3F : 0F;
+		this.ways = pots ? 2 : 0;
 		Persona.apply(this);
 	}
 
@@ -379,6 +404,9 @@ public final class BotSettings {
 			o.putInt("DiveWait", diveWait);
 			o.putBoolean("DiveAdapt", diveAdapt);
 		}
+		if (diveFloor != p.diveFloor) o.putFloat("DiveFloor", diveFloor);
+		if (retreatMax != p.retreatMax) o.putFloat("RetreatMax", retreatMax);
+		if (ways != p.ways) o.putInt("Ways", ways);
 		o.putBoolean("Enabled", enabled);
 		if (reach != p.reach) o.putFloat("Reach", reach);
 		if (hitChance != p.hitChance) o.putFloat("HitChance", hitChance);
@@ -448,6 +476,9 @@ public final class BotSettings {
 		s.diveRisk = clamp(i.getFloatOr("DiveRisk", s.diveRisk), 0F, 1F);
 		s.diveWait = Math.max(0, i.getIntOr("DiveWait", s.diveWait));
 		s.diveAdapt = i.getBooleanOr("DiveAdapt", s.diveAdapt);
+		s.diveFloor = clamp(i.getFloatOr("DiveFloor", s.diveFloor), 0F, 3F);
+		s.retreatMax = clamp(i.getFloatOr("RetreatMax", s.retreatMax), 0F, 64F);
+		s.ways = Math.max(0, Math.min(5, i.getIntOr("Ways", s.ways)));
 		String nm = i.getStringOr("Name", "");
 		s.name = nm.isEmpty() ? null : nm;
 		try {

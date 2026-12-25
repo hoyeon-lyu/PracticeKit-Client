@@ -1,0 +1,6 @@
+10437 half seconds, 225 videos; rank correlation inside a video: median 0.23, middle half 0.07..0.35, over zero in 194
+  opponent 0-1.5 blocks/s: n 1909 legs 1.43 box heights/s
+  opponent 1.5-3 blocks/s: n 4123 legs 1.95 box heights/s
+  opponent 3-4.5 blocks/s: n 2507 legs 2.19 box heights/s
+  opponent 4.5-6 blocks/s: n 1134 legs 2.36 box heights/s
+  opponent 6-9 blocks/s: n 628 legs 2.42 box heights/s

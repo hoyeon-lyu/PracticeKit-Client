@@ -1,0 +1,8 @@
+sword {'plain': 0.98, 'crit': 1.67, 'Strength plain': 2.23, 'Strength crit': 4.01}
+pot {'plain': 1.08, 'crit': 1.63, 'Strength plain': 2.07, 'Strength crit': 3.44}
+nethpot {'plain': 1.14, 'crit': 1.73, 'Strength plain': 2.06, 'Strength crit': 3.39}
+sword    videos 352 drops 1..9 [9516, 3594, 503, 281, 118, 128, 80, 86, 529] | crits 40% (38-42), hit with Strength 0%, other 10%
+pot      videos 208 drops 1..9 [1046, 2164, 2806, 1294, 1374, 489, 76, 76, 313] | crits 78% (70-80), hit with Strength 70%, other 0%
+nethpot  videos 354 drops 1..9 [2216, 4997, 4185, 1716, 295, 246, 121, 185, 878] | crits 66% (66-74), hit with Strength 65%, other 0%
+sword, per video (258 with 20 drops or more): the most common drop is 1 in 240, 2 in 17, 3 in 1; in the 213 with few larger drops crits 36%, middle half of the videos 26 to 50%.
+pot and nethpot: the most common drop is 3 in 108 of 166 / 71 of 272 videos and 2 in 39 / 189. The kits differ between servers (armour, potions), so their crit share cannot be told apart from weaker armour: not used.

@@ -96,13 +96,19 @@ final class TacticTrial {
 		line(String.format(Locale.ROOT, "H %d %s %.2f", tick, bot, reach));
 	}
 
-	/** Every second tick: reach and horizontal distance, for the spacing around the hits. */
+	/** 2.8.16: a swing that lands: reach, crit, sprint hit, the way it was fought in (BotSettings.ways; -1 without). */
+	void blow(long tick, double reach, boolean crit, boolean sprint, int way) {
+		line(String.format(Locale.ROOT, "B %d %s %.2f %d %d %d", tick, bot, reach, crit ? 1 : 0, sprint ? 1 : 0, way));
+	}
+
+	/** Every second tick: reach and horizontal distance, for the spacing around the hits. 2.8.16: then where both are, how hurt it is, and on the ground. */
 	void distance(long tick, Mannequin self, LivingEntity t) {
 		if (tick % 2 != 0) return;
 		// the aim, as it was measured in the videos: degrees off to the side, and whether the crosshair is on the body
 		float off = Mth.wrapDegrees(kr.hoyeon.practicekit.bot.nav.Walker.yawTo(self.position(), t.position()) - self.getYRot());
 		boolean on = t.getBoundingBox().clip(self.getEyePosition(), self.getEyePosition().add(self.getViewVector(1F).scale(12))).isPresent();
-		line(String.format(Locale.ROOT, "D %d %s %.2f %.2f %.1f %d %.0f", tick, bot, BotBrain.reachTo(self, t), Math.hypot(t.getX() - self.getX(), t.getZ() - self.getZ()), off, on ? 1 : 0, self.getXRot()));
+		line(String.format(Locale.ROOT, "D %d %s %.2f %.2f %.1f %d %.0f %.2f %.2f %.2f %.2f %d %d", tick, bot, BotBrain.reachTo(self, t), Math.hypot(t.getX() - self.getX(), t.getZ() - self.getZ()), off, on ? 1 : 0, self.getXRot(),
+			self.getX(), self.getZ(), t.getX(), t.getZ(), self.hurtTime, self.onGround() ? 1 : 0));
 	}
 
 	static void pairEnd(long tick, String a, String b, String why) {

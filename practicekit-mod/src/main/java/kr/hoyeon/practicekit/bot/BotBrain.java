@@ -138,6 +138,73 @@ public final class BotBrain {
 	private int holds, holdsHit;    // counts, for the eval's record
 	private float holdHp = -1F;     // own health when it began to hold a risky swing, -1: no hold open
 
+	// 2.8.16 (BotSettings.retreatMax): blocks given up by backing off, and whether the limit is reached
+	private double backNet, backX = Double.NaN, backZ;
+	private boolean backStop;
+	// 2.8.16 (BotSettings.ways): the way now (crit up close, else combo: in and out as without ways), what each brought on this opponent
+	// (health taken from them minus health lost between two picks, a running mean over about four), and what is needed to pick
+	private boolean critWay;
+	private final float[] wayScore = new float[2];
+	private float wayGain, waySelf = -1F, wayTarget;
+	private int onUs, streak, stands;
+	private LivingEntity wayOf;
+
+	boolean fixedIntent(BotSettings s) {
+		return s.dive > 0 || s.ways > 0;
+	}
+
+	float[] wayState() {
+		return new float[]{wayScore[0], wayScore[1], critWay ? 1 : 0, (float) backNet, backStop ? 1 : 0};
+	}
+
+	/** 2.8.16, every melee tick: health on both sides, how long they have been on us, and four ticks after a swing the next way. */
+	private void watchWays(Mannequin self, BotSettings s, LivingEntity t, double reach, RandomSource random) {
+		if (wayOf != t) { // another opponent: nothing known about it
+			wayOf = t;
+			wayScore[0] = wayScore[1] = wayGain = 0F;
+			waySelf = -1F;
+			onUs = streak = stands = 0;
+		}
+		float a = hp(self), b = hp(t);
+		if (waySelf >= 0) {
+			float lost = Math.max(0F, waySelf - a), took = Math.max(0F, wayTarget - b);
+			wayGain += took - lost;
+			if (lost > 0.5F) streak = 0;
+			else if (took > 0.5F) streak++;
+		}
+		waySelf = a;
+		wayTarget = b;
+		onUs = reach < 2.0 ? onUs + 1 : 0;
+		Vec3 km = t.getKnownMovement();
+		stands = km.x * km.x + km.z * km.z < 0.0025 ? stands + 1 : 0;
+		if (s.ways > 1) critWay = s.ways == 2 || s.ways == 5;
+		if (s.ways > 1 || ticksSinceAttack != 4) return; // late enough to see them fly, early enough for a crit jump
+		int w = critWay ? 1 : 0;
+		wayScore[w] += 0.25F * (wayGain - wayScore[w]);
+		wayGain = 0F;
+		boolean before = critWay;
+		if (streak > 1 && reach >= 2.2) critWay = false;     // two hits or more without an answer, and they fly back: keep them there
+		else if (onUs >= 6) critWay = true;                  // they stay on us: no room for a run-up, so crits
+		else critWay = random.nextFloat() >= Math.max(0.05F, Math.min(0.8F, 0.25F + 0.1F * (wayScore[0] - wayScore[1])));
+		stats.inc(critWay ? "way_crit" : "way_combo");
+		if (critWay != before) stats.inc("way_switch");
+	}
+
+	/** 2.8.16: true while it has backed off as far as it may. Own steps only: being knocked back is not a retreat. */
+	private boolean retreatLimit(Mannequin self, BotSettings s, LivingEntity t) {
+		double dx = self.getX() - backX, dz = self.getZ() - backZ, ax = self.getX() - t.getX(), az = self.getZ() - t.getZ(), l = Math.sqrt(ax * ax + az * az);
+		boolean known = !Double.isNaN(backX) && dx * dx + dz * dz < 1; // not after a pearl
+		backX = self.getX();
+		backZ = self.getZ();
+		if (known && l > 1e-3 && self.hurtTime == 0) backNet += (dx * ax + dz * az) / l;
+		backNet = Math.max(0, backNet - 0.03);
+		if (!backStop && backNet >= s.retreatMax) {
+			backStop = true;
+			stats.inc("retreat_stop");
+		} else if (backStop && backNet <= s.retreatMax * 0.4) backStop = false;
+		return backStop;
+	}
+
 	/** 2.8.15, every tick near the target: how long they take from being able to hit to swinging. */
 	private void watchDelay(Mannequin self, LivingEntity t) {
 		if (chargeOf(t) > 0.9F) {
@@ -850,6 +917,9 @@ public final class BotBrain {
 		boolean los = canSeeTarget(self, t);
 		boolean targetCharged = chargeOf(t) > 0.9F;
 		if (s.dive > 0) watchDelay(self, t);
+		if (s.ways > 0) watchWays(self, s, t, reach, random);
+		boolean crits = (s.ways == 1 || s.ways == 2) && critWay && reach < s.reach + 0.8; // 2.8.16: the crit way, up close
+		boolean backed = s.retreatMax > 0 && retreatLimit(self, s, t);
 		// 2.8.15 (dive): ticks until their next hit counts, and whether it is safe to be close now
 		int theirs = s.dive > 0 ? Math.max(0, Math.round((0.9F - chargeOf(t)) * cooldownTicks(t))) : 0;
 		boolean diveIn = s.dive > 0 && IntentMask.diveIn(needTicks - ticksSinceAttack, theirs, s.diveLead);
@@ -988,7 +1058,7 @@ public final class BotBrain {
 				// 2.8.4 experiment: the intent resumes after a suspension - check the health bands first
 				if (!special && s.learn && sTap <= 0 && s.resumeMinGap > 0 && rvGapTicks > 0 && rvHadExec && episode.state >= 0) resumeCheck(self, s, t);
 				// 2.7.0: the Learner's intent (see IntentMask) rules which radial direction the footwork may take
-				Learner.Intent intent = episode.action;
+				Learner.Intent intent = crits ? Learner.Intent.MECH : episode.action;
 				IntentMask mask = IntentMask.of(intent, ready || diveIn, reach, s.reach);
 				double toX = t.getX() - self.getX(), toZ = t.getZ() - self.getZ();
 				if (!special && s.learn && sTap <= 0) {
@@ -997,7 +1067,7 @@ public final class BotBrain {
 					// its radial part is taken out (what is left goes around the target)
 					boolean projected = false;
 					// 2.8.12: the intent steers in and out itself; walking in on a healing target stays as it is
-					if (s.directIntent && s.spacing && !targetHealing) forward = s.dive > 0 ? IntentMask.dive(diveIn, reach, s.reach, strikeAt, s.dive) : IntentMask.steer(intent, ready, reach, s.reach, forward);
+					if (s.directIntent && s.spacing && !targetHealing && !crits) forward = s.dive > 0 ? IntentMask.dive(diveIn, reach, s.reach, strikeAt, s.dive) : IntentMask.steer(intent, ready, reach, s.reach, forward);
 					if (mask.forbids(IntentMask.direction(forward, side, self.getYRot(), toX, toZ))) {
 						float[] fs = IntentMask.withoutRadial(forward, side, self.getYRot(), toX, toZ);
 						forward = fs[0];
@@ -1008,7 +1078,7 @@ public final class BotBrain {
 					smBlock = true;
 					smMask = mask;
 				}
-				if (!special && s.learn && sTap <= 0 && stillJump <= 0 && reach < 5) {
+				if (!special && s.learn && sTap <= 0 && stillJump <= 0 && reach < 5 && s.ways == 0) { // 2.8.16: the two ways are the footwork
 					// learned footwork (MoveLearner): in a share of the plain moments, more as it learns, only what the
 					// intent allows
 					ins.footBlock();
@@ -1079,10 +1149,21 @@ public final class BotBrain {
 						}
 					}
 				}
+				// 2.8.16: they stand still (half a second): steps in from the crit jump on, else the hit would only reach them after landing, and be no crit.
+				// Not against one who moves: he comes in himself, and stepping in as well lost 0.13 against 0.74
+				if (crits && stands >= 10 && !skipCrit && sTap <= 0 && !special && !targetHealing && needTicks - ticksSinceAttack <= critLead) forward = reach > 2.3 ? 1F : 0F;
+				// 2.8.16: it has backed off far enough: around them instead (whatever wanted to go back: footwork, S-tap, shield step)
+				if (backed && IntentMask.direction(forward, side, self.getYRot(), toX, toZ) == IntentMask.AWAY) {
+					float[] fs = IntentMask.withoutRadial(forward, side, self.getYRot(), toX, toZ);
+					forward = fs[0];
+					side = Math.abs(fs[1]) < 0.4F ? strafeDir : fs[1];
+				}
 				self.zza = forward;
 				self.xxa = side;
 				if (self.horizontalCollision && self.onGround()) self.setJumping(true);
-				self.setSprinting(wantSprint && forward > 0.5F);
+				// 2.8.16 crit way: no sprint from the jump to the hit (a hit while sprinting is no crit)
+				boolean critRun = (crits || s.ways == 5 && reach < s.reach + 0.8) && needTicks - ticksSinceAttack <= critLead;
+				self.setSprinting(wantSprint && forward > 0.5F && !critRun);
 				if (stillJump > 0) {
 					stillJump--;
 					if (!self.onGround()) {
@@ -1174,7 +1255,7 @@ public final class BotBrain {
 		}
 		// 2.8.15: in and out - it could hit already, but goes in to where this swing wants to be (at most diveWait ticks),
 		// only while they can not hit yet (or it takes the risk this time) and it is still getting nearer: once they back off or are knocked away, it takes the hit it has
-		if (s.dive > 0 && ready && !punish && !counter && reach <= s.reach && reach > strikeAt && strikeWait < s.diveWait && (theirs > 1 || strikeRisk)) {
+		if (s.dive > 0 && !((s.ways == 1 || s.ways == 2) && critWay) && ready && !punish && !counter && reach <= s.reach && reach > strikeAt && strikeWait < s.diveWait && (theirs > 1 || strikeRisk)) {
 			Vec3 to = t.position().subtract(self.position()).multiply(1, 0, 1);
 			Vec3 rel = self.getKnownMovement().subtract(t.getKnownMovement());
 			double nearer = to.lengthSqr() > 1e-4 ? (rel.x * to.x + rel.z * to.z) / to.length() : 0;
@@ -1273,7 +1354,7 @@ public final class BotBrain {
 		hitDelayed = 0;
 		stats.inc("swing");
 		if (s.dive > 0) {
-			strikeAt = strikeReach(random.nextFloat());
+			strikeAt = Math.max(s.diveFloor, strikeReach(random.nextFloat()));
 			if (holdHp >= 0) {
 				boolean hit = self.getHealth() + self.getAbsorptionAmount() < holdHp - 0.01F;
 				holds++;
@@ -1325,6 +1406,7 @@ public final class BotBrain {
 			}
 			stats.inc("hit");
 			stats.add("hit_dist", reach);
+			if (clock.trial != null) clock.trial.blow(level.getGameTime(), reach, crit, self.isSprinting() && charge > 0.9F, s.ways > 0 && s.ways < 4 ? critWay ? 1 : 0 : -1); // measurement only
 			if (charge >= 0.848F) stats.inc("hit_charged");
 			if (crit) stats.inc("crit");
 			if (self.isSprinting() && charge > 0.9F) stats.inc("sprint_hit");
@@ -1396,7 +1478,7 @@ public final class BotBrain {
 	/** 2.8.0: the intent option in progress ends without a next state (target change, the bot's death). */
 	private void endIntent(Mannequin self, BotSettings s, String why) {
 		Learner.Episode ep = episode;
-		if (s.learn && ep.state >= 0 && s.dive <= 0) { // 2.8.15: with dive the intent is fixed, so its table is left alone
+		if (s.learn && ep.state >= 0 && !fixedIntent(s)) { // 2.8.15: with dive the intent is fixed, so its table is left alone
 			OptionClock.Ret o = clock.intent;
 			if (o.k > 0) ins.learnUpdate((float) o.r, Learner.update(s.style, ep.state, ep.action, (float) o.r, 0F, -1), o.k, 0F, true);
 			else ins.learnSkipped();
@@ -1423,7 +1505,7 @@ public final class BotBrain {
 		// healing... has the bot, the intent's time stands still (before: every 10 engaged ticks)
 		if (ep.state >= 0 && clock.intent.k < Learner.DECIDE_EVERY) return;
 		int state = Learner.state(self, t, reachTo(self, t));
-		if (ep.state >= 0 && s.dive <= 0) {
+		if (ep.state >= 0 && !fixedIntent(s)) {
 			OptionClock.Ret o = clock.intent;
 			if (o.k > 0) {
 				float disc = o.bootstrap();
@@ -1434,7 +1516,7 @@ public final class BotBrain {
 			}
 		}
 		ep.state = state;
-		ep.action = s.dive > 0 ? Learner.Intent.OPEN : Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
+		ep.action = s.dive > 0 ? Learner.Intent.OPEN : s.ways > 0 ? Learner.Intent.MECH : Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
 		clock.intent.start();
 		rvReset();
 		ins.learnDecision(ep.action, state, self.level().getGameTime(), self, t, "decision");
@@ -1469,7 +1551,7 @@ public final class BotBrain {
 			ins.learnSkipped();
 		}
 		ep.state = state;
-		ep.action = s.dive > 0 ? Learner.Intent.OPEN : Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
+		ep.action = s.dive > 0 ? Learner.Intent.OPEN : s.ways > 0 ? Learner.Intent.MECH : Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
 		clock.intent.start();
 		rvReset();
 		ins.learnDecision(ep.action, state, self.level().getGameTime(), self, t, "resume_hp_change");

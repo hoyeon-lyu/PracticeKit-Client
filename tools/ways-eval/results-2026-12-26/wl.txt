@@ -1,0 +1,7 @@
+
+== D2  fights 48  win score 0.729 [0.604, 0.854]  timeouts 0  length 130 s  hp diff +7.1
+  A: hits/min 48.1  dealt/min 115.0  taken/min 100.8  crit 27%  sprint 7%  unanswered(0.5 s) 72%  hit reach 2.87 (<2.2 8%, >=2.6 86%)  spacing med 3.43 (<2 1%)
+     way of the hit: crit way 100%, combo way 0%; crits in crit way 27%
+     own retreats 16.8/min, median 0.8 blocks, 95% 1.8, max 35.7; longer than 3 blocks 0.25/min, longer than 6 0.21/min
+  B: hits/min 48.4  dealt/min 100.7  taken/min 115.5  crit 4%  sprint 83%  unanswered(0.5 s) 79%  hit reach 2.88 (<2.2 6%, >=2.6 89%)  spacing med 3.45 (<2 1%)
+     own retreats 4.0/min, median 0.8 blocks, 95% 9.6, max 22.9; longer than 3 blocks 0.45/min, longer than 6 0.39/min

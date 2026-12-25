@@ -1,0 +1,51 @@
+1. who steps away, own steps over the ground (videos 20 a kit; 95% over videos)
+kit        own away %        own toward %      opp. away %       opp. toward %     own retreats/min  median >3 blocks/min     >6/min          he follows %
+axe        16 (14-19)        40 (34-45)        35 (32-38)        25 (23-27)        18.3 (15.8-20.9)  1.0    1.37 (0.79-2.00)  0.15 (0.00-0.38)47          
+bow        11 (6-16)         26 (17-35)        35 (29-40)        26 (22-31)        13.1 (8.7-17.1)   0.8    1.38 (0.43-2.58)  0.38 (0.00-1.14)69          
+cart       17 (14-20)        39 (34-43)        42 (39-45)        25 (23-27)        20.2 (16.6-24.2)  1.0    2.20 (1.21-3.35)  0.09 (0.00-0.29)55          
+creeper    19 (14-23)        43 (36-49)        42 (39-45)        25 (21-30)        19.2 (15.8-23.1)  1.1    1.27 (0.35-2.71)  0.45 (0.00-1.24)54          
+crystal    15 (10-20)        37 (29-44)        37 (33-42)        24 (21-26)        16.7 (12.5-21.2)  0.8    0.88 (0.00-2.18)  0.00 (0.00-0.00)58          
+debuff     15 (13-17)        42 (36-47)        38 (34-42)        21 (19-23)        17.7 (15.1-20.5)  0.8    0.32 (0.00-0.68)  0.00 (0.00-0.00)51          
+diamondsmp 14 (12-17)        44 (38-50)        41 (37-45)        21 (19-24)        17.2 (13.9-20.4)  1.1    1.20 (0.57-1.88)  0.00 (0.00-0.00)59          
+mace       8 (7-9)           26 (24-29)        36 (33-38)        33 (31-36)        11.3 (9.3-13.4)   0.8    0.55 (0.14-1.05)  0.00 (0.00-0.00)52          
+nethpot    13 (11-15)        39 (35-43)        37 (33-40)        21 (19-23)        17.0 (14.0-20.1)  0.7    0.08 (0.00-0.26)  0.08 (0.00-0.33)53          
+pot        15 (12-18)        50 (42-57)        43 (39-47)        25 (22-28)        18.3 (13.5-23.4)  1.0    0.41 (0.08-0.83)  0.08 (0.00-0.25)68          
+smp        15 (13-17)        43 (38-48)        39 (36-43)        22 (19-24)        17.9 (14.9-21.3)  0.8    0.66 (0.24-1.16)  0.17 (0.00-0.42)58          
+spear      12 (10-13)        30 (25-37)        38 (35-40)        32 (28-35)        16.8 (13.4-20.2)  1.0    0.25 (0.00-0.64)  0.00 (0.00-0.00)43          
+sword      18 (15-21)        50 (46-55)        40 (36-44)        24 (21-28)        20.3 (17.4-23.4)  1.1    1.07 (0.49-1.82)  0.00 (0.00-0.00)54          
+trident    14 (11-18)        42 (38-46)        39 (36-42)        23 (20-27)        17.8 (14.9-20.6)  0.8    1.34 (0.46-2.37)  0.00 (0.00-0.00)54          
+uhc        14 (11-16)        48 (41-52)        43 (39-47)        19 (16-23)        16.0 (13.8-18.6)  1.1    1.38 (0.45-2.45)  0.08 (0.00-0.23)47          
+
+2. hits that are really hits: 214 in 64 videos
+videos that show crit crosses at least once: 9
+in those: crosses at falling hits 2 of 8, at others 12 of 40
+  falling      n  40  dark hearts median 71 mean 89
+  not falling  n 174  dark hearts median 70 mean 86
+kit        hits  horizontal med (25-75)   his feet over ours med   straight med   falling%  crosses%
+cart         18  2.33 (1.88-2.54)        +0.23                    2.02          0       11
+crystal       5  1.86 (1.61-2.17)        +0.87                    1.58          20       20
+debuff       18  2.26 (1.97-2.45)        +0.06                    1.93          22       11
+diamondsmp    6  2.35 (1.39-2.73)        +0.43                    2.05          17       0
+nethpot      38  1.98 (1.86-2.22)        +0.33                    1.69          29       0
+pot          18  2.23 (2.08-2.44)        +0.31                    1.93          11       17
+smp          20  2.13 (1.79-2.30)        +0.22                    1.83          25       20
+sword        16  2.63 (2.41-2.84)        +0.59                    2.35          31       0
+trident      59  2.30 (1.82-2.69)        +0.12                    2.00          15       2
+uhc           6  3.13 (2.48-3.77)        -0.11                    2.83          17       0
+
+3. health lost when he hits and is within 3.8 blocks: he falls / he stands (drops of 2 to 12)
+axe        falls n  35 mean 3.09 | stands n  31 mean 2.87 | share falling 53% | strength seen 0%
+bow        falls n   8 mean 3.62 | stands n   7 mean 3.71 | share falling 53% | strength seen 5%
+cart       falls n  24 mean 3.58 | stands n  24 mean 6.42 | share falling 50% | strength seen 50%
+creeper    falls n  14 mean 4.14 | stands n  23 mean 4.48 | share falling 38% | strength seen 5%
+crystal    falls n  28 mean 3.61 | stands n  30 mean 3.77 | share falling 48% | strength seen 35%
+debuff     falls n  56 mean 3.12 | stands n  53 mean 3.13 | share falling 51% | strength seen 25%
+diamondsmp falls n  28 mean 3.14 | stands n  22 mean 2.95 | share falling 56% | strength seen 50%
+mace       falls n  11 mean 3.82 | stands n   8 mean 3.88 | share falling 58% | strength seen 75%
+nethpot    falls n  63 mean 3.54 | stands n  37 mean 2.97 | share falling 63% | strength seen 40%
+pot        falls n  57 mean 3.88 | stands n  46 mean 3.22 | share falling 55% | strength seen 40%
+smp        falls n  36 mean 2.89 | stands n  38 mean 3.11 | share falling 49% | strength seen 30%
+spear      falls n  12 mean 3.50 | stands n   6 mean 3.17 | share falling 67% | strength seen 50%
+sword      falls n  28 mean 5.07 | stands n  10 mean 5.50 | share falling 74% | strength seen 0%
+trident    falls n  35 mean 3.51 | stands n  26 mean 3.62 | share falling 57% | strength seen 5%
+uhc        falls n  21 mean 3.05 | stands n  23 mean 3.17 | share falling 48% | strength seen 0%

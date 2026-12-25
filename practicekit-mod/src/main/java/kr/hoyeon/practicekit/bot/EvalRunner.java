@@ -161,6 +161,30 @@ public final class EvalRunner {
 
 	private static final Dive[] DIVE = new Dive[2];
 
+	/** 2.8.16: the same for BotSettings.retreatMax, diveFloor and ways (/practicebot eval ways). null: nothing. */
+	private record Ways(float retreat, float floor, int mode) {
+		@Override
+		public String toString() {
+			return String.format(java.util.Locale.ROOT, "retreat %.1f floor %.1f mode %d", retreat, floor, mode);
+		}
+	}
+
+	private static final Ways[] WAYS = new Ways[2];
+
+	private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> waysCommand(String name, int side) {
+		return Commands.literal(name).then(Commands.literal("off").executes(ctx -> {
+			if (trainer != null || running()) return say(ctx, "진행 중인 학습이나 평가가 끝난 뒤에 바꿀 수 있습니다.");
+			WAYS[side] = null;
+			return say(ctx, "키트별 방식 " + (side == 0 ? "A" : "B") + ": 꺼짐");
+		})).then(Commands.argument("retreat", IntegerArgumentType.integer(0, 640)).then(Commands.argument("floor", IntegerArgumentType.integer(0, 30))
+			.then(Commands.argument("mode", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 5)).executes(ctx -> {
+				if (trainer != null || running()) return say(ctx, "진행 중인 학습이나 평가가 끝난 뒤에 바꿀 수 있습니다.");
+				WAYS[side] = new Ways(IntegerArgumentType.getInteger(ctx, "retreat") / 10F, IntegerArgumentType.getInteger(ctx, "floor") / 10F,
+					com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "mode"));
+				return say(ctx, "키트별 방식 " + (side == 0 ? "A" : "B") + ": " + WAYS[side]);
+			}))));
+	}
+
 	private static int dive(CommandContext<CommandSourceStack> ctx, int side, boolean adapt) {
 		if (trainer != null || running()) return say(ctx, "진행 중인 학습이나 평가가 끝난 뒤에 바꿀 수 있습니다.");
 		DIVE[side] = new Dive(IntegerArgumentType.getInteger(ctx, "out") / 10F, IntegerArgumentType.getInteger(ctx, "lead"),
@@ -200,7 +224,7 @@ public final class EvalRunner {
 				.then(Commands.literal("off").executes(ctx -> direct(ctx, false))))
 			.then(Commands.literal("spacing").then(Commands.literal("off").executes(ctx -> spacing(ctx, null)))
 				.then(Commands.literal("on").then(Commands.argument("tag", StringArgumentType.word()).executes(ctx -> spacing(ctx, StringArgumentType.getString(ctx, "tag"))))))
-			.then(diveCommand("dive", 0)).then(diveCommand("diveb", 1))
+			.then(diveCommand("dive", 0)).then(diveCommand("diveb", 1)).then(waysCommand("ways", 0)).then(waysCommand("waysb", 1))
 			.then(Commands.literal("model")
 				.executes(ctx -> say(ctx, "평가 모델: " + (Learner.evalModel ? Learner.evalSource : "월드 저장 모델") + " · 학습 고정 "
 					+ (Learner.frozen ? "켜짐" : "꺼짐") + " · 모델 " + InstrumentCommands.modelHash().substring(0, 12)))
@@ -393,6 +417,10 @@ public final class EvalRunner {
 		settings.diveAdapt = false;
 		Dive extra = DIVE[learn ? 0 : 1];
 		if (extra != null) extra.apply(settings);
+		Ways ways = WAYS[learn ? 0 : 1]; // 2.8.16: off for experiment bots as well unless asked for
+		settings.retreatMax = ways == null ? 0F : ways.retreat;
+		settings.diveFloor = ways == null ? 0F : ways.floor;
+		settings.ways = ways == null ? 0 : ways.mode;
 		settings.targetMode = opponent; // 2.8.5: the other bot of this round by its name, nobody else
 		bot.addTag(tag);
 		settings.name = name;
@@ -922,6 +950,7 @@ public final class EvalRunner {
 		start.addProperty("pairs", t.pairs);
 		start.addProperty("direct_intent", directIntent);
 		start.addProperty("dive", String.valueOf(DIVE[0]));
+		start.addProperty("ways", String.valueOf(WAYS[0]));
 		if (tactics) start.addProperty("tactic_trial", true);
 		start.addProperty("tracker_preloaded", true); // 2.8.9: every trainer bot is given a Player Tracker at spawn
 		trainEvent(t, start);
@@ -1291,6 +1320,8 @@ public final class EvalRunner {
 		o.addProperty("direct_intent", directIntent);
 		o.addProperty("dive_a", String.valueOf(DIVE[0]));
 		o.addProperty("dive_b", String.valueOf(DIVE[1]));
+		o.addProperty("ways_a", String.valueOf(WAYS[0]));
+		o.addProperty("ways_b", String.valueOf(WAYS[1]));
 		if (r.a != null && DIVE[0] != null) {
 			float[] h = ((PracticeBotHolder) r.a).practicekit$getBrain().diveState();
 			o.addProperty("dive_their_delay_a", h[2]);

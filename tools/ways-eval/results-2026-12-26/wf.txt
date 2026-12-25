@@ -1,0 +1,40 @@
+
+== D1  fights 55  win score 0.491 [0.345, 0.618]  timeouts 0  length 139 s  hp diff +0.0
+  A: hits/min 46.5  dealt/min 100.4  taken/min 97.3  crit 9%  sprint 63%  unanswered(0.5 s) 85%  hit reach 2.87 (<2.2 8%, >=2.6 86%)  spacing med 3.49 (<2 1%)
+     way of the hit: crit way 16%, combo way 84%; crits in crit way 7%
+     own retreats 10.4/min, median 0.8 blocks, 95% 1.8, max 33.5; longer than 3 blocks 0.33/min, longer than 6 0.27/min
+  B: hits/min 45.6  dealt/min 97.1  taken/min 100.8  crit 7%  sprint 77%  unanswered(0.5 s) 79%  hit reach 2.88 (<2.2 8%, >=2.6 86%)  spacing med 3.49 (<2 1%)
+     own retreats 7.8/min, median 0.8 blocks, 95% 2.4, max 23.3; longer than 3 blocks 0.36/min, longer than 6 0.29/min
+
+== D2  fights 32  win score 0.688 [0.531, 0.844]  timeouts 0  length 130 s  hp diff +7.0
+  A: hits/min 46.6  dealt/min 111.7  taken/min 102.2  crit 27%  sprint 7%  unanswered(0.5 s) 71%  hit reach 2.88 (<2.2 8%, >=2.6 86%)  spacing med 3.44 (<2 1%)
+     way of the hit: crit way 100%, combo way 0%; crits in crit way 27%
+     own retreats 17.6/min, median 0.8 blocks, 95% 1.6, max 34.1; longer than 3 blocks 0.28/min, longer than 6 0.24/min
+  B: hits/min 48.8  dealt/min 102.0  taken/min 112.2  crit 4%  sprint 82%  unanswered(0.5 s) 80%  hit reach 2.88 (<2.2 6%, >=2.6 89%)  spacing med 3.46 (<2 1%)
+     own retreats 4.1/min, median 0.7 blocks, 95% 10.5, max 20.9; longer than 3 blocks 0.47/min, longer than 6 0.41/min
+
+== N1  fights 32  win score 0.484 [0.422, 0.531]  timeouts 29  length 300 s  hp diff -0.1
+  A: hits/min 40.5  dealt/min 83.4  taken/min 85.2  crit 10%  sprint 54%  unanswered(0.5 s) 70%  hit reach 2.87 (<2.2 12%, >=2.6 81%)  spacing med 3.41 (<2 5%)
+     way of the hit: crit way 27%, combo way 73%; crits in crit way 16%
+     own retreats 11.1/min, median 0.9 blocks, 95% 15.0, max 39.3; longer than 3 blocks 2.34/min, longer than 6 1.74/min
+  B: hits/min 41.8  dealt/min 85.1  taken/min 83.8  crit 9%  sprint 70%  unanswered(0.5 s) 65%  hit reach 2.86 (<2.2 12%, >=2.6 80%)  spacing med 3.41 (<2 5%)
+     own retreats 9.9/min, median 0.9 blocks, 95% 18.1, max 37.6; longer than 3 blocks 2.42/min, longer than 6 1.79/min
+
+== N2  fights 32  win score 0.625 [0.562, 0.703]  timeouts 24  length 300 s  hp diff +1.6
+  A: hits/min 42.0  dealt/min 92.2  taken/min 85.0  crit 20%  sprint 6%  unanswered(0.5 s) 68%  hit reach 2.87 (<2.2 9%, >=2.6 83%)  spacing med 3.32 (<2 5%)
+     way of the hit: crit way 100%, combo way 0%; crits in crit way 20%
+     own retreats 12.7/min, median 1.0 blocks, 95% 12.3, max 51.5; longer than 3 blocks 2.16/min, longer than 6 1.53/min
+  B: hits/min 42.1  dealt/min 84.8  taken/min 92.5  crit 7%  sprint 71%  unanswered(0.5 s) 66%  hit reach 2.86 (<2.2 10%, >=2.6 81%)  spacing med 3.34 (<2 5%)
+     own retreats 7.4/min, median 1.4 blocks, 95% 19.4, max 63.7; longer than 3 blocks 2.55/min, longer than 6 1.79/min
+
+== S0  fights 32  win score 0.562 [0.375, 0.750]  timeouts 0  length 29 s  hp diff +0.8
+  A: hits/min 47.6  dealt/min 47.1  taken/min 46.4  crit 6%  sprint 44%  unanswered(0.5 s) 94%  hit reach 2.89 (<2.2 4%, >=2.6 91%)  spacing med 3.61 (<2 0%)
+     own retreats 25.6/min, median 1.3 blocks, 95% 4.1, max 5.5; longer than 3 blocks 4.22/min, longer than 6 0.00/min
+  B: hits/min 47.8  dealt/min 46.2  taken/min 47.8  crit 1%  sprint 91%  unanswered(0.5 s) 79%  hit reach 2.89 (<2.2 5%, >=2.6 93%)  spacing med 3.69 (<2 0%)
+     own retreats 2.1/min, median 0.6 blocks, 95% 1.3, max 1.9; longer than 3 blocks 0.00/min, longer than 6 0.00/min
+
+== S5  fights 32  win score 0.562 [0.375, 0.719]  timeouts 0  length 26 s  hp diff -0.0
+  A: hits/min 52.3  dealt/min 52.8  taken/min 53.4  crit 9%  sprint 24%  unanswered(0.5 s) 90%  hit reach 2.88 (<2.2 7%, >=2.6 90%)  spacing med 3.41 (<2 1%)
+     own retreats 18.1/min, median 1.8 blocks, 95% 3.4, max 4.8; longer than 3 blocks 1.44/min, longer than 6 0.00/min
+  B: hits/min 54.9  dealt/min 53.0  taken/min 53.2  crit 1%  sprint 92%  unanswered(0.5 s) 73%  hit reach 2.88 (<2.2 7%, >=2.6 91%)  spacing med 3.45 (<2 1%)
+     own retreats 3.3/min, median 0.7 blocks, 95% 1.0, max 1.0; longer than 3 blocks 0.00/min, longer than 6 0.00/min
