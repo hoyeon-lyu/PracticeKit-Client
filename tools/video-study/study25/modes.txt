@@ -1,0 +1,359 @@
+
+######## sword: videos 356, minutes 528
+A distance: 1-2: time 21% lost/min 91[86,98] given/min 24[23,26] | 2-3: time 31% lost/min 59[54,63] given/min 29[26,31] | 3-4: time 19% lost/min 46[42,52] given/min 18[17,20] | 4-6: time 17% lost/min 29[26,33] given/min 6[5,7] | 6-12: time 9% lost/min 20[16,26] given/min 2[2,3]
+  1-2 against 3-4 blocks: health lost x1.97[1.80,2.19]  hits given x1.35[1.21,1.51]
+B hits given, by distance: 0-1.5: 8% clean(no hit taken within 0.5 s) 36[32,39]% lost around 2.0[1.8,2.3] | 1.5-2: 20% clean(no hit taken within 0.5 s) 35[33,39]% lost around 2.2[2.0,2.3] | 2-2.5: 25% clean(no hit taken within 0.5 s) 46[43,50]% lost around 1.7[1.6,1.8] | 2.5-3: 22% clean(no hit taken within 0.5 s) 46[44,49]% lost around 1.6[1.5,1.8] | 3-4: 18% clean(no hit taken within 0.5 s) 48[45,52]% lost around 1.6[1.5,1.7] | 4-9: 6% clean(no hit taken within 0.5 s) 54[50,59]% lost around 1.7[1.4,2.2]
+C exchanges 6785: only giving 16%, only taking 30%, both 54% | median distance of them 2.3 2.5 2.6
+D single hits: close falling: 3[3,3]% clean 36[31,42]% lost 2.2[1.8,2.7] | close not falling: 35[33,37]% clean 37[34,40]% lost 2.0[1.9,2.1] | between: 20[19,21]% clean 48[45,51]% lost 1.7[1.6,1.8] | far falling: 3[3,3]% clean 40[35,44]% lost 1.6[1.4,1.8] | far not falling: 39[37,42]% clean 49[47,52]% lost 1.6[1.5,1.7]
+  rows of 2+ hits given without one taken, close (<2.2): 34% n496 length 2.38, 3+ 28%, falling 8%, lost in the whole exchange 5.2[4.6,5.8], opener was me 64%
+  rows of 2+ hits given without one taken, 2.2-2.6: 27% n393 length 2.36, 3+ 26%, falling 7%, lost in the whole exchange 4.7[4.1,5.3], opener was me 72%
+  rows of 2+ hits given without one taken, far (2.6+): 40% n591 length 2.40, 3+ 25%, falling 7%, lost in the whole exchange 4.9[4.5,5.4], opener was me 65%
+E distance grows, after a hit given: 9.3/min, seconds 50/90/99% 0.6/1.1/1.7, 1.5 s+ 2%, 3 s+ 0.0%, from 1.9 to 4.5, closer again within 2 s 94%
+E distance grows, after a hit taken: 5.4/min, seconds 50/90/99% 0.6/1.1/1.6, 1.5 s+ 3%, 3 s+ 0.0%, from 1.8 to 4.3, closer again within 2 s 93%
+E distance grows, neither: 6.8/min, seconds 50/90/99% 0.6/1.0/1.5, 1.5 s+ 2%, 3 s+ 0.0%, from 2.0 to 4.2, closer again within 2 s 91%
+   lasting 0.5-1 s: 12.91/min, lost 1.56[1.46,1.66] a run = 57[53,61]/min, given 23[21,24]/min
+   lasting 1-1.5 s: 2.80/min, lost 1.96[1.80,2.13] a run = 55[51,60]/min, given 20[19,21]/min
+   lasting 1.5-2.5 s: 0.47/min, lost 2.30[1.99,2.65] a run = 52[45,60]/min, given 16[14,19]/min
+   time outside 3 blocks at a time 0.4/0.7/1.2/1.9 s, inside 0.4/0.8/1.5/2.6 s; share of time in growing-distance runs of 2 s+ 0.2%
+F far to near, all: n1499 2.84/min, far phase 1.6/2.0/2.8 s, shooting distance 5.1/5.7/5.9, last stretch 0.3 s, health at entry 7.0/13.0/20.0, near for 1.3/3.3/6.8 s, given near 28[25,29]/min lost near 62[57,67]/min | far: lost 19[15,23]/min given 2[2,3]/min | in hand at entry sw 78%, ? 11%, -- 9%, co 0%, sh 0% | hit taken in the 2 s before entry 18%, given 14%
+G in hand sw 81% of the time; where: <2 22% 2-3 31% 3-5 30% 5-10 15% 10+ 1% out of sight 1% || 
+H hits with sw: 84%, distance 1.9/2.4/3.0, fastest closing in the 0.8 s before 4.3/9.5 blocks/s, falling 8%, clean 43%, in hand in the 3 s before: sw 100%
+H hits with ?: 10%, distance 2.0/2.4/3.0, fastest closing in the 0.8 s before 4.1/10.0 blocks/s, falling 7%, clean 53%, in hand in the 3 s before: sw 45%
+H hits with --: 6%, distance 1.8/2.3/2.9, fastest closing in the 0.8 s before 3.7/9.8 blocks/s, falling 6%, clean 49%, in hand in the 3 s before: sw 69%
+I hits taken by size: 1-2 88%, 3-5 6%, 6-9 2%, 10+ 3%; health lost to them: 58/11/9/22%
+
+######## axe: videos 209, minutes 321
+A distance: 1-2: time 19% lost/min 97[91,104] given/min 23[21,25] | 2-3: time 21% lost/min 62[57,67] given/min 20[18,22] | 3-4: time 16% lost/min 39[35,44] given/min 8[7,10] | 4-6: time 20% lost/min 25[22,29] given/min 4[4,5] | 6-12: time 17% lost/min 21[18,25] given/min 1[1,1]
+  1-2 against 3-4 blocks: health lost x2.49[2.19,2.80]  hits given x2.89[2.44,3.45]
+B hits given, by distance: 0-1.5: 15% clean(no hit taken within 0.5 s) 52[47,57]% lost around 2.4[2.2,2.7] | 1.5-2: 27% clean(no hit taken within 0.5 s) 49[44,54]% lost around 2.4[2.2,2.6] | 2-2.5: 23% clean(no hit taken within 0.5 s) 50[46,54]% lost around 2.3[2.1,2.5] | 2.5-3: 15% clean(no hit taken within 0.5 s) 53[48,58]% lost around 1.9[1.7,2.1] | 3-4: 12% clean(no hit taken within 0.5 s) 56[51,61]% lost around 2.0[1.7,2.3] | 4-9: 9% clean(no hit taken within 0.5 s) 67[61,72]% lost around 1.8[1.4,2.3]
+C exchanges 3775: only giving 21%, only taking 35%, both 43% | median distance of them 2.1 2.9 2.3
+D single hits: close falling: 4[3,5]% clean 49[41,58]% lost 2.2[1.8,2.6] | close not falling: 47[44,50]% clean 50[47,54]% lost 2.4[2.3,2.6] | between: 17[16,18]% clean 50[46,55]% lost 2.0[1.9,2.2] | far falling: 2[2,3]% clean 49[40,59]% lost 2.0[1.6,2.5] | far not falling: 29[27,32]% clean 59[56,63]% lost 1.9[1.7,2.2]
+  rows of 2+ hits given without one taken, close (<2.2): 49% n258 length 2.35, 3+ 26%, falling 8%, lost in the whole exchange 4.5[3.9,5.0], opener was me 75%
+  rows of 2+ hits given without one taken, 2.2-2.6: 21% n112 length 2.33, 3+ 25%, falling 8%, lost in the whole exchange 3.9[3.2,4.8], opener was me 73%
+  rows of 2+ hits given without one taken, far (2.6+): 30% n159 length 2.22, 3+ 17%, falling 10%, lost in the whole exchange 4.6[3.8,5.7], opener was me 82%
+E distance grows, after a hit given: 6.6/min, seconds 50/90/99% 0.7/1.3/2.0, 1.5 s+ 6%, 3 s+ 0.0%, from 1.7 to 4.4, closer again within 2 s 87%
+E distance grows, after a hit taken: 3.8/min, seconds 50/90/99% 0.6/1.2/1.9, 1.5 s+ 6%, 3 s+ 0.0%, from 1.9 to 4.5, closer again within 2 s 87%
+E distance grows, neither: 7.3/min, seconds 50/90/99% 0.6/1.2/1.8, 1.5 s+ 4%, 3 s+ 0.0%, from 2.3 to 5.2, closer again within 2 s 85%
+   lasting 0.5-1 s: 10.28/min, lost 1.59[1.48,1.71] a run = 58[54,62]/min, given 16[14,17]/min
+   lasting 1-1.5 s: 2.76/min, lost 2.17[2.00,2.38] a run = 61[56,66]/min, given 15[14,16]/min
+   lasting 1.5-2.5 s: 0.91/min, lost 2.92[2.61,3.23] a run = 64[57,73]/min, given 12[9,13]/min
+   time outside 3 blocks at a time 0.4/0.8/1.6/3.0 s, inside 0.5/0.9/1.6/2.5 s; share of time in growing-distance runs of 2 s+ 0.6%
+F far to near, all: n1493 4.65/min, far phase 1.8/2.5/3.8 s, shooting distance 5.5/6.4/7.7, last stretch 0.3 s, health at entry 10.0/15.0/20.0, near for 0.8/1.9/3.7 s, given near 21[20,23]/min lost near 69[64,74]/min | far: lost 22[18,27]/min given 2[1,2]/min | in hand at entry ax 56%, sw 15%, ? 13%, -- 7%, ar 3% | hit taken in the 2 s before entry 16%, given 8%
+F far to near, with bow, crossbow or trident before: n302 0.94/min, far phase 2.0/2.9/4.6 s, shooting distance 5.8/6.7/7.8, last stretch 0.3 s, health at entry 8.0/13.0/16.0, near for 0.7/1.7/3.4 s, given near 21[18,24]/min lost near 78[68,89]/min | far: lost 27[22,34]/min given 2[2,3]/min | in hand at entry ax 55%, sw 14%, cb 7%, ar 7%, ? 7% | hit taken in the 2 s before entry 19%, given 11%
+G in hand bw 3% of the time; where: <2 6% 2-3 7% 3-5 27% 5-10 50% 10+ 7% out of sight 2% || G in hand cb 5% of the time; where: <2 6% 2-3 13% 3-5 26% 5-10 41% 10+ 9% out of sight 4% || G in hand sw 23% of the time; where: <2 29% 2-3 28% 3-5 27% 5-10 13% 10+ 1% out of sight 2% || G in hand ax 46% of the time; where: <2 22% 2-3 22% 3-5 29% 5-10 22% 10+ 3% out of sight 2% || 
+H hits with ax: 49%, distance 1.7/2.1/2.7, fastest closing in the 0.8 s before 4.2/9.1 blocks/s, falling 9%, clean 55%, in hand in the 3 s before: sw 28% ax 98% cb 15%
+H hits with sw: 29%, distance 1.7/2.1/2.7, fastest closing in the 0.8 s before 3.3/7.7 blocks/s, falling 7%, clean 47%, in hand in the 3 s before: sw 95% ax 58% cb 11%
+H hits with ?: 9%, distance 1.8/2.3/3.0, fastest closing in the 0.8 s before 3.9/8.3 blocks/s, falling 7%, clean 58%, in hand in the 3 s before: sw 39% ax 39% bw 10% cb 13%
+H hits with --: 5%, distance 1.6/2.0/2.7, fastest closing in the 0.8 s before 4.2/8.1 blocks/s, falling 8%, clean 47%, in hand in the 3 s before: sw 35% ax 42% cb 9%
+H hits with cb: 3%, distance 2.3/3.7/4.5, fastest closing in the 0.8 s before 2.5/8.4 blocks/s, falling 3%, clean 62%, in hand in the 3 s before: sw 42% ax 75% bw 9% cb 75%
+I hits taken by size: 1-2 59%, 3-5 36%, 6-9 3%, 10+ 2%; health lost to them: 35/47/8/10%
+
+######## uhc: videos 317, minutes 494
+A distance: 1-2: time 21% lost/min 78[73,83] given/min 21[20,23] | 2-3: time 30% lost/min 55[51,59] given/min 20[19,22] | 3-4: time 21% lost/min 45[40,50] given/min 10[9,11] | 4-6: time 17% lost/min 37[32,42] given/min 6[5,6] | 6-12: time 7% lost/min 37[28,45] given/min 3[2,3]
+  1-2 against 3-4 blocks: health lost x1.73[1.56,1.91]  hits given x2.09[1.90,2.33]
+B hits given, by distance: 0-1.5: 9% clean(no hit taken within 0.5 s) 54[50,59]% lost around 2.0[1.7,2.3] | 1.5-2: 23% clean(no hit taken within 0.5 s) 53[51,56]% lost around 2.1[1.9,2.3] | 2-2.5: 24% clean(no hit taken within 0.5 s) 56[53,59]% lost around 1.8[1.7,2.0] | 2.5-3: 20% clean(no hit taken within 0.5 s) 59[56,62]% lost around 1.7[1.5,1.9] | 3-4: 16% clean(no hit taken within 0.5 s) 62[59,65]% lost around 1.7[1.5,2.0] | 4-9: 8% clean(no hit taken within 0.5 s) 70[66,75]% lost around 1.5[1.3,1.9]
+C exchanges 6641: only giving 26%, only taking 30%, both 43% | median distance of them 2.3 2.7 2.5
+D single hits: close falling: 3[3,4]% clean 57[50,65]% lost 1.7[1.4,2.0] | close not falling: 39[37,42]% clean 54[52,56]% lost 2.0[1.9,2.2] | between: 18[17,19]% clean 57[54,60]% lost 1.8[1.6,2.0] | far falling: 3[2,3]% clean 60[53,67]% lost 1.6[1.3,1.9] | far not falling: 36[34,38]% clean 63[60,65]% lost 1.6[1.5,1.8]
+  rows of 2+ hits given without one taken, close (<2.2): 39% n426 length 2.25, 3+ 19%, falling 7%, lost in the whole exchange 3.8[3.2,4.5], opener was me 73%
+  rows of 2+ hits given without one taken, 2.2-2.6: 23% n251 length 2.28, 3+ 24%, falling 8%, lost in the whole exchange 4.1[3.4,4.7], opener was me 71%
+  rows of 2+ hits given without one taken, far (2.6+): 37% n402 length 2.28, 3+ 22%, falling 8%, lost in the whole exchange 3.5[3.0,4.1], opener was me 75%
+E distance grows, after a hit given: 7.3/min, seconds 50/90/99% 0.6/1.1/1.7, 1.5 s+ 3%, 3 s+ 0.0%, from 1.8 to 4.0, closer again within 2 s 91%
+E distance grows, after a hit taken: 4.1/min, seconds 50/90/99% 0.6/1.1/1.6, 1.5 s+ 3%, 3 s+ 0.0%, from 1.9 to 4.1, closer again within 2 s 91%
+E distance grows, neither: 7.9/min, seconds 50/90/99% 0.6/1.1/1.7, 1.5 s+ 2%, 3 s+ 0.0%, from 2.1 to 4.1, closer again within 2 s 90%
+   lasting 0.5-1 s: 11.82/min, lost 1.52[1.42,1.63] a run = 55[52,59]/min, given 18[17,19]/min
+   lasting 1-1.5 s: 2.70/min, lost 1.86[1.70,2.00] a run = 52[48,56]/min, given 16[15,17]/min
+   lasting 1.5-2.5 s: 0.45/min, lost 1.83[1.53,2.15] a run = 41[34,48]/min, given 13[11,16]/min
+   time outside 3 blocks at a time 0.4/0.7/1.3/2.2 s, inside 0.5/0.9/1.6/2.7 s; share of time in growing-distance runs of 2 s+ 0.2%
+F far to near, all: n1242 2.51/min, far phase 1.6/2.1/3.0 s, shooting distance 5.2/6.0/7.3, last stretch 0.4 s, health at entry 10.0/15.0/19.0, near for 0.8/2.3/5.1 s, given near 22[20,23]/min lost near 54[51,58]/min | far: lost 35[28,43]/min given 3[3,4]/min | in hand at entry sw 45%, ax 17%, ? 13%, ga 4%, lb 3% | hit taken in the 2 s before entry 24%, given 13%
+F far to near, with bow, crossbow or trident before: n136 0.28/min, far phase 1.7/2.1/3.2 s, shooting distance 5.5/6.3/7.8, last stretch 0.3 s, health at entry 10.0/14.0/18.0, near for 0.6/1.9/4.1 s, given near 21[18,25]/min lost near 54[42,66]/min | far: lost 37[20,59]/min given 5[3,7]/min | in hand at entry sw 44%, ax 15%, bw 11%, ? 9%, cb 7% | hit taken in the 2 s before entry 23%, given 15%
+G in hand sw 57% of the time; where: <2 26% 2-3 34% 3-5 30% 5-10 8% 10+ 1% out of sight 2% || G in hand ax 10% of the time; where: <2 18% 2-3 27% 3-5 33% 5-10 17% 10+ 2% out of sight 2% || 
+H hits with sw: 61%, distance 1.8/2.3/2.9, fastest closing in the 0.8 s before 3.2/7.6 blocks/s, falling 7%, clean 57%, in hand in the 3 s before: sw 99% ax 22%
+H hits with ax: 13%, distance 1.8/2.2/2.8, fastest closing in the 0.8 s before 3.9/8.2 blocks/s, falling 11%, clean 55%, in hand in the 3 s before: sw 71% ax 82%
+H hits with ?: 7%, distance 2.0/2.5/3.1, fastest closing in the 0.8 s before 3.5/8.2 blocks/s, falling 8%, clean 59%, in hand in the 3 s before: sw 70% ax 26% bw 10%
+H hits with lb: 5%, distance 2.2/2.7/3.5, fastest closing in the 0.8 s before 2.7/7.7 blocks/s, falling 4%, clean 62%, in hand in the 3 s before: sw 78% ax 35% cb 9%
+I hits taken by size: 1-2 69%, 3-5 24%, 6-9 3%, 10+ 3%; health lost to them: 40/32/9/18%
+
+######## smp: videos 345, minutes 481
+A distance: 1-2: time 28% lost/min 87[83,92] given/min 15[14,17] | 2-3: time 31% lost/min 67[62,72] given/min 17[15,18] | 3-4: time 16% lost/min 49[44,54] given/min 10[9,11] | 4-6: time 13% lost/min 41[36,47] given/min 6[5,6] | 6-12: time 7% lost/min 47[36,58] given/min 4[3,5]
+  1-2 against 3-4 blocks: health lost x1.78[1.60,2.01]  hits given x1.60[1.42,1.84]
+B hits given, by distance: 0-1.5: 11% clean(no hit taken within 0.5 s) 55[50,60]% lost around 2.4[2.1,2.7] | 1.5-2: 26% clean(no hit taken within 0.5 s) 52[49,55]% lost around 2.2[2.0,2.3] | 2-2.5: 26% clean(no hit taken within 0.5 s) 57[54,60]% lost around 2.2[1.9,2.4] | 2.5-3: 17% clean(no hit taken within 0.5 s) 63[59,66]% lost around 2.1[1.8,2.3] | 3-4: 12% clean(no hit taken within 0.5 s) 58[54,62]% lost around 2.4[2.1,2.8] | 4-9: 8% clean(no hit taken within 0.5 s) 65[59,71]% lost around 2.1[1.7,2.6]
+C exchanges 6352: only giving 21%, only taking 38%, both 41% | median distance of them 2.2 2.3 2.3
+D single hits: close falling: 3[3,3]% clean 48[40,56]% lost 2.6[2.1,3.2] | close not falling: 45[42,47]% clean 54[51,57]% lost 2.2[2.0,2.3] | between: 18[17,20]% clean 59[55,62]% lost 2.2[2.0,2.5] | far falling: 2[2,2]% clean 63[52,72]% lost 2.2[1.5,3.1] | far not falling: 32[30,34]% clean 62[59,65]% lost 2.2[1.9,2.4]
+  rows of 2+ hits given without one taken, close (<2.2): 44% n373 length 2.34, 3+ 23%, falling 6%, lost in the whole exchange 4.9[4.2,5.6], opener was me 69%
+  rows of 2+ hits given without one taken, 2.2-2.6: 21% n180 length 2.28, 3+ 20%, falling 8%, lost in the whole exchange 4.3[3.6,5.2], opener was me 67%
+  rows of 2+ hits given without one taken, far (2.6+): 34% n286 length 2.30, 3+ 22%, falling 6%, lost in the whole exchange 4.7[4.0,5.5], opener was me 71%
+E distance grows, after a hit given: 5.3/min, seconds 50/90/99% 0.6/1.0/1.5, 1.5 s+ 1%, 3 s+ 0.0%, from 1.7 to 3.9, closer again within 2 s 91%
+E distance grows, after a hit taken: 4.8/min, seconds 50/90/99% 0.6/1.0/1.6, 1.5 s+ 2%, 3 s+ 0.0%, from 1.8 to 3.8, closer again within 2 s 91%
+E distance grows, neither: 8.2/min, seconds 50/90/99% 0.6/1.0/1.5, 1.5 s+ 1%, 3 s+ 0.0%, from 1.9 to 4.0, closer again within 2 s 90%
+   lasting 0.5-1 s: 11.31/min, lost 1.76[1.65,1.88] a run = 64[61,68]/min, given 15[14,16]/min
+   lasting 1-1.5 s: 2.00/min, lost 2.23[2.02,2.45] a run = 63[56,70]/min, given 14[13,15]/min
+   lasting 1.5-2.5 s: 0.29/min, lost 2.06[1.63,2.59] a run = 47[36,58]/min, given 12[9,15]/min
+   time outside 3 blocks at a time 0.3/0.6/1.0/1.6 s, inside 0.5/0.9/1.8/3.0 s; share of time in growing-distance runs of 2 s+ 0.1%
+F far to near, all: n1192 2.48/min, far phase 1.5/1.9/2.7 s, shooting distance 5.3/6.5/8.0, last stretch 0.3 s, health at entry 12.8/20.0/20.0, near for 0.8/2.5/5.6 s, given near 17[16,19]/min lost near 62[55,68]/min | far: lost 43[33,56]/min given 3[2,4]/min | in hand at entry sw 58%, ? 13%, ax 8%, ga 6%, -- 5% | hit taken in the 2 s before entry 22%, given 13%
+G in hand sw 67% of the time; where: <2 31% 2-3 33% 3-5 23% 5-10 9% 10+ 1% out of sight 2% || G in hand ax 6% of the time; where: <2 27% 2-3 29% 3-5 26% 5-10 13% 10+ 2% out of sight 4% || 
+H hits with sw: 68%, distance 1.8/2.2/2.8, fastest closing in the 0.8 s before 3.5/9.7 blocks/s, falling 6%, clean 56%, in hand in the 3 s before: sw 100% ax 13%
+H hits with ?: 9%, distance 1.7/2.2/2.7, fastest closing in the 0.8 s before 3.6/11.2 blocks/s, falling 8%, clean 60%, in hand in the 3 s before: pe 10% sw 74% ax 23%
+H hits with ax: 8%, distance 1.8/2.2/2.7, fastest closing in the 0.8 s before 3.7/10.3 blocks/s, falling 8%, clean 57%, in hand in the 3 s before: sw 72% ax 76%
+H hits with ga: 4%, distance 2.0/3.0/4.3, fastest closing in the 0.8 s before 3.9/13.0 blocks/s, falling 3%, clean 59%, in hand in the 3 s before: pe 18% sw 71% ax 13%
+I hits taken by size: 1-2 64%, 3-5 28%, 6-9 4%, 10+ 4%; health lost to them: 35/33/9/23%
+
+######## diamondsmp: videos 243, minutes 401
+A distance: 1-2: time 23% lost/min 95[90,101] given/min 18[16,19] | 2-3: time 29% lost/min 59[55,62] given/min 18[16,19] | 3-4: time 21% lost/min 38[34,42] given/min 9[8,10] | 4-6: time 17% lost/min 24[21,29] given/min 4[4,5] | 6-12: time 7% lost/min 45[34,57] given/min 2[1,2]
+  1-2 against 3-4 blocks: health lost x2.52[2.25,2.83]  hits given x1.92[1.67,2.19]
+B hits given, by distance: 0-1.5: 11% clean(no hit taken within 0.5 s) 54[50,59]% lost around 2.2[2.0,2.4] | 1.5-2: 24% clean(no hit taken within 0.5 s) 53[50,57]% lost around 2.2[2.0,2.4] | 2-2.5: 23% clean(no hit taken within 0.5 s) 58[54,61]% lost around 1.8[1.6,2.0] | 2.5-3: 18% clean(no hit taken within 0.5 s) 58[55,62]% lost around 1.8[1.6,2.0] | 3-4: 16% clean(no hit taken within 0.5 s) 62[58,66]% lost around 1.7[1.5,1.9] | 4-9: 7% clean(no hit taken within 0.5 s) 69[63,76]% lost around 1.6[1.3,2.0]
+C exchanges 5418: only giving 22%, only taking 35%, both 43% | median distance of them 2.2 2.4 2.4
+D single hits: close falling: 3[3,4]% clean 52[44,59]% lost 2.0[1.6,2.6] | close not falling: 41[39,44]% clean 55[52,57]% lost 2.1[2.0,2.3] | between: 18[17,19]% clean 57[54,61]% lost 1.7[1.6,1.9] | far falling: 3[3,4]% clean 54[47,61]% lost 1.6[1.3,2.0] | far not falling: 35[32,37]% clean 63[60,66]% lost 1.8[1.6,1.9]
+  rows of 2+ hits given without one taken, close (<2.2): 43% n309 length 2.27, 3+ 21%, falling 9%, lost in the whole exchange 4.6[4.0,5.5], opener was me 71%
+  rows of 2+ hits given without one taken, 2.2-2.6: 22% n159 length 2.23, 3+ 18%, falling 9%, lost in the whole exchange 4.2[3.3,4.9], opener was me 68%
+  rows of 2+ hits given without one taken, far (2.6+): 34% n244 length 2.13, 3+ 11%, falling 10%, lost in the whole exchange 4.1[3.4,4.8], opener was me 71%
+E distance grows, after a hit given: 6.4/min, seconds 50/90/99% 0.6/1.1/1.7, 1.5 s+ 3%, 3 s+ 0.0%, from 1.8 to 4.1, closer again within 2 s 93%
+E distance grows, after a hit taken: 5.2/min, seconds 50/90/99% 0.6/1.1/1.7, 1.5 s+ 3%, 3 s+ 0.0%, from 1.8 to 4.2, closer again within 2 s 91%
+E distance grows, neither: 8.7/min, seconds 50/90/99% 0.6/1.1/1.7, 1.5 s+ 3%, 3 s+ 0.0%, from 2.0 to 4.2, closer again within 2 s 92%
+   lasting 0.5-1 s: 12.13/min, lost 1.68[1.58,1.79] a run = 61[57,64]/min, given 14[14,16]/min
+   lasting 1-1.5 s: 3.20/min, lost 1.99[1.83,2.13] a run = 56[51,60]/min, given 12[11,13]/min
+   lasting 1.5-2.5 s: 0.55/min, lost 2.36[1.96,2.73] a run = 53[44,61]/min, given 11[9,12]/min
+   time outside 3 blocks at a time 0.4/0.7/1.3/2.0 s, inside 0.5/0.9/1.7/2.8 s; share of time in growing-distance runs of 2 s+ 0.3%
+F far to near, all: n885 2.21/min, far phase 1.6/2.0/2.8 s, shooting distance 4.5/5.6/6.0, last stretch 0.3 s, health at entry 18.0/20.0/20.0, near for 1.1/3.1/6.8 s, given near 20[18,21]/min lost near 59[55,64]/min | far: lost 42[32,55]/min given 2[2,2]/min | in hand at entry sw 51%, ax 24%, ? 9%, ga 6%, co 3% | hit taken in the 2 s before entry 17%, given 11%
+G in hand sw 59% of the time; where: <2 28% 2-3 32% 3-5 31% 5-10 8% 10+ 1% out of sight 1% || G in hand ax 13% of the time; where: <2 16% 2-3 23% 3-5 33% 5-10 22% 10+ 4% out of sight 2% || 
+H hits with sw: 62%, distance 1.8/2.3/2.9, fastest closing in the 0.8 s before 3.6/8.2 blocks/s, falling 8%, clean 56%, in hand in the 3 s before: sw 99% ax 28%
+H hits with ax: 17%, distance 1.8/2.3/2.9, fastest closing in the 0.8 s before 4.9/10.7 blocks/s, falling 9%, clean 62%, in hand in the 3 s before: sw 74% ax 87%
+H hits with ?: 7%, distance 1.8/2.4/3.0, fastest closing in the 0.8 s before 4.5/10.3 blocks/s, falling 11%, clean 57%, in hand in the 3 s before: sw 77% ax 33%
+H hits with ga: 3%, distance 2.4/3.3/4.1, fastest closing in the 0.8 s before 2.9/11.5 blocks/s, falling 3%, clean 69%, in hand in the 3 s before: sw 73% ax 26%
+I hits taken by size: 1-2 62%, 3-5 33%, 6-9 2%, 10+ 3%; health lost to them: 36/42/5/16%
+
+######## pot: videos 211, minutes 310
+A distance: 1-2: time 27% lost/min 180[167,191] given/min 21[20,23] | 2-3: time 31% lost/min 112[104,120] given/min 24[23,26] | 3-4: time 17% lost/min 69[63,76] given/min 15[13,16] | 4-6: time 13% lost/min 51[43,58] given/min 7[6,8] | 6-12: time 6% lost/min 34[23,51] given/min 2[2,3]
+  1-2 against 3-4 blocks: health lost x2.60[2.37,2.87]  hits given x1.43[1.26,1.64]
+B hits given, by distance: 0-1.5: 11% clean(no hit taken within 0.5 s) 38[34,42]% lost around 4.5[4.1,4.9] | 1.5-2: 24% clean(no hit taken within 0.5 s) 36[32,39]% lost around 4.3[4.0,4.6] | 2-2.5: 25% clean(no hit taken within 0.5 s) 41[38,44]% lost around 4.0[3.7,4.3] | 2.5-3: 19% clean(no hit taken within 0.5 s) 46[42,50]% lost around 3.6[3.2,4.0] | 3-4: 15% clean(no hit taken within 0.5 s) 49[46,53]% lost around 3.0[2.8,3.4] | 4-9: 6% clean(no hit taken within 0.5 s) 59[53,64]% lost around 3.1[2.8,3.4]
+C exchanges 4038: only giving 15%, only taking 30%, both 55% | median distance of them 2.1 2.2 2.3
+D single hits: close falling: 4[3,4]% clean 36[29,42]% lost 4.1[3.6,4.7] | close not falling: 42[40,45]% clean 37[34,40]% lost 4.3[4.1,4.6] | between: 18[17,20]% clean 43[39,46]% lost 3.8[3.5,4.2] | far falling: 2[2,3]% clean 43[34,53]% lost 3.6[2.9,4.2] | far not falling: 33[31,36]% clean 50[47,53]% lost 3.2[3.0,3.5]
+  rows of 2+ hits given without one taken, close (<2.2): 44% n314 length 2.31, 3+ 24%, falling 7%, lost in the whole exchange 9.6[8.3,11.2], opener was me 61%
+  rows of 2+ hits given without one taken, 2.2-2.6: 25% n178 length 2.29, 3+ 22%, falling 8%, lost in the whole exchange 8.6[7.3,10.0], opener was me 70%
+  rows of 2+ hits given without one taken, far (2.6+): 30% n215 length 2.29, 3+ 20%, falling 6%, lost in the whole exchange 9.3[8.0,10.5], opener was me 62%
+E distance grows, after a hit given: 7.7/min, seconds 50/90/99% 0.6/1.0/1.5, 1.5 s+ 2%, 3 s+ 0.0%, from 1.7 to 4.0, closer again within 2 s 92%
+E distance grows, after a hit taken: 5.4/min, seconds 50/90/99% 0.6/1.0/1.5, 1.5 s+ 1%, 3 s+ 0.0%, from 1.7 to 3.9, closer again within 2 s 92%
+E distance grows, neither: 5.5/min, seconds 50/90/99% 0.6/1.0/1.6, 1.5 s+ 2%, 3 s+ 0.0%, from 1.9 to 3.9, closer again within 2 s 91%
+   lasting 0.5-1 s: 11.31/min, lost 3.09[2.92,3.24] a run = 112[106,118]/min, given 21[19,22]/min
+   lasting 1-1.5 s: 2.25/min, lost 4.09[3.69,4.49] a run = 115[104,125]/min, given 20[18,22]/min
+   lasting 1.5-2.5 s: 0.31/min, lost 4.19[3.33,5.16] a run = 94[75,114]/min, given 18[15,21]/min
+   time outside 3 blocks at a time 0.4/0.6/1.0/1.6 s, inside 0.5/0.9/1.7/2.8 s; share of time in growing-distance runs of 2 s+ 0.1%
+F far to near, all: n671 2.17/min, far phase 1.4/1.9/2.5 s, shooting distance 5.1/7.3/10.1, last stretch 0.3 s, health at entry 15.0/20.0/20.0, near for 1.1/2.8/6.1 s, given near 26[24,28]/min lost near 126[116,137]/min | far: lost 36[27,48]/min given 2[2,3]/min | in hand at entry sw 76%, ? 10%, -- 6%, po 3%, fo 1% | hit taken in the 2 s before entry 19%, given 13%
+G in hand sw 82% of the time; where: <2 29% 2-3 32% 3-5 26% 5-10 9% 10+ 1% out of sight 2% || 
+H hits with sw: 86%, distance 1.8/2.3/2.9, fastest closing in the 0.8 s before 3.8/9.8 blocks/s, falling 7%, clean 43%, in hand in the 3 s before: sw 100%
+H hits with ?: 7%, distance 1.8/2.2/2.7, fastest closing in the 0.8 s before 3.8/10.7 blocks/s, falling 8%, clean 45%, in hand in the 3 s before: sw 64%
+I hits taken by size: 1-2 33%, 3-5 57%, 6-9 7%, 10+ 3%; health lost to them: 16/60/13/12%
+
+######## nethpot: videos 357, minutes 420
+A distance: 1-2: time 38% lost/min 143[136,150] given/min 12[11,13] | 2-3: time 33% lost/min 101[95,107] given/min 15[14,16] | 3-4: time 12% lost/min 83[75,91] given/min 10[9,11] | 4-6: time 7% lost/min 97[85,111] given/min 9[8,10] | 6-12: time 3% lost/min 114[96,135] given/min 8[6,9]
+  1-2 against 3-4 blocks: health lost x1.72[1.58,1.90]  hits given x1.19[1.08,1.34]
+B hits given, by distance: 0-1.5: 12% clean(no hit taken within 0.5 s) 37[33,41]% lost around 3.9[3.6,4.3] | 1.5-2: 28% clean(no hit taken within 0.5 s) 39[36,42]% lost around 3.9[3.6,4.1] | 2-2.5: 27% clean(no hit taken within 0.5 s) 42[39,45]% lost around 3.6[3.3,4.0] | 2.5-3: 14% clean(no hit taken within 0.5 s) 51[47,55]% lost around 3.4[3.0,3.7] | 3-4: 10% clean(no hit taken within 0.5 s) 51[47,55]% lost around 3.4[3.1,3.9] | 4-9: 7% clean(no hit taken within 0.5 s) 51[46,57]% lost around 3.8[3.2,4.3]
+C exchanges 5740: only giving 12%, only taking 49%, both 40% | median distance of them 2.2 2.0 2.1
+D single hits: close falling: 2[2,3]% clean 35[26,45]% lost 4.3[3.6,5.2] | close not falling: 49[47,52]% clean 39[36,42]% lost 3.8[3.6,4.0] | between: 19[18,20]% clean 45[42,49]% lost 3.6[3.3,3.9] | far falling: 1[1,1]% clean 58[45,71]% lost 2.9[1.9,4.0] | far not falling: 28[26,30]% clean 50[47,52]% lost 3.5[3.2,3.8]
+  rows of 2+ hits given without one taken, close (<2.2): 47% n293 length 2.23, 3+ 18%, falling 5%, lost in the whole exchange 9.0[7.9,10.2], opener was me 59%
+  rows of 2+ hits given without one taken, 2.2-2.6: 24% n151 length 2.41, 3+ 27%, falling 5%, lost in the whole exchange 7.8[6.2,9.8], opener was me 62%
+  rows of 2+ hits given without one taken, far (2.6+): 29% n184 length 2.20, 3+ 16%, falling 5%, lost in the whole exchange 7.0[6.0,8.1], opener was me 60%
+E distance grows, after a hit given: 3.7/min, seconds 50/90/99% 0.6/1.0/1.5, 1.5 s+ 1%, 3 s+ 0.0%, from 1.7 to 3.3, closer again within 2 s 88%
+E distance grows, after a hit taken: 5.6/min, seconds 50/90/99% 0.6/1.0/1.6, 1.5 s+ 2%, 3 s+ 0.0%, from 1.7 to 3.2, closer again within 2 s 89%
+E distance grows, neither: 6.3/min, seconds 50/90/99% 0.6/1.0/1.5, 1.5 s+ 1%, 3 s+ 0.0%, from 1.8 to 3.2, closer again within 2 s 87%
+   lasting 0.5-1 s: 9.43/min, lost 2.82[2.69,2.98] a run = 103[99,109]/min, given 15[14,16]/min
+   lasting 1-1.5 s: 1.41/min, lost 3.58[3.14,4.04] a run = 101[89,113]/min, given 13[11,15]/min
+   lasting 1.5-2.5 s: 0.20/min, lost 5.19[4.01,6.52] a run = 116[89,151]/min, given 11[8,14]/min
+   time outside 3 blocks at a time 0.3/0.4/0.7/1.3 s, inside 0.5/1.0/2.1/3.6 s; share of time in growing-distance runs of 2 s+ 0.1%
+F far to near, all: n583 1.39/min, far phase 1.3/1.6/2.3 s, shooting distance 4.0/4.0/4.0, last stretch 0.4 s, health at entry 10.0/16.0/20.0, near for 1.4/3.2/5.9 s, given near 15[13,16]/min lost near 105[95,116]/min | far: lost 86[70,104]/min given 3[2,3]/min | in hand at entry sw 74%, -- 12%, ? 11%, po 1%, ga 1% | hit taken in the 2 s before entry 34%, given 13%
+G in hand sw 83% of the time; where: <2 41% 2-3 34% 3-5 17% 5-10 5% 10+ 1% out of sight 3% || 
+H hits with sw: 85%, distance 1.8/2.2/2.7, fastest closing in the 0.8 s before 2.5/8.6 blocks/s, falling 5%, clean 42%, in hand in the 3 s before: sw 100%
+H hits with ?: 8%, distance 1.8/2.2/2.8, fastest closing in the 0.8 s before 2.8/8.8 blocks/s, falling 5%, clean 52%, in hand in the 3 s before: sw 63%
+H hits with --: 4%, distance 1.7/2.1/2.8, fastest closing in the 0.8 s before 2.7/8.8 blocks/s, falling 2%, clean 48%, in hand in the 3 s before: sw 64%
+I hits taken by size: 1-2 49%, 3-5 42%, 6-9 4%, 10+ 5%; health lost to them: 25/42/9/24%
+
+######## debuff: videos 56, minutes 69
+A distance: 1-2: time 20% lost/min 147[127,165] given/min 14[12,18] | 2-3: time 24% lost/min 99[84,116] given/min 15[11,18] | 3-4: time 15% lost/min 57[45,70] given/min 9[7,11] | 4-6: time 15% lost/min 53[42,64] given/min 8[5,10] | 6-12: time 14% lost/min 30[17,48] given/min 3[1,4]
+  1-2 against 3-4 blocks: health lost x2.57[2.10,3.28]  hits given x1.54[1.17,2.05]
+B hits given, by distance: 0-1.5: 8% clean(no hit taken within 0.5 s) 44[32,59]% lost around 3.1[2.3,4.0] | 1.5-2: 23% clean(no hit taken within 0.5 s) 39[29,50]% lost around 3.8[3.2,4.4] | 2-2.5: 21% clean(no hit taken within 0.5 s) 41[33,50]% lost around 3.7[3.0,4.6] | 2.5-3: 17% clean(no hit taken within 0.5 s) 39[31,49]% lost around 3.2[2.4,4.4] | 3-4: 15% clean(no hit taken within 0.5 s) 48[39,57]% lost around 3.0[2.1,3.9] | 4-9: 15% clean(no hit taken within 0.5 s) 63[52,74]% lost around 2.3[1.7,3.2]
+C exchanges 793: only giving 15%, only taking 47%, both 38% | median distance of them 2.8 2.5 2.3
+D single hits: close falling: 2[1,3]% clean 33[10,64]% lost 2.8[1.7,4.0] | close not falling: 37[32,42]% clean 41[33,50]% lost 3.8[3.0,4.4] | between: 15[12,18]% clean 39[30,51]% lost 3.4[2.6,4.2] | far falling: 2[1,3]% clean 42[16,67]% lost 3.3[1.4,5.5] | far not falling: 43[37,50]% clean 51[44,58]% lost 2.8[2.3,3.5]
+  rows of 2+ hits given without one taken, close (<2.2): 28% n22 length 2.45, 3+ 32%, falling 4%, lost in the whole exchange 7.6[4.8,10.4], opener was me 73%
+  rows of 2+ hits given without one taken, far (2.6+): 51% n41 length 2.15, 3+ 15%, falling 10%, lost in the whole exchange 5.6[3.6,8.9], opener was me 63%
+E distance grows, after a hit given: 3.4/min, seconds 50/90/99% 0.6/1.1/1.7, 1.5 s+ 3%, 3 s+ 0.0%, from 1.9 to 4.2, closer again within 2 s 86%
+E distance grows, after a hit taken: 4.0/min, seconds 50/90/99% 0.6/1.1/1.6, 1.5 s+ 3%, 3 s+ 0.0%, from 1.8 to 4.0, closer again within 2 s 90%
+E distance grows, neither: 6.5/min, seconds 50/90/99% 0.5/0.9/1.4, 1.5 s+ 1%, 3 s+ 0.0%, from 2.1 to 4.3, closer again within 2 s 83%
+   lasting 0.5-1 s: 8.31/min, lost 2.43[1.95,2.92] a run = 88[71,105]/min, given 14[12,17]/min
+   lasting 1-1.5 s: 1.45/min, lost 2.83[2.20,3.55] a run = 79[61,98]/min, given 17[12,22]/min
+   time outside 3 blocks at a time 0.3/0.5/0.9/1.6 s, inside 0.4/0.8/1.6/2.8 s; share of time in growing-distance runs of 2 s+ 0.1%
+F far to near, all: n255 3.69/min, far phase 1.6/2.2/3.2 s, shooting distance 5.3/7.3/10.6, last stretch 0.3 s, health at entry 13.0/19.0/20.0, near for 0.7/1.4/2.9 s, given near 15[12,20]/min lost near 75[59,97]/min | far: lost 26[16,37]/min given 3[2,4]/min | in hand at entry sw 41%, ? 19%, pe 10%, -- 8%, fo 5% | hit taken in the 2 s before entry 18%, given 13%
+G in hand sw 56% of the time; where: <2 25% 2-3 28% 3-5 24% 5-10 12% 10+ 4% out of sight 7% || 
+H hits with sw: 69%, distance 1.9/2.3/3.1, fastest closing in the 0.8 s before 3.3/9.7 blocks/s, falling 6%, clean 41%, in hand in the 3 s before: sw 100%
+H hits with ?: 12%, distance 1.9/2.2/3.0, fastest closing in the 0.8 s before 4.1/14.8 blocks/s, falling 4%, clean 56%, in hand in the 3 s before: pe 16% sw 65%
+H hits with --: 5%, distance 2.1/2.5/3.8, fastest closing in the 0.8 s before 4.6/12.8 blocks/s, falling 3%, clean 48%, in hand in the 3 s before: pe 16% sw 56%
+I hits taken by size: 1-2 53%, 3-5 35%, 6-9 8%, 10+ 5%; health lost to them: 25/37/16/22%
+
+######## mace: videos 376, minutes 474
+A distance: 1-2: time 11% lost/min 69[62,77] given/min 16[14,17] | 2-3: time 15% lost/min 56[51,61] given/min 17[16,18] | 3-4: time 12% lost/min 48[44,54] given/min 12[11,13] | 4-6: time 17% lost/min 46[42,50] given/min 7[7,8] | 6-12: time 23% lost/min 34[31,37] given/min 2[2,3]
+  1-2 against 3-4 blocks: health lost x1.42[1.25,1.62]  hits given x1.32[1.16,1.47]
+B hits given, by distance: 0-1.5: 6% clean(no hit taken within 0.5 s) 71[65,77]% lost around 1.8[1.5,2.3] | 1.5-2: 17% clean(no hit taken within 0.5 s) 65[61,69]% lost around 2.0[1.7,2.3] | 2-2.5: 19% clean(no hit taken within 0.5 s) 72[68,75]% lost around 1.8[1.5,2.1] | 2.5-3: 15% clean(no hit taken within 0.5 s) 74[70,77]% lost around 1.7[1.4,2.0] | 3-4: 19% clean(no hit taken within 0.5 s) 77[73,80]% lost around 1.5[1.3,1.8] | 4-9: 23% clean(no hit taken within 0.5 s) 77[74,80]% lost around 1.6[1.4,1.8]
+C exchanges 5857: only giving 34%, only taking 40%, both 26% | median distance of them 2.8 4.5 3.1
+D single hits: close falling: 2[2,3]% clean 75[63,84]% lost 2.1[1.3,3.2] | close not falling: 30[27,32]% clean 68[64,71]% lost 1.9[1.7,2.2] | between: 13[12,14]% clean 70[65,74]% lost 1.9[1.5,2.2] | far falling: 3[2,3]% clean 70[61,78]% lost 2.2[1.5,2.8] | far not falling: 52[50,55]% clean 77[75,79]% lost 1.5[1.4,1.7]
+  rows of 2+ hits given without one taken, close (<2.2): 32% n150 length 2.34, 3+ 29%, falling 7%, lost in the whole exchange 3.3[2.5,4.2], opener was me 75%
+  rows of 2+ hits given without one taken, 2.2-2.6: 18% n86 length 2.20, 3+ 15%, falling 9%, lost in the whole exchange 3.4[2.3,4.3], opener was me 77%
+  rows of 2+ hits given without one taken, far (2.6+): 50% n234 length 2.14, 3+ 12%, falling 5%, lost in the whole exchange 2.9[2.1,3.9], opener was me 77%
+E distance grows, after a hit given: 3.1/min, seconds 50/90/99% 0.6/1.0/1.5, 1.5 s+ 2%, 3 s+ 0.0%, from 2.0 to 5.4, closer again within 2 s 86%
+E distance grows, after a hit taken: 1.3/min, seconds 50/90/99% 0.6/1.0/1.6, 1.5 s+ 2%, 3 s+ 0.0%, from 2.2 to 5.4, closer again within 2 s 82%
+E distance grows, neither: 5.2/min, seconds 50/90/99% 0.6/0.9/1.4, 1.5 s+ 1%, 3 s+ 0.0%, from 2.4 to 5.6, closer again within 2 s 84%
+   lasting 0.5-1 s: 5.96/min, lost 1.39[1.27,1.51] a run = 51[47,56]/min, given 14[13,15]/min
+   lasting 1-1.5 s: 0.92/min, lost 1.87[1.57,2.21] a run = 53[45,62]/min, given 14[12,16]/min
+   lasting 1.5-2.5 s: 0.12/min, lost 2.00[1.10,2.81] a run = 45[27,63]/min, given 12[7,16]/min
+   time outside 3 blocks at a time 0.5/0.9/1.6/2.7 s, inside 0.3/0.5/1.1/1.9 s; share of time in growing-distance runs of 2 s+ 0.0%
+F far to near, all: n4309 9.09/min, far phase 1.5/2.0/2.7 s, shooting distance 5.5/6.8/8.9, last stretch 0.2 s, health at entry 16.0/20.0/20.0, near for 0.4/0.9/2.0 s, given near 21[19,22]/min lost near 49[44,54]/min | far: lost 35[32,38]/min given 3[3,3]/min | in hand at entry sw 29%, mc 27%, ? 16%, el 7%, wc 5% | hit taken in the 2 s before entry 29%, given 12%
+G in hand mc 9% of the time; where: <2 17% 2-3 25% 3-5 27% 5-10 18% 10+ 4% out of sight 9% || G in hand sw 31% of the time; where: <2 18% 2-3 20% 3-5 22% 5-10 21% 10+ 5% out of sight 13% || G in hand ax 3% of the time; where: <2 13% 2-3 20% 3-5 25% 5-10 26% 10+ 6% out of sight 10% || 
+H hits with sw: 37%, distance 1.9/2.4/3.3, fastest closing in the 0.8 s before 4.6/16.4 blocks/s, falling 8%, clean 67%, in hand in the 3 s before: wc 19% pe 15% el 26% mc 37% sw 98% ax 12% sh 10%
+H hits with mc: 18%, distance 2.0/2.6/3.4, fastest closing in the 0.8 s before 9.4/20.3 blocks/s, falling 5%, clean 77%, in hand in the 3 s before: wc 31% pe 20% el 54% mc 76% sw 72% ax 9% sh 15%
+H hits with ?: 15%, distance 2.1/2.9/4.4, fastest closing in the 0.8 s before 6.8/19.4 blocks/s, falling 4%, clean 75%, in hand in the 3 s before: wc 21% pe 17% el 26% mc 41% sw 59% ax 15% sh 20%
+H hits with el: 10%, distance 3.0/4.1/5.3, fastest closing in the 0.8 s before 12.1/21.3 blocks/s, falling 5%, clean 82%, in hand in the 3 s before: wc 45% pe 19% el 99% mc 44% sw 48% sh 18%
+H hits with ax: 6%, distance 2.0/2.5/3.2, fastest closing in the 0.8 s before 8.2/19.9 blocks/s, falling 6%, clean 74%, in hand in the 3 s before: wc 21% pe 11% el 39% mc 28% sw 68% ax 63% sh 15%
+H hits with sh: 4%, distance 2.3/3.3/4.3, fastest closing in the 0.8 s before 9.2/21.8 blocks/s, falling 6%, clean 78%, in hand in the 3 s before: wc 51% pe 23% el 33% mc 51% sw 58% sh 89%
+I hits taken by size: 1-2 53%, 3-5 29%, 6-9 12%, 10+ 6%; health lost to them: 20/31/25/24%
+
+######## spear: videos 297, minutes 331
+A distance: 1-2: time 7% lost/min 56[45,68] given/min 11[8,13] | 2-3: time 12% lost/min 45[39,52] given/min 10[9,12] | 3-4: time 12% lost/min 44[38,50] given/min 10[9,12] | 4-6: time 19% lost/min 47[41,53] given/min 9[8,10] | 6-12: time 28% lost/min 32[28,36] given/min 3[3,3]
+  1-2 against 3-4 blocks: health lost x1.26[1.00,1.57]  hits given x1.03[0.78,1.34]
+B hits given, by distance: 0-1.5: 3% clean(no hit taken within 0.5 s) 63[52,78]% lost around 2.4[1.3,4.1] | 1.5-2: 9% clean(no hit taken within 0.5 s) 65[56,75]% lost around 1.6[1.3,2.0] | 2-2.5: 11% clean(no hit taken within 0.5 s) 79[73,84]% lost around 1.1[0.8,1.5] | 2.5-3: 11% clean(no hit taken within 0.5 s) 75[68,82]% lost around 1.5[1.0,2.1] | 3-4: 21% clean(no hit taken within 0.5 s) 82[77,86]% lost around 1.1[0.8,1.4] | 4-9: 41% clean(no hit taken within 0.5 s) 83[80,86]% lost around 1.1[1.0,1.4]
+C exchanges 3745: only giving 35%, only taking 44%, both 21% | median distance of them 3.3 5.1 4.1
+D single hits: close falling: 1[0,1]% clean 75[50,100]% lost 0.9[0.0,1.5] | close not falling: 16[13,20]% clean 67[59,74]% lost 1.7[1.3,2.0] | between: 10[8,11]% clean 78[71,84]% lost 1.2[0.9,1.7] | far falling: 2[2,3]% clean 86[75,95]% lost 1.9[0.6,3.3] | far not falling: 71[67,75]% clean 81[79,84]% lost 1.2[1.0,1.4]
+  rows of 2+ hits given without one taken, close (<2.2): 12% n24 length 2.33, 3+ 29%, falling 3%, lost in the whole exchange 2.0[0.9,2.9], opener was me 75%
+  rows of 2+ hits given without one taken, 2.2-2.6: 10% n20 length 2.20, 3+ 20%, falling 5%, lost in the whole exchange 3.1[1.3,5.0], opener was me 75%
+  rows of 2+ hits given without one taken, far (2.6+): 79% n164 length 2.29, 3+ 16%, falling 4%, lost in the whole exchange 2.1[1.3,3.1], opener was me 84%
+E distance grows, after a hit given: 2.5/min, seconds 50/90/99% 0.6/0.9/1.3, 1.5 s+ 0%, 3 s+ 0.0%, from 2.4 to 6.0, closer again within 2 s 87%
+E distance grows, after a hit taken: 1.1/min, seconds 50/90/99% 0.5/0.9/1.4, 1.5 s+ 1%, 3 s+ 0.0%, from 2.6 to 6.0, closer again within 2 s 89%
+E distance grows, neither: 5.8/min, seconds 50/90/99% 0.5/0.9/1.3, 1.5 s+ 1%, 3 s+ 0.0%, from 2.8 to 6.1, closer again within 2 s 84%
+   lasting 0.5-1 s: 6.04/min, lost 1.05[0.92,1.19] a run = 39[34,44]/min, given 10[9,11]/min
+   lasting 1-1.5 s: 0.53/min, lost 1.15[0.77,1.53] a run = 33[24,44]/min, given 9[7,11]/min
+   time outside 3 blocks at a time 0.5/1.1/1.8/3.0 s, inside 0.3/0.4/0.8/1.4 s; share of time in growing-distance runs of 2 s+ 0.0%
+F far to near, all: n3164 9.56/min, far phase 1.5/2.0/2.7 s, shooting distance 6.1/8.4/11.0, last stretch 0.2 s, health at entry 16.0/20.0/20.0, near for 0.4/0.7/1.6 s, given near 18[16,19]/min lost near 42[36,47]/min | far: lost 34[30,38]/min given 5[4,5]/min | in hand at entry wc 27%, ? 16%, mc 15%, sw 13%, ga 5% | hit taken in the 2 s before entry 28%, given 17%
+G in hand mc 7% of the time; where: <2 13% 2-3 25% 3-5 30% 5-10 20% 10+ 4% out of sight 8% || G in hand sp 8% of the time; where: <2 4% 2-3 7% 3-5 21% 5-10 39% 10+ 13% out of sight 16% || G in hand sw 14% of the time; where: <2 13% 2-3 17% 3-5 24% 5-10 28% 10+ 7% out of sight 10% || G in hand ax 3% of the time; where: <2 8% 2-3 14% 3-5 24% 5-10 32% 10+ 9% out of sight 13% || 
+H hits with sw: 21%, distance 2.1/3.1/4.7, fastest closing in the 0.8 s before 5.9/19.5 blocks/s, falling 4%, clean 73%, in hand in the 3 s before: wc 37% mc 23% sp 23% sw 96% ax 11% sh 15%
+H hits with ?: 17%, distance 2.6/3.7/5.4, fastest closing in the 0.8 s before 11.1/21.4 blocks/s, falling 3%, clean 80%, in hand in the 3 s before: wc 56% pe 14% mc 37% sp 21% sw 38% ax 15% sh 22%
+H hits with mc: 14%, distance 2.3/3.1/4.0, fastest closing in the 0.8 s before 11.7/20.9 blocks/s, falling 3%, clean 83%, in hand in the 3 s before: wc 69% pe 21% mc 74% sp 49% sw 39% ax 12% sh 24%
+H hits with wc: 13%, distance 2.9/4.0/5.5, fastest closing in the 0.8 s before 12.4/22.1 blocks/s, falling 2%, clean 80%, in hand in the 3 s before: wc 98% pe 15% mc 43% sp 37% sw 27% ax 12% sh 25%
+H hits with sp: 11%, distance 3.5/4.8/6.1, fastest closing in the 0.8 s before 11.2/22.9 blocks/s, falling 3%, clean 84%, in hand in the 3 s before: wc 74% pe 22% mc 35% sp 93% sw 28% ax 11% sh 21%
+H hits with sh: 6%, distance 3.0/4.1/5.1, fastest closing in the 0.8 s before 9.0/18.8 blocks/s, falling 4%, clean 73%, in hand in the 3 s before: wc 68% pe 9% mc 42% sp 37% sw 31% ax 9% sh 88%
+I hits taken by size: 1-2 56%, 3-5 27%, 6-9 10%, 10+ 7%; health lost to them: 20/28/21/30%
+
+######## crystal: videos 346, minutes 267
+A distance: 1-2: time 23% lost/min 195[182,208] given/min 8[7,9] | 2-3: time 29% lost/min 183[172,194] given/min 9[8,10] | 3-4: time 15% lost/min 173[158,190] given/min 8[7,9] | 4-6: time 12% lost/min 151[137,165] given/min 7[6,8] | 6-12: time 6% lost/min 119[103,138] given/min 4[3,5]
+  1-2 against 3-4 blocks: health lost x1.13[1.04,1.23]  hits given x1.02[0.84,1.19]
+B hits given, by distance: 0-1.5: 9% clean(no hit taken within 0.5 s) 43[35,51]% lost around 4.8[4.0,5.8] | 1.5-2: 19% clean(no hit taken within 0.5 s) 45[39,52]% lost around 4.8[4.0,5.6] | 2-2.5: 20% clean(no hit taken within 0.5 s) 38[33,43]% lost around 5.2[4.6,5.9] | 2.5-3: 18% clean(no hit taken within 0.5 s) 39[33,44]% lost around 4.9[4.3,5.6] | 3-4: 18% clean(no hit taken within 0.5 s) 47[41,53]% lost around 5.5[4.8,6.2] | 4-9: 14% clean(no hit taken within 0.5 s) 51[44,59]% lost around 4.8[3.8,5.8]
+C exchanges 3557: only giving 13%, only taking 56%, both 31% | median distance of them 2.5 2.6 2.5
+D single hits: close falling: 1[1,2]% clean 50[25,69]% lost 3.7[2.0,5.5] | close not falling: 35[32,38]% clean 43[38,48]% lost 5.0[4.5,5.8] | between: 16[14,18]% clean 36[31,41]% lost 5.0[4.4,5.6] | far falling: 2[1,2]% clean 52[36,68]% lost 5.9[2.8,9.0] | far not falling: 46[43,49]% clean 46[42,50]% lost 4.9[4.3,5.5]
+  rows of 2+ hits given without one taken, close (<2.2): 39% n62 length 2.32, 3+ 21%, falling 6%, lost in the whole exchange 7.2[4.4,11.9], opener was me 55%
+  rows of 2+ hits given without one taken, 2.2-2.6: 15% n24 length 2.17, 3+ 17%, falling 1%, lost in the whole exchange 8.4[3.5,16.7], opener was me 62%
+  rows of 2+ hits given without one taken, far (2.6+): 46% n72 length 2.15, 3+ 10%, falling 5%, lost in the whole exchange 6.4[4.7,8.3], opener was me 69%
+E distance grows, after a hit given: 2.9/min, seconds 50/90/99% 0.5/0.9/1.3, 1.5 s+ 1%, 3 s+ 0.0%, from 1.8 to 3.7, closer again within 2 s 87%
+E distance grows, after a hit taken: 4.4/min, seconds 50/90/99% 0.6/0.9/1.3, 1.5 s+ 0%, 3 s+ 0.0%, from 1.8 to 3.7, closer again within 2 s 86%
+E distance grows, neither: 5.3/min, seconds 50/90/99% 0.5/0.9/1.4, 1.5 s+ 1%, 3 s+ 0.0%, from 2.0 to 3.9, closer again within 2 s 85%
+   lasting 0.5-1 s: 7.81/min, lost 3.98[3.66,4.36] a run = 146[134,160]/min, given 14[13,14]/min
+   lasting 1-1.5 s: 0.96/min, lost 4.87[4.14,5.76] a run = 138[118,158]/min, given 15[13,18]/min
+   time outside 3 blocks at a time 0.3/0.4/0.8/1.3 s, inside 0.3/0.7/1.2/2.0 s; share of time in growing-distance runs of 2 s+ 0.0%
+F far to near, all: n830 3.11/min, far phase 1.3/1.7/2.4 s, shooting distance 6.0/7.7/10.2, last stretch 0.5 s, health at entry 4.0/12.0/20.0, near for 0.5/1.2/2.2 s, given near 14[12,16]/min lost near 123[110,139]/min | far: lost 100[86,115]/min given 3[2,4]/min | in hand at entry sw 20%, cr 17%, to 15%, ? 14%, ob 7% | hit taken in the 2 s before entry 47%, given 13%
+G in hand sw 19% of the time; where: <2 28% 2-3 30% 3-5 22% 5-10 9% 10+ 2% out of sight 8% || G in hand cr 20% of the time; where: <2 27% 2-3 32% 3-5 22% 5-10 7% 10+ 1% out of sight 11% || G in hand an 4% of the time; where: <2 27% 2-3 35% 3-5 23% 5-10 5% 10+ 1% out of sight 9% || 
+H hits with sw: 28%, distance 1.8/2.3/3.0, fastest closing in the 0.8 s before 4.1/13.4 blocks/s, falling 5%, clean 43%, in hand in the 3 s before: pe 16% sw 96%
+H hits with cr: 18%, distance 2.0/2.5/3.4, fastest closing in the 0.8 s before 3.7/13.8 blocks/s, falling 2%, clean 35%, in hand in the 3 s before: pe 23% sw 73%
+H hits with to: 15%, distance 1.9/2.6/3.4, fastest closing in the 0.8 s before 3.5/10.8 blocks/s, falling 3%, clean 45%, in hand in the 3 s before: pe 21% sw 44%
+H hits with ?: 11%, distance 1.8/2.5/3.3, fastest closing in the 0.8 s before 3.5/9.4 blocks/s, falling 3%, clean 49%, in hand in the 3 s before: pe 13% sw 61% sh 14%
+H hits with ob: 5%, distance 2.2/2.8/3.6, fastest closing in the 0.8 s before 2.7/9.4 blocks/s, falling 2%, clean 35%, in hand in the 3 s before: pe 13% sw 65% ax 10% sh 10%
+H hits with gs: 5%, distance 2.2/2.6/3.4, fastest closing in the 0.8 s before 3.5/9.6 blocks/s, falling 4%, clean 41%, in hand in the 3 s before: pe 20% sw 41% sh 12%
+I hits taken by size: 1-2 40%, 3-5 29%, 6-9 22%, 10+ 9%; health lost to them: 14/23/35/28%
+
+######## cart: videos 241, minutes 246
+A distance: 1-2: time 12% lost/min 100[89,110] given/min 11[10,13] | 2-3: time 22% lost/min 121[110,134] given/min 13[11,14] | 3-4: time 17% lost/min 123[109,138] given/min 9[8,10] | 4-6: time 21% lost/min 90[81,102] given/min 6[5,7] | 6-12: time 16% lost/min 68[57,79] given/min 2[2,3]
+  1-2 against 3-4 blocks: health lost x0.81[0.71,0.97]  hits given x1.19[1.00,1.39]
+B hits given, by distance: 0-1.5: 4% clean(no hit taken within 0.5 s) 66[55,77]% lost around 3.1[2.3,4.1] | 1.5-2: 14% clean(no hit taken within 0.5 s) 62[57,68]% lost around 3.1[2.6,3.7] | 2-2.5: 19% clean(no hit taken within 0.5 s) 63[58,68]% lost around 3.2[2.7,3.8] | 2.5-3: 18% clean(no hit taken within 0.5 s) 58[53,64]% lost around 3.6[2.9,4.2] | 3-4: 22% clean(no hit taken within 0.5 s) 59[53,64]% lost around 3.5[2.9,4.1] | 4-9: 20% clean(no hit taken within 0.5 s) 65[59,70]% lost around 3.3[2.8,3.8]
+C exchanges 2963: only giving 27%, only taking 40%, both 33% | median distance of them 2.8 3.4 3.0
+D single hits: close falling: 1[1,2]% clean 77[61,95]% lost 1.4[0.6,2.5] | close not falling: 24[21,27]% clean 60[56,65]% lost 3.2[2.8,3.6] | between: 15[14,17]% clean 65[59,69]% lost 3.3[2.8,4.0] | far falling: 3[2,4]% clean 60[47,73]% lost 2.9[1.8,4.0] | far not falling: 56[53,59]% clean 61[57,64]% lost 3.5[3.1,3.9]
+  rows of 2+ hits given without one taken, close (<2.2): 17% n44 length 2.23, 3+ 23%, falling 8%, lost in the whole exchange 6.0[4.1,8.3], opener was me 80%
+  rows of 2+ hits given without one taken, 2.2-2.6: 21% n57 length 2.23, 3+ 11%, falling 5%, lost in the whole exchange 3.8[2.6,5.0], opener was me 77%
+  rows of 2+ hits given without one taken, far (2.6+): 62% n165 length 2.21, 3+ 15%, falling 6%, lost in the whole exchange 5.0[4.0,6.0], opener was me 78%
+E distance grows, after a hit given: 4.3/min, seconds 50/90/99% 0.6/1.1/1.6, 1.5 s+ 2%, 3 s+ 0.0%, from 2.1 to 4.7, closer again within 2 s 87%
+E distance grows, after a hit taken: 2.6/min, seconds 50/90/99% 0.6/1.1/1.6, 1.5 s+ 2%, 3 s+ 0.0%, from 2.2 to 4.7, closer again within 2 s 82%
+E distance grows, neither: 7.4/min, seconds 50/90/99% 0.6/1.0/1.6, 1.5 s+ 2%, 3 s+ 0.0%, from 2.4 to 4.9, closer again within 2 s 84%
+   lasting 0.5-1 s: 8.58/min, lost 2.98[2.72,3.27] a run = 109[99,121]/min, given 15[14,16]/min
+   lasting 1-1.5 s: 1.67/min, lost 3.62[3.08,4.20] a run = 102[85,119]/min, given 16[14,18]/min
+   lasting 1.5-2.5 s: 0.27/min, lost 4.48[2.90,6.32] a run = 101[65,145]/min, given 14[10,18]/min
+   time outside 3 blocks at a time 0.3/0.6/1.2/2.1 s, inside 0.3/0.6/1.0/1.7 s; share of time in growing-distance runs of 2 s+ 0.1%
+F far to near, all: n1271 5.16/min, far phase 1.5/1.9/2.7 s, shooting distance 5.2/6.2/8.6, last stretch 0.3 s, health at entry 15.0/20.0/20.0, near for 0.4/0.9/2.0 s, given near 21[19,23]/min lost near 99[86,112]/min | far: lost 54[46,62]/min given 4[3,4]/min | in hand at entry sw 37%, ? 16%, cb 8%, mt 6%, -- 5% | hit taken in the 2 s before entry 27%, given 14%
+F far to near, with bow, crossbow or trident before: n164 0.67/min, far phase 1.4/1.7/2.5 s, shooting distance 5.3/6.4/8.5, last stretch 0.2 s, health at entry 15.0/19.0/20.0, near for 0.3/0.8/1.8 s, given near 20[16,24]/min lost near 100[73,129]/min | far: lost 89[63,119]/min given 6[4,8]/min | in hand at entry sw 35%, cb 14%, ? 12%, mt 8%, ga 6% | hit taken in the 2 s before entry 36%, given 18%
+G in hand bw 4% of the time; where: <2 13% 2-3 25% 3-5 36% 5-10 16% 10+ 3% out of sight 7% || G in hand cb 6% of the time; where: <2 7% 2-3 18% 3-5 35% 5-10 24% 10+ 5% out of sight 10% || G in hand sw 37% of the time; where: <2 17% 2-3 26% 3-5 29% 5-10 17% 10+ 4% out of sight 5% || 
+H hits with sw: 52%, distance 2.1/2.6/3.3, fastest closing in the 0.8 s before 4.7/15.1 blocks/s, falling 6%, clean 65%, in hand in the 3 s before: pe 15% sw 100% bw 10% cb 13%
+H hits with ?: 15%, distance 2.1/2.9/3.8, fastest closing in the 0.8 s before 4.7/15.6 blocks/s, falling 5%, clean 62%, in hand in the 3 s before: pe 33% sw 66% bw 10% cb 17%
+H hits with ga: 5%, distance 2.9/4.4/5.4, fastest closing in the 0.8 s before 5.6/20.4 blocks/s, falling 2%, clean 68%, in hand in the 3 s before: pe 36% sw 60% bw 11% cb 23%
+H hits with mt: 5%, distance 2.4/3.1/4.0, fastest closing in the 0.8 s before 4.8/13.0 blocks/s, falling 6%, clean 45%, in hand in the 3 s before: pe 27% sw 71% bw 15% cb 17%
+H hits with ra: 4%, distance 2.3/3.1/4.2, fastest closing in the 0.8 s before 5.4/19.5 blocks/s, falling 1%, clean 42%, in hand in the 3 s before: pe 17% sw 79% bw 27% cb 31%
+H hits with cb: 3%, distance 2.7/3.8/4.9, fastest closing in the 0.8 s before 4.8/21.6 blocks/s, falling 5%, clean 53%, in hand in the 3 s before: pe 29% el 13% sw 71% bw 9% cb 82%
+I hits taken by size: 1-2 37%, 3-5 35%, 6-9 14%, 10+ 15%; health lost to them: 11/26/20/43%
+
+######## creeper: videos 88, minutes 105
+A distance: 1-2: time 14% lost/min 84[63,105] given/min 23[19,27] | 2-3: time 20% lost/min 89[75,104] given/min 21[18,24] | 3-4: time 15% lost/min 84[67,100] given/min 16[13,18] | 4-6: time 19% lost/min 79[63,95] given/min 8[6,10] | 6-12: time 17% lost/min 72[59,87] given/min 4[3,6]
+  1-2 against 3-4 blocks: health lost x1.00[0.72,1.41]  hits given x1.49[1.22,1.74]
+B hits given, by distance: 0-1.5: 9% clean(no hit taken within 0.5 s) 67[57,76]% lost around 2.9[2.1,3.5] | 1.5-2: 18% clean(no hit taken within 0.5 s) 66[57,75]% lost around 2.4[1.7,2.9] | 2-2.5: 18% clean(no hit taken within 0.5 s) 70[62,77]% lost around 2.4[1.8,3.1] | 2.5-3: 16% clean(no hit taken within 0.5 s) 68[62,75]% lost around 2.5[1.9,3.2] | 3-4: 19% clean(no hit taken within 0.5 s) 70[64,76]% lost around 2.6[2.1,3.1] | 4-9: 17% clean(no hit taken within 0.5 s) 73[67,79]% lost around 2.6[1.9,3.4]
+C exchanges 1259: only giving 33%, only taking 31%, both 36% | median distance of them 2.8 3.7 3.1
+D single hits: close falling: 2[1,2]% clean 62[46,83]% lost 3.4[1.5,5.1] | close not falling: 32[29,36]% clean 67[60,73]% lost 2.5[2.0,3.1] | between: 16[14,18]% clean 73[64,80]% lost 2.4[1.6,3.0] | far falling: 2[1,3]% clean 67[49,84]% lost 2.9[1.4,4.5] | far not falling: 48[45,52]% clean 70[66,75]% lost 2.6[2.1,3.0]
+  rows of 2+ hits given without one taken, close (<2.2): 29% n63 length 2.38, 3+ 30%, falling 5%, lost in the whole exchange 4.9[2.9,7.4], opener was me 79%
+  rows of 2+ hits given without one taken, 2.2-2.6: 19% n41 length 2.44, 3+ 39%, falling 5%, lost in the whole exchange 4.2[2.3,6.1], opener was me 76%
+  rows of 2+ hits given without one taken, far (2.6+): 53% n116 length 2.42, 3+ 28%, falling 3%, lost in the whole exchange 4.4[3.3,5.5], opener was me 78%
+E distance grows, after a hit given: 6.4/min, seconds 50/90/99% 0.6/0.9/1.4, 1.5 s+ 1%, 3 s+ 0.0%, from 2.1 to 5.4, closer again within 2 s 90%
+E distance grows, after a hit taken: 2.0/min, seconds 50/90/99% 0.5/0.9/1.3, 1.5 s+ 1%, 3 s+ 0.0%, from 2.1 to 4.3, closer again within 2 s 86%
+E distance grows, neither: 6.1/min, seconds 50/90/99% 0.6/1.0/1.6, 1.5 s+ 1%, 3 s+ 0.0%, from 2.2 to 5.3, closer again within 2 s 85%
+   lasting 0.5-1 s: 9.16/min, lost 1.95[1.69,2.26] a run = 71[62,82]/min, given 23[20,25]/min
+   lasting 1-1.5 s: 1.32/min, lost 2.49[1.81,3.11] a run = 70[51,86]/min, given 24[20,27]/min
+   time outside 3 blocks at a time 0.3/0.6/1.1/2.0 s, inside 0.3/0.5/0.9/1.5 s; share of time in growing-distance runs of 2 s+ 0.1%
+F far to near, all: n609 5.78/min, far phase 1.4/1.8/2.5 s, shooting distance 5.2/7.2/9.6, last stretch 0.2 s, health at entry 11.0/19.0/20.0, near for 0.6/1.3/2.6 s, given near 25[21,29]/min lost near 82[66,99]/min | far: lost 60[47,73]/min given 5[3,6]/min | in hand at entry sw 42%, ? 26%, ga 6%, pl 5%, pe 4% | hit taken in the 2 s before entry 31%, given 20%
+F far to near, with bow, crossbow or trident before: n25 0.24/min, far phase 1.3/1.9/3.2 s, shooting distance 5.7/7.7/8.8, last stretch 0.3 s, health at entry 17.0/20.0/20.0, near for 0.4/1.0/2.4 s, given near 20[15,27]/min lost near 127[22,238]/min | far: lost 61[14,104]/min given 5[2,8]/min | in hand at entry sw 48%, ? 16%, cb 12%, bw 8%, ax 4% | hit taken in the 2 s before entry 28%, given 24%
+G in hand eg 3% of the time; where: <2 10% 2-3 18% 3-5 21% 5-10 27% 10+ 9% out of sight 13% || G in hand sw 39% of the time; where: <2 21% 2-3 25% 3-5 24% 5-10 17% 10+ 6% out of sight 6% || 
+H hits with sw: 52%, distance 1.9/2.4/3.2, fastest closing in the 0.8 s before 6.4/20.7 blocks/s, falling 5%, clean 67%, in hand in the 3 s before: pe 22% sw 98%
+H hits with ?: 20%, distance 2.1/2.9/3.9, fastest closing in the 0.8 s before 9.1/23.5 blocks/s, falling 5%, clean 74%, in hand in the 3 s before: pe 43% sw 77% sh 16%
+H hits with pl: 5%, distance 2.3/3.2/4.6, fastest closing in the 0.8 s before 6.4/20.9 blocks/s, falling 2%, clean 65%, in hand in the 3 s before: pe 37% sw 58% sh 28%
+H hits with pe: 5%, distance 2.2/2.9/4.3, fastest closing in the 0.8 s before 11.1/29.4 blocks/s, falling 0%, clean 60%, in hand in the 3 s before: pe 90% sw 77% sh 27% bw 10%
+H hits with ga: 3%, distance 2.4/3.3/4.5, fastest closing in the 0.8 s before 8.0/19.9 blocks/s, falling 5%, clean 70%, in hand in the 3 s before: pe 38% sw 62% sh 43%
+I hits taken by size: 1-2 39%, 3-5 31%, 6-9 16%, 10+ 13%; health lost to them: 12/25/25/38%
+
+######## trident: videos 70, minutes 89
+A distance: 1-2: time 20% lost/min 110[90,138] given/min 18[15,21] | 2-3: time 26% lost/min 80[65,99] given/min 22[18,26] | 3-4: time 18% lost/min 58[44,71] given/min 10[8,13] | 4-6: time 16% lost/min 58[44,76] given/min 5[4,7] | 6-12: time 9% lost/min 43[29,57] given/min 4[2,5]
+  1-2 against 3-4 blocks: health lost x1.92[1.56,2.44]  hits given x1.72[1.40,2.21]
+B hits given, by distance: 0-1.5: 9% clean(no hit taken within 0.5 s) 56[48,66]% lost around 2.3[1.5,3.0] | 1.5-2: 20% clean(no hit taken within 0.5 s) 55[48,62]% lost around 2.8[2.3,3.2] | 2-2.5: 25% clean(no hit taken within 0.5 s) 58[52,64]% lost around 2.7[2.1,3.3] | 2.5-3: 21% clean(no hit taken within 0.5 s) 63[54,70]% lost around 2.8[2.1,3.5] | 3-4: 14% clean(no hit taken within 0.5 s) 65[53,75]% lost around 2.3[1.7,3.1] | 4-9: 9% clean(no hit taken within 0.5 s) 77[66,87]% lost around 1.9[1.1,3.3]
+C exchanges 1130: only giving 28%, only taking 32%, both 40% | median distance of them 2.4 2.7 2.5
+D single hits: close falling: 3[2,4]% clean 59[42,77]% lost 3.6[2.3,4.9] | close not falling: 37[33,42]% clean 56[51,62]% lost 2.7[2.2,3.1] | between: 20[17,22]% clean 58[52,66]% lost 2.7[2.1,3.4] | far falling: 3[2,4]% clean 66[50,80]% lost 1.7[1.0,2.2] | far not falling: 38[34,43]% clean 68[61,73]% lost 2.3[1.9,2.9]
+  rows of 2+ hits given without one taken, close (<2.2): 36% n63 length 2.33, 3+ 29%, falling 5%, lost in the whole exchange 7.8[5.4,10.4], opener was me 71%
+  rows of 2+ hits given without one taken, 2.2-2.6: 23% n40 length 2.50, 3+ 30%, falling 4%, lost in the whole exchange 7.7[4.4,12.0], opener was me 68%
+  rows of 2+ hits given without one taken, far (2.6+): 42% n74 length 2.28, 3+ 26%, falling 7%, lost in the whole exchange 4.1[2.7,5.4], opener was me 81%
+E distance grows, after a hit given: 6.1/min, seconds 50/90/99% 0.6/1.1/1.7, 1.5 s+ 2%, 3 s+ 0.0%, from 1.8 to 4.5, closer again within 2 s 92%
+E distance grows, after a hit taken: 3.3/min, seconds 50/90/99% 0.6/1.1/1.5, 1.5 s+ 2%, 3 s+ 0.0%, from 1.8 to 4.0, closer again within 2 s 91%
+E distance grows, neither: 6.2/min, seconds 50/90/99% 0.6/1.0/1.4, 1.5 s+ 1%, 3 s+ 0.0%, from 2.2 to 4.3, closer again within 2 s 86%
+   lasting 0.5-1 s: 9.39/min, lost 2.17[1.84,2.63] a run = 79[66,97]/min, given 17[15,20]/min
+   lasting 1-1.5 s: 2.07/min, lost 2.33[1.69,3.13] a run = 65[51,85]/min, given 18[15,21]/min
+   time outside 3 blocks at a time 0.4/0.7/1.4/2.5 s, inside 0.4/0.7/1.4/2.6 s; share of time in growing-distance runs of 2 s+ 0.2%
+F far to near, all: n344 3.86/min, far phase 1.6/2.1/2.8 s, shooting distance 5.2/5.8/7.0, last stretch 0.4 s, health at entry 10.0/15.0/20.0, near for 0.8/1.9/3.7 s, given near 21[18,25]/min lost near 79[62,100]/min | far: lost 51[39,66]/min given 4[3,6]/min | in hand at entry tr 35%, ? 23%, sw 13%, mc 7%, ga 5% | hit taken in the 2 s before entry 29%, given 17%
+F far to near, with bow, crossbow or trident before: n135 1.52/min, far phase 1.7/2.3/3.0 s, shooting distance 5.2/5.8/7.0, last stretch 0.4 s, health at entry 10.0/15.0/19.0, near for 0.8/1.6/3.2 s, given near 28[24,32]/min lost near 96[62,127]/min | far: lost 58[39,87]/min given 6[4,9]/min | in hand at entry tr 76%, ? 7%, mc 4%, sw 4%, ga 3% | hit taken in the 2 s before entry 30%, given 24%
+G in hand tr 29% of the time; where: <2 17% 2-3 27% 3-5 33% 5-10 17% 10+ 2% out of sight 4% || G in hand mc 7% of the time; where: <2 16% 2-3 29% 3-5 31% 5-10 14% 10+ 2% out of sight 7% || G in hand sw 17% of the time; where: <2 31% 2-3 30% 3-5 21% 5-10 10% 10+ 1% out of sight 7% || 
+H hits with tr: 45%, distance 1.9/2.4/2.9, fastest closing in the 0.8 s before 3.8/10.9 blocks/s, falling 6%, clean 58%, in hand in the 3 s before: mc 12%
+H hits with ?: 22%, distance 1.8/2.3/2.9, fastest closing in the 0.8 s before 3.6/11.4 blocks/s, falling 5%, clean 64%, in hand in the 3 s before: mc 18% sw 9%
+H hits with sw: 14%, distance 1.8/2.3/3.0, fastest closing in the 0.8 s before 3.3/10.2 blocks/s, falling 4%, clean 64%, in hand in the 3 s before: mc 13% sw 99%
+H hits with mc: 7%, distance 2.1/2.5/3.0, fastest closing in the 0.8 s before 3.2/12.5 blocks/s, falling 10%, clean 62%, in hand in the 3 s before: mc 97%
+I hits taken by size: 1-2 39%, 3-5 42%, 6-9 14%, 10+ 5%; health lost to them: 16/40/25/18%
+
+######## bow: videos 30, minutes 38
+A distance: 1-2: time 15% lost/min 45[29,71] given/min 6[3,12] | 2-3: time 9% lost/min 25[15,37] given/min 12[3,19] | 3-4: time 11% lost/min 26[15,37] given/min 6[3,9] | 4-6: time 13% lost/min 19[9,35] given/min 6[3,9] | 6-12: time 27% lost/min 21[16,29] given/min 2[1,3]
+  1-2 against 3-4 blocks: health lost x1.73[0.98,3.57]  hits given x0.99[0.59,1.75]
+B hits given, by distance: 0-1.5: 6% clean(no hit taken within 0.5 s) 78[50,100]% lost around 2.2[0.0,8.0] | 1.5-2: 17% clean(no hit taken within 0.5 s) 69[50,80]% lost around 1.1[0.5,2.5] | 2-2.5: 18% clean(no hit taken within 0.5 s) 89[67,100]% lost around 0.6[0.0,1.6] | 2.5-3: 9% clean(no hit taken within 0.5 s) 64[0,83]% lost around 1.6[0.7,3.3] | 3-4: 17% clean(no hit taken within 0.5 s) 73[60,88]% lost around 1.2[0.7,1.8] | 4-9: 26% clean(no hit taken within 0.5 s) 85[74,94]% lost around 0.9[0.5,1.5]
+C exchanges 333: only giving 20%, only taking 61%, both 19% | median distance of them 3.8 4.6 3.1
+D single hits: close falling: 2[0,5]% clean 33[0,33]% lost 1.7[0.0,1.7] | close not falling: 28[15,34]% clean 79[63,88]% lost 1.3[0.5,2.9] | between: 14[3,22]% clean 86[82,100]% lost 0.7[0.0,1.0] | far falling: 2[0,4]% clean 67[0,67]% lost 0.7[0.0,0.7] | far not falling: 55[42,79]% clean 79[71,87]% lost 1.1[0.8,1.5]
+E distance grows, after a hit given: 1.3/min, seconds 50/90/99% 0.6/0.9/1.3, 1.5 s+ 0%, 3 s+ 0.0%, from 2.1 to 4.2, closer again within 2 s 74%
+E distance grows, after a hit taken: 1.2/min, seconds 50/90/99% 0.5/0.9/1.4, 1.5 s+ 2%, 3 s+ 0.0%, from 2.0 to 4.3, closer again within 2 s 83%
+E distance grows, neither: 5.2/min, seconds 50/90/99% 0.6/1.1/1.5, 1.5 s+ 2%, 3 s+ 0.0%, from 2.7 to 4.9, closer again within 2 s 72%
+   lasting 0.5-1 s: 4.57/min, lost 1.00[0.67,1.38] a run = 37[26,50]/min, given 11[6,16]/min
+   lasting 1-1.5 s: 0.81/min, lost 0.71[0.33,1.19] a run = 20[8,31]/min, given 12[5,17]/min
+   time outside 3 blocks at a time 0.4/0.7/1.3/2.5 s, inside 0.3/0.6/1.3/2.4 s; share of time in growing-distance runs of 2 s+ 0.1%
+F far to near, all: n150 3.92/min, far phase 1.8/2.5/4.2 s, shooting distance 6.7/9.2/12.3, last stretch 0.2 s, health at entry 11.0/16.5/20.0, near for 0.3/0.8/2.4 s, given near 9[6,13]/min lost near 32[20,41]/min | far: lost 21[12,28]/min given 3[1,4]/min | in hand at entry bw 35%, ? 29%, -- 13%, sw 9%, cb 3% | hit taken in the 2 s before entry 22%, given 10%
+F far to near, with bow, crossbow or trident before: n76 1.99/min, far phase 2.0/3.0/4.9 s, shooting distance 6.7/9.3/12.4, last stretch 0.1 s, health at entry 10.8/16.5/20.0, near for 0.3/0.8/2.1 s, given near 9[5,14]/min lost near 36[17,49]/min | far: lost 22[10,33]/min given 3[1,5]/min | in hand at entry bw 62%, ? 24%, cb 5%, -- 3%, ax 3% | hit taken in the 2 s before entry 20%, given 13%
+G in hand bw 37% of the time; where: <2 22% 2-3 4% 3-5 15% 5-10 22% 10+ 20% out of sight 12% || G in hand cb 5% of the time; where: <2 4% 2-3 7% 3-5 12% 5-10 34% 10+ 28% out of sight 14% || G in hand sw 14% of the time; where: <2 27% 2-3 27% 3-5 27% 5-10 12% 10+ 1% out of sight 6% || 
+H hits with sw: 36%, distance 2.0/2.3/2.9, fastest closing in the 0.8 s before 3.0/8.1 blocks/s, falling 9%, clean 76%, in hand in the 3 s before: sw 98% ax 13%
+H hits with bw: 23%, distance 2.7/3.8/7.4, fastest closing in the 0.8 s before 5.3/43.8 blocks/s, falling 0%, clean 83%, in hand in the 3 s before: bw 100% cb 20%
+I hits taken by size: 1-2 60%, 3-5 34%, 6-9 3%, 10+ 2%; health lost to them: 35/48/7/10%
