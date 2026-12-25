@@ -2,7 +2,7 @@
 
 Same measurements as study 22 (`../study22/README.md`: what each number means and how far to trust it), but on whole downloaded videos, finer, faster and only of strong players.
 
-- **Videos**: 11,988 found with 293 searches (`searches.tsv`), 3,174 kept by title (`pick.py`): the title names tier 1-3 (HT1-LT3) or a rank 1, or the channel posts at least three such videos;
+- **Videos**: 11,988 found with 468 searches (`searches.tsv`), 3,174 kept by title (`pick.py`): the title names tier 1-3 (HT1-LT3) or a rank 1, or the channel posts at least three such videos;
   untested, LT4 and lower, beginners, "I tried", all-kits videos and tier lists are out. 100 measured for 11 kits; there were not more of that level for creeper (82), trident (62), debuff (41) and bow (20). 77 had no hotbar or no fight, 7 could not be downloaded.
 - **Looks**: a picture every 0.5 s through the whole video (every second over 20 minutes), then up to eight stretches of 16 s with an opponent in sight at 30 frames a second, the opponent looked for on every frame (study 22: every second one).
   2,007 minutes, 3,620,997 frames, 32,830 marked hits.
