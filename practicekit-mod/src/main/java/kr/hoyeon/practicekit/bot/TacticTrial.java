@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Random;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.Mannequin;
 
@@ -17,7 +18,7 @@ import net.minecraft.world.entity.decoration.Mannequin;
  * Nothing learns from it: the picks and every health change go to a file, the returns are computed from that afterwards.
  * With another kit than the mace ones only the measurements are written. Practice bots never have one (BotBrain#trial is null; only EvalRunner's tactic trial sets it).
  * <p>File, one line each: P &lt;tick&gt; &lt;bot&gt; &lt;possible&gt; &lt;pick&gt; &lt;ok&gt; &lt;state...&gt;; R &lt;tick&gt; &lt;bot&gt; &lt;dealt&gt; &lt;taken&gt; (OptionClock's health
- * losses, before their difference); H &lt;tick&gt; &lt;bot&gt; &lt;reach&gt; a hit; D &lt;tick&gt; &lt;bot&gt; &lt;reach&gt; &lt;horizontal&gt;; X &lt;tick&gt; &lt;bot&gt; &lt;bot&gt; &lt;why&gt; the pair ends.</p>
+ * losses, before their difference); H &lt;tick&gt; &lt;bot&gt; &lt;reach&gt; a hit; D &lt;tick&gt; &lt;bot&gt; &lt;reach&gt; &lt;horizontal&gt; &lt;yaw off&gt; &lt;crosshair on them&gt; &lt;pitch&gt;; X &lt;tick&gt; &lt;bot&gt; &lt;bot&gt; &lt;why&gt; the pair ends.</p>
  */
 final class TacticTrial {
 	static final int GROUND = 0, LAUNCH = 1, PEARL = 2, ELYTRA = 3;
@@ -97,7 +98,11 @@ final class TacticTrial {
 
 	/** Every second tick: reach and horizontal distance, for the spacing around the hits. */
 	void distance(long tick, Mannequin self, LivingEntity t) {
-		if (tick % 2 == 0) line(String.format(Locale.ROOT, "D %d %s %.2f %.2f", tick, bot, BotBrain.reachTo(self, t), Math.hypot(t.getX() - self.getX(), t.getZ() - self.getZ())));
+		if (tick % 2 != 0) return;
+		// the aim, as it was measured in the videos: degrees off to the side, and whether the crosshair is on the body
+		float off = Mth.wrapDegrees(kr.hoyeon.practicekit.bot.nav.Walker.yawTo(self.position(), t.position()) - self.getYRot());
+		boolean on = t.getBoundingBox().clip(self.getEyePosition(), self.getEyePosition().add(self.getViewVector(1F).scale(12))).isPresent();
+		line(String.format(Locale.ROOT, "D %d %s %.2f %.2f %.1f %d %.0f", tick, bot, BotBrain.reachTo(self, t), Math.hypot(t.getX() - self.getX(), t.getZ() - self.getZ()), off, on ? 1 : 0, self.getXRot()));
 	}
 
 	static void pairEnd(long tick, String a, String b, String why) {

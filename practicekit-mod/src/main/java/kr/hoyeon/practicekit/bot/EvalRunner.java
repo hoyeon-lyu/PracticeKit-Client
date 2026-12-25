@@ -138,6 +138,50 @@ public final class EvalRunner {
 
 	/** 2.8.13: whether experiment bots spawned from now on use the steering intents. Off at every game start. */
 	private static volatile boolean directIntent;
+	/**
+	 * 2.8.15: what the experiment bots get on top of their level: BotSettings' dive numbers and a factor on the aim wobble.
+	 * DIVE[0] is for the bots that learn (eval A, every trainer bot), DIVE[1] for the opponent of an eval. null: nothing.
+	 */
+	private record Dive(float out, int lead, float risk, int hold, boolean adapt, float wobble, int delay) {
+		void apply(BotSettings s) {
+			s.dive = out;
+			s.diveLead = lead;
+			s.diveRisk = risk;
+			s.diveWait = hold;
+			s.diveAdapt = adapt;
+			s.aimError *= wobble;
+			s.hitDelay = delay;
+		}
+
+		@Override
+		public String toString() {
+			return String.format(java.util.Locale.ROOT, "out %.1f lead %d risk %.2f%s wait %d wobble %.2f delay %d", out, lead, risk, adapt ? " adaptive" : "", hold, wobble, delay);
+		}
+	}
+
+	private static final Dive[] DIVE = new Dive[2];
+
+	private static int dive(CommandContext<CommandSourceStack> ctx, int side, boolean adapt) {
+		if (trainer != null || running()) return say(ctx, "진행 중인 학습이나 평가가 끝난 뒤에 바꿀 수 있습니다.");
+		DIVE[side] = new Dive(IntegerArgumentType.getInteger(ctx, "out") / 10F, IntegerArgumentType.getInteger(ctx, "lead"),
+			IntegerArgumentType.getInteger(ctx, "risk") / 100F, IntegerArgumentType.getInteger(ctx, "wait"), adapt, IntegerArgumentType.getInteger(ctx, "wobble") / 100F, 0);
+		return say(ctx, "파고들기 " + (side == 0 ? "A" : "B") + ": " + DIVE[side]);
+	}
+
+	private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> diveCommand(String name, int side) {
+		return Commands.literal(name).then(Commands.literal("off").executes(ctx -> {
+			if (trainer != null || running()) return say(ctx, "진행 중인 학습이나 평가가 끝난 뒤에 바꿀 수 있습니다.");
+			DIVE[side] = null;
+			return say(ctx, "파고들기 " + (side == 0 ? "A" : "B") + ": 꺼짐");
+		})).then(Commands.literal("delay").then(Commands.argument("ticks", IntegerArgumentType.integer(0, 20)).executes(ctx -> {
+			if (trainer != null || running()) return say(ctx, "진행 중인 학습이나 평가가 끝난 뒤에 바꿀 수 있습니다.");
+			DIVE[side] = new Dive(0F, 0, 0F, 0, false, 1F, IntegerArgumentType.getInteger(ctx, "ticks"));
+			return say(ctx, "파고들기 " + (side == 0 ? "A" : "B") + ": " + DIVE[side]);
+		}))).then(Commands.argument("out", IntegerArgumentType.integer(0, 40)).then(Commands.argument("lead", IntegerArgumentType.integer(0, 20))
+			.then(Commands.argument("risk", IntegerArgumentType.integer(0, 100)).then(Commands.argument("wait", IntegerArgumentType.integer(0, 10))
+				.then(Commands.argument("wobble", IntegerArgumentType.integer(0, 400)).executes(ctx -> dive(ctx, side, false))
+					.then(Commands.literal("adapt").executes(ctx -> dive(ctx, side, true))))))));
+	}
 
 	private static int direct(CommandContext<CommandSourceStack> ctx, boolean on) {
 		if (trainer != null || running()) {
@@ -154,6 +198,9 @@ public final class EvalRunner {
 				.executes(ctx -> say(ctx, "실험 봇의 의도 직접 조종: " + (directIntent ? "켜짐" : "꺼짐")))
 				.then(Commands.literal("on").executes(ctx -> direct(ctx, true)))
 				.then(Commands.literal("off").executes(ctx -> direct(ctx, false))))
+			.then(Commands.literal("spacing").then(Commands.literal("off").executes(ctx -> spacing(ctx, null)))
+				.then(Commands.literal("on").then(Commands.argument("tag", StringArgumentType.word()).executes(ctx -> spacing(ctx, StringArgumentType.getString(ctx, "tag"))))))
+			.then(diveCommand("dive", 0)).then(diveCommand("diveb", 1))
 			.then(Commands.literal("model")
 				.executes(ctx -> say(ctx, "평가 모델: " + (Learner.evalModel ? Learner.evalSource : "월드 저장 모델") + " · 학습 고정 "
 					+ (Learner.frozen ? "켜짐" : "꺼짐") + " · 모델 " + InstrumentCommands.modelHash().substring(0, 12)))
@@ -300,7 +347,27 @@ public final class EvalRunner {
 	}
 
 	private static Mannequin spawn(Run r, String name, String opponent, boolean learn, Vec3 pos, float yaw) {
-		return spawnBot(r.level, r.kit, r.level900, name, opponent, learn, pos, yaw, "eval " + (learn ? r.policy : "nolearn"), TAG);
+		Mannequin m = spawnBot(r.level, r.kit, r.level900, name, opponent, learn, pos, yaw, "eval " + (learn ? r.policy : "nolearn"), TAG);
+		// 2.8.15, measurement only: distances, aim and hits of both bots (not for the mace, whose tactics read the same field)
+		if (spacing && m != null && !r.kit.contains("mace")) ((PracticeBotHolder) m).practicekit$getBrain().clock.trial = new TacticTrial(r.tag, r.tag + "/" + r.round + (learn ? "/A" : "/B"));
+		return m;
+	}
+
+	/** 2.8.15: whether eval bots write their distances, aim and hits (TacticTrial's lines) to instrument/tactics-&lt;tag&gt;.txt. */
+	private static boolean spacing;
+
+	private static int spacing(CommandContext<CommandSourceStack> ctx, String tag) {
+		if (trainer != null || running()) return say(ctx, "진행 중인 학습이나 평가가 끝난 뒤에 바꿀 수 있습니다.");
+		TacticTrial.close();
+		spacing = false;
+		if (tag == null) return say(ctx, "평가의 거리·조준 기록: 꺼짐");
+		try {
+			TacticTrial.open(dir(ctx.getSource().getServer()).resolve("tactics-" + tag + ".txt"));
+		} catch (IOException e) {
+			return say(ctx, "기록 파일을 만들지 못했습니다: " + e.getMessage());
+		}
+		spacing = true;
+		return say(ctx, "평가의 거리·조준 기록: tactics-" + tag + ".txt");
 	}
 
 	private static Mannequin spawnBot(ServerLevel level, String kit, int lv, String name, String opponent, boolean learn, Vec3 pos, float yaw, String label,
@@ -322,6 +389,10 @@ public final class EvalRunner {
 		bot.addTag(Farming.hasTracker(settings.inventory, bot) ? TRACKER_OK : TRACKER_MISSING);
 		settings.learn = learn;
 		settings.directIntent = directIntent; // 2.8.12: off unless /practicebot eval direct on
+		settings.dive = 0F; // 2.8.15: experiment bots get it only from /practicebot eval dive, so earlier results stay comparable
+		settings.diveAdapt = false;
+		Dive extra = DIVE[learn ? 0 : 1];
+		if (extra != null) extra.apply(settings);
 		settings.targetMode = opponent; // 2.8.5: the other bot of this round by its name, nobody else
 		bot.addTag(tag);
 		settings.name = name;
@@ -850,6 +921,7 @@ public final class EvalRunner {
 		start.addProperty("kit", t.kit);
 		start.addProperty("pairs", t.pairs);
 		start.addProperty("direct_intent", directIntent);
+		start.addProperty("dive", String.valueOf(DIVE[0]));
 		if (tactics) start.addProperty("tactic_trial", true);
 		start.addProperty("tracker_preloaded", true); // 2.8.9: every trainer bot is given a Player Tracker at spawn
 		trainEvent(t, start);
@@ -1217,6 +1289,14 @@ public final class EvalRunner {
 		o.addProperty("round", r.round + 1);
 		o.addProperty("resume_min_gap", r.resumeMinGap);
 		o.addProperty("direct_intent", directIntent);
+		o.addProperty("dive_a", String.valueOf(DIVE[0]));
+		o.addProperty("dive_b", String.valueOf(DIVE[1]));
+		if (r.a != null && DIVE[0] != null) {
+			float[] h = ((PracticeBotHolder) r.a).practicekit$getBrain().diveState();
+			o.addProperty("dive_their_delay_a", h[2]);
+			o.addProperty("dive_holds_a", h[0]);
+			o.addProperty("dive_holds_hit_a", h[1]);
+		}
 		o.addProperty("avg_tick_ms_last_100", r.server.getAverageTickTimeNanos() / 1e6);
 		double wallS = (System.currentTimeMillis() - r.wallStart) / 1000.0;
 		o.addProperty("round_wall_seconds", wallS);
@@ -1421,6 +1501,7 @@ public final class EvalRunner {
 	public static void clear() {
 		RUNS.clear();
 		trainer = null;
+		spacing = false;
 		TacticTrial.close();
 	}
 }

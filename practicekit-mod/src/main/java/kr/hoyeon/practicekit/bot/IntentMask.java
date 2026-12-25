@@ -63,6 +63,20 @@ final class IntentMask {
 		};
 	}
 
+	/**
+	 * 2.8.15 (BotSettings.dive): in where it is safe, out where it is not. It is safe while it will be able to hit before they
+	 * can (mine <= theirs, in ticks), or while their swing still needs more than `lead` ticks: then it goes in, down to where it
+	 * wants to hit. Otherwise it leaves their reach until its own swing is ready.
+	 */
+	static boolean diveIn(int mine, int theirs, int lead) {
+		return mine <= 0 || mine <= theirs || theirs > lead;
+	}
+
+	static float dive(boolean in, double d, double reach, double strikeAt, double out) {
+		if (in) return d > strikeAt - 0.4 ? 1F : 0F;
+		return d < reach + out ? -1F : 0F;
+	}
+
 	boolean any() {
 		return noToward || noAway;
 	}

@@ -125,6 +125,56 @@ public final class BotBrain {
 	final OptionClock clock = new OptionClock();
 	// 2.8.0: what each learning layer executed this tick (same tests as Instrument's)
 	private boolean smBlock, smMoveApplied, smFootPick;
+	/** 2.8.15 (BotSettings.dive): reach at a hit, 0/10/25/50/75/90/100% of 371 hits of the sword video 7nHQw1zcV84. */
+	private static final float[] STRIKE_P = {0F, 0.10F, 0.25F, 0.50F, 0.75F, 0.90F, 1F}, STRIKE = {0.9F, 1.41F, 1.87F, 2.33F, 2.70F, 3.00F, 3.00F};
+	private float strikeAt = 2.33F; // how close this swing wants to be
+	private int hitDelayed;         // ticks a hit has been possible (hitDelay, eval only)
+	private int strikeWait;         // ticks it has been able to swing and went on in instead
+	private boolean strikeRisk;     // goes in for this swing although they could hit first
+	private float theirDelay = 2F;  // ticks between their hit becoming possible and their swing, a running mean over about 3 swings
+	private int theirEdge;          // such ticks of the swing they have ready now
+	private boolean theyWereReady;
+	private float holdHit = 0.35F;  // how often it got hit during a hold, a running mean over about 5 holds
+	private int holds, holdsHit;    // counts, for the eval's record
+	private float holdHp = -1F;     // own health when it began to hold a risky swing, -1: no hold open
+
+	/** 2.8.15, every tick near the target: how long they take from being able to hit to swinging. */
+	private void watchDelay(Mannequin self, LivingEntity t) {
+		if (chargeOf(t) > 0.9F) {
+			double r = Math.sqrt(self.getBoundingBox().distanceToSqr(t.getEyePosition()));
+			if (r <= 3.0 && ++theirEdge == 8) { // lets the chance go by: as slow as it gets
+				theirDelay += 0.3F * (8 - theirDelay);
+				theirEdge = 0;
+			}
+			if (r > 3.4) theirEdge = 0;
+			theyWereReady = true;
+		} else if (theyWereReady) {
+			theyWereReady = false;
+			if (theirEdge > 0) theirDelay += 0.3F * (Math.min(theirEdge, 8) - theirDelay);
+			theirEdge = 0;
+		}
+	}
+
+	/**
+	 * 2.8.15: the share of swings to go in deep with although they could hit first. It follows their reaction: one who swings the
+	 * moment a hit is possible punishes every step inside (one swing in twenty; also at the start, before it has seen them swing), one with a human's 100-150 ms does
+	 * not (every swing). And it stops when it gets hit in most of the holds all the same.
+	 */
+	static float risk(float delay, float holdHit) {
+		return Math.max(0.05F, Math.min(1F, Math.min((delay - DELAY_FAST) / (DELAY_SLOW - DELAY_FAST), (0.60F - holdHit) / 0.25F)));
+	}
+
+	private static final float DELAY_FAST = 2F, DELAY_SLOW = 4F;
+
+	float[] diveState() {
+		return new float[]{holds, holdsHit, theirDelay};
+	}
+
+	private static float strikeReach(float u) {
+		int k = 1;
+		while (k < STRIKE.length - 1 && u > STRIKE_P[k]) k++;
+		return STRIKE[k - 1] + (STRIKE[k] - STRIKE[k - 1]) * (u - STRIKE_P[k - 1]) / Math.max(1e-6F, STRIKE_P[k] - STRIKE_P[k - 1]);
+	}
 	// 2.8.4, resume check experiment (BotSettings.resumeMinGap): the health bands at the intent's last executed tick
 	private boolean rvHadExec;
 	private int rvGapTicks; // 2.8.5: the suspension's not-executed ticks so far
@@ -773,8 +823,9 @@ public final class BotBrain {
 		}
 	}
 
-	static int cooldownTicks(Mannequin self) {
-		double speed = self.getAttributeValue(Attributes.ATTACK_SPEED);
+	static int cooldownTicks(LivingEntity self) {
+		// a mob has no attack speed: a player's empty hand
+		double speed = self.getAttribute(Attributes.ATTACK_SPEED) == null ? 4 : self.getAttributeValue(Attributes.ATTACK_SPEED);
 		return Math.max(1, (int) Math.round(20.0 / Math.max(0.1, speed)));
 	}
 
@@ -798,6 +849,10 @@ public final class BotBrain {
 		double reach = reachTo(self, t);
 		boolean los = canSeeTarget(self, t);
 		boolean targetCharged = chargeOf(t) > 0.9F;
+		if (s.dive > 0) watchDelay(self, t);
+		// 2.8.15 (dive): ticks until their next hit counts, and whether it is safe to be close now
+		int theirs = s.dive > 0 ? Math.max(0, Math.round((0.9F - chargeOf(t)) * cooldownTicks(t))) : 0;
+		boolean diveIn = s.dive > 0 && IntentMask.diveIn(needTicks - ticksSinceAttack, theirs, s.diveLead);
 		boolean targetAirborne = !t.onGround() && !t.isInWater();
 		boolean targetBlocking = t.isBlocking();
 		if (targetBlocking) {
@@ -934,7 +989,7 @@ public final class BotBrain {
 				if (!special && s.learn && sTap <= 0 && s.resumeMinGap > 0 && rvGapTicks > 0 && rvHadExec && episode.state >= 0) resumeCheck(self, s, t);
 				// 2.7.0: the Learner's intent (see IntentMask) rules which radial direction the footwork may take
 				Learner.Intent intent = episode.action;
-				IntentMask mask = IntentMask.of(intent, ready, reach, s.reach);
+				IntentMask mask = IntentMask.of(intent, ready || diveIn, reach, s.reach);
 				double toX = t.getX() - self.getX(), toZ = t.getZ() - self.getZ();
 				if (!special && s.learn && sTap <= 0) {
 					float insF0 = forward, insS0 = side; // 2.6.4 measurement only
@@ -942,7 +997,7 @@ public final class BotBrain {
 					// its radial part is taken out (what is left goes around the target)
 					boolean projected = false;
 					// 2.8.12: the intent steers in and out itself; walking in on a healing target stays as it is
-					if (s.directIntent && s.spacing && !targetHealing) forward = IntentMask.steer(intent, ready, reach, s.reach, forward);
+					if (s.directIntent && s.spacing && !targetHealing) forward = s.dive > 0 ? IntentMask.dive(diveIn, reach, s.reach, strikeAt, s.dive) : IntentMask.steer(intent, ready, reach, s.reach, forward);
 					if (mask.forbids(IntentMask.direction(forward, side, self.getYRot(), toX, toZ))) {
 						float[] fs = IntentMask.withoutRadial(forward, side, self.getYRot(), toX, toZ);
 						forward = fs[0];
@@ -1113,6 +1168,22 @@ public final class BotBrain {
 		// even a tick or two before full charge
 		boolean counter = BotSettings.knows(self, s, "shield_counter", LV_SHIELD_WINDOW, false) && shieldWindow > 0 && self.isBlocking() && ticksSinceAttack >= needTicks - 2;
 		if (!ready && !punish && !counter) return;
+		if (s.hitDelay > 0) {
+			hitDelayed = reach <= s.reach ? hitDelayed + 1 : 0;
+			if (hitDelayed <= s.hitDelay) return;
+		}
+		// 2.8.15: in and out - it could hit already, but goes in to where this swing wants to be (at most diveWait ticks),
+		// only while they can not hit yet (or it takes the risk this time) and it is still getting nearer: once they back off or are knocked away, it takes the hit it has
+		if (s.dive > 0 && ready && !punish && !counter && reach <= s.reach && reach > strikeAt && strikeWait < s.diveWait && (theirs > 1 || strikeRisk)) {
+			Vec3 to = t.position().subtract(self.position()).multiply(1, 0, 1);
+			Vec3 rel = self.getKnownMovement().subtract(t.getKnownMovement());
+			double nearer = to.lengthSqr() > 1e-4 ? (rel.x * to.x + rel.z * to.z) / to.length() : 0;
+			if (nearer > 0.08) {
+				if (strikeRisk && holdHp < 0) holdHp = self.getHealth() + self.getAbsorptionAmount();
+				if (strikeWait++ == 0) stats.inc("dive_hold");
+				return;
+			}
+		}
 		// golden rule of knockback (Theobald, sword guide): a hit on someone falling only pushes them into the ground,
 		// so wait (a few ticks at most) until they land or jump, unless it is a crit
 		boolean selfFalling = self.fallDistance > 0 && !self.onGround();
@@ -1199,7 +1270,20 @@ public final class BotBrain {
 		stopShield(self);
 		float charge = Compat.clamp((ticksSinceAttack + 0.5F) / cooldown, 0F, 1F);
 		ticksSinceAttack = 0;
+		hitDelayed = 0;
 		stats.inc("swing");
+		if (s.dive > 0) {
+			strikeAt = strikeReach(random.nextFloat());
+			if (holdHp >= 0) {
+				boolean hit = self.getHealth() + self.getAbsorptionAmount() < holdHp - 0.01F;
+				holds++;
+				if (hit) holdsHit++;
+				holdHit += 0.2F * ((hit ? 1F : 0F) - holdHit);
+				holdHp = -1F;
+			}
+			strikeRisk = random.nextFloat() < (s.diveAdapt ? risk(theirDelay, holdHit) : s.diveRisk);
+			strikeWait = 0;
+		}
 		if (reachSwap) stats.inc("reach_swap");
 		if (counter && !ready) stats.inc("shield_counter");
 		nextSwingNoise(self, s, cooldown);
@@ -1312,7 +1396,7 @@ public final class BotBrain {
 	/** 2.8.0: the intent option in progress ends without a next state (target change, the bot's death). */
 	private void endIntent(Mannequin self, BotSettings s, String why) {
 		Learner.Episode ep = episode;
-		if (s.learn && ep.state >= 0) {
+		if (s.learn && ep.state >= 0 && s.dive <= 0) { // 2.8.15: with dive the intent is fixed, so its table is left alone
 			OptionClock.Ret o = clock.intent;
 			if (o.k > 0) ins.learnUpdate((float) o.r, Learner.update(s.style, ep.state, ep.action, (float) o.r, 0F, -1), o.k, 0F, true);
 			else ins.learnSkipped();
@@ -1339,7 +1423,7 @@ public final class BotBrain {
 		// healing... has the bot, the intent's time stands still (before: every 10 engaged ticks)
 		if (ep.state >= 0 && clock.intent.k < Learner.DECIDE_EVERY) return;
 		int state = Learner.state(self, t, reachTo(self, t));
-		if (ep.state >= 0) {
+		if (ep.state >= 0 && s.dive <= 0) {
 			OptionClock.Ret o = clock.intent;
 			if (o.k > 0) {
 				float disc = o.bootstrap();
@@ -1350,7 +1434,7 @@ public final class BotBrain {
 			}
 		}
 		ep.state = state;
-		ep.action = Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
+		ep.action = s.dive > 0 ? Learner.Intent.OPEN : Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
 		clock.intent.start();
 		rvReset();
 		ins.learnDecision(ep.action, state, self.level().getGameTime(), self, t, "decision");
@@ -1385,7 +1469,7 @@ public final class BotBrain {
 			ins.learnSkipped();
 		}
 		ep.state = state;
-		ep.action = Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
+		ep.action = s.dive > 0 ? Learner.Intent.OPEN : Learner.choose(s.style, state, s, PolicyRng.of(self.getUUID(), "intent", intentRng.next()));
 		clock.intent.start();
 		rvReset();
 		ins.learnDecision(ep.action, state, self.level().getGameTime(), self, t, "resume_hp_change");

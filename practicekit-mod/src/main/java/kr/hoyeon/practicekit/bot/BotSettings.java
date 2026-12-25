@@ -111,6 +111,21 @@ public final class BotSettings {
 	 * trainer bots turn it off (EvalRunner), so their results stay comparable. NBT DirectIntent.
 	 */
 	public boolean directIntent = true;
+	/**
+	 * 2.8.15, "in and out" (on for the sword kit, 0 = off elsewhere): stays close while they cannot hit, leaves their reach while
+	 * they can and its own swing recharges (this many blocks beyond it), and in a share of the swings goes in past the edge of
+	 * its reach before it hits - how deep is drawn from the hit distances of the video players (BotBrain#STRIKE). NBT Dive.
+	 */
+	public float dive;
+	/** 2.8.15: with dive, how many ticks before their swing is ready it stops staying close, unless its own is ready first. NBT DiveLead. */
+	public int diveLead;
+	/** 2.8.15: with dive, the share of swings it goes in for even when they could hit first, and the most ticks it holds a ready swing. NBT DiveRisk, DiveWait. */
+	public float diveRisk;
+	public int diveWait = 5;
+	/** 2.8.15: the share follows the opponent's reaction instead of diveRisk (BotBrain#risk). NBT DiveAdapt. */
+	public boolean diveAdapt;
+	/** 2.8.15, eval only (never saved): ticks between a hit becoming possible and the swing, an opponent with a human's reaction. */
+	public int hitDelay;
 	public boolean enabled = true;     // set to false to freeze the bot
 
 	// combat feel, all derived from level
@@ -326,6 +341,13 @@ public final class BotSettings {
 		this.eatBelow = round2(eatBelow + 1F * hi);
 		this.actionDelay = Math.max(1, Math.round(actionDelay + 2F * lo - 1F * hi));
 		KitProfile.apply(this);
+		// 2.8.15: the sword kit goes in and out like the players in the videos (see dive), as deep as the opponent lets it
+		boolean dives = "sword".equals(style) || "iron".equals(style);
+		this.dive = dives ? 1F : 0F;
+		this.diveLead = 4;
+		this.diveRisk = 0.4F;
+		this.diveWait = 5;
+		this.diveAdapt = dives;
 		Persona.apply(this);
 	}
 
@@ -350,6 +372,13 @@ public final class BotSettings {
 		if (!learn) o.putBoolean("Learn", false);
 		if (resumeMinGap > 0) o.putInt("ResumeMinGap", resumeMinGap);
 		if (!directIntent) o.putBoolean("DirectIntent", false);
+		if (dive != p.dive || diveLead != p.diveLead || diveRisk != p.diveRisk || diveWait != p.diveWait || diveAdapt != p.diveAdapt) {
+			o.putFloat("Dive", dive);
+			o.putInt("DiveLead", diveLead);
+			o.putFloat("DiveRisk", diveRisk);
+			o.putInt("DiveWait", diveWait);
+			o.putBoolean("DiveAdapt", diveAdapt);
+		}
 		o.putBoolean("Enabled", enabled);
 		if (reach != p.reach) o.putFloat("Reach", reach);
 		if (hitChance != p.hitChance) o.putFloat("HitChance", hitChance);
@@ -414,6 +443,11 @@ public final class BotSettings {
 		s.learn = i.getBooleanOr("Learn", true);
 		s.resumeMinGap = Math.max(0, i.getIntOr("ResumeMinGap", i.getBooleanOr("ResumeCheck", false) ? 1 : 0));
 		s.directIntent = i.getBooleanOr("DirectIntent", true);
+		s.dive = clamp(i.getFloatOr("Dive", s.dive), 0F, 4F);
+		s.diveLead = Math.max(0, i.getIntOr("DiveLead", s.diveLead));
+		s.diveRisk = clamp(i.getFloatOr("DiveRisk", s.diveRisk), 0F, 1F);
+		s.diveWait = Math.max(0, i.getIntOr("DiveWait", s.diveWait));
+		s.diveAdapt = i.getBooleanOr("DiveAdapt", s.diveAdapt);
 		String nm = i.getStringOr("Name", "");
 		s.name = nm.isEmpty() ? null : nm;
 		try {
